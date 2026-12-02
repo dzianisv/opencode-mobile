@@ -35,6 +35,11 @@ There are **three working ways** to install OpenCode Mobile today, all for Andro
 
 > iOS is not available (see [Roadmap](#roadmap)). IzzyOnDroid submission is pending.
 
+### Device requirements
+
+- **Android 7.0 (API 24) or newer.** The minimum SDK is pinned to 24, so Android 11 (API 30) and Android 12 (API 31) devices are fully supported, including phones that never received an update past Android 12.
+- A self-hosted opencode server the phone can reach (see [Quick Start](#quick-start)).
+
 ---
 
 OpenCode Mobile is a React Native / Expo app that brings the power of the [opencode](https://github.com/sst/opencode) AI coding agent to your phone. Connect to your own self-hosted opencode server over your local network, a Cloudflare Tunnel, ngrok, or Tailscale — and write, review, and ship code from anywhere. The mobile client is **free and open-source** under the MIT license. There is no feature gate, no telemetry you did not opt into, and no ad network.
