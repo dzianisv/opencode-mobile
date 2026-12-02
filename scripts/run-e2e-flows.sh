@@ -174,14 +174,14 @@ fi
 
 # Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid
 # entry/switch cycles against the 4102 seed, then a deterministic logcat
-# verdict. The flow's own assertions cover user-visible survival; the grep
-# below is the crash assertion — "child already has a parent" anywhere in
-# logcat means the production crash reproduced. H325HDR lines are the
-# temporary Stage 2 instrumentation in app/session/[id].tsx (one line per
-# setOptions call: route id vs store session id, focus, dep values); the
-# summary counts them and surfaces cross-session / unfocused calls, which
-# are the code-level race evidence even when the native throw does not
-# fire on emulator timing.
+# verdict. The flow's own assertions cover user-visible survival and
+# per-session header correctness; the greps below are the crash
+# assertions — "child already has a parent" or a ScreenStackHeaderConfig
+# stack anywhere in logcat means the production crash reproduced. (The
+# temporary Stage 2 H325HDR instrumentation that counted cross-session
+# setOptions fires was removed with the Stage 3 fix; the gated header
+# effect makes those fires impossible by construction, so the flow now
+# asserts the visible header matches the entered session instead.)
 echo "== header-race flow (issue 325) =="
 race_rc=0
 if maestro test --debug-output "$ROOT/artifacts/diag/maestro-header-race-325" "$ROOT/.maestro/flows/header-race-325.yaml"; then
@@ -194,18 +194,33 @@ fi
 echo "== header-race logcat verdict =="
 adb logcat -d > "$ROOT/artifacts/diag/logcat-header-race.txt" 2>&1 || true
 RACE_LOG="$ROOT/artifacts/diag/logcat-header-race.txt"
-hdr_total=$(grep -c 'H325HDR setOptions' "$RACE_LOG" || true)
-hdr_cross=$(grep 'H325HDR setOptions' "$RACE_LOG" | grep -c 'match=false' || true)
-hdr_unfocused=$(grep 'H325HDR setOptions' "$RACE_LOG" | grep -c 'focused=false' || true)
-hdr_mounts=$(grep -c 'H325HDR mount' "$RACE_LOG" || true)
-echo "H325HDR setOptions calls: $hdr_total (cross-session match=false: $hdr_cross, focused=false: $hdr_unfocused); mounts: $hdr_mounts"
-grep 'H325HDR' "$RACE_LOG" | head -n 80 || true
 if grep -q 'child already has a parent' "$RACE_LOG"; then
   echo "::error::REPRODUCED issue 325: 'child already has a parent' found in logcat"
   grep -B 5 -A 25 'child already has a parent' "$RACE_LOG" | head -n 120 || true
   race_rc=1
 else
   echo "no 'child already has a parent' in logcat"
+fi
+if grep -q 'ScreenStackHeaderConfig' "$RACE_LOG"; then
+  echo "::error::REPRODUCED issue 325: ScreenStackHeaderConfig stack found in logcat"
+  grep -B 5 -A 25 'ScreenStackHeaderConfig' "$RACE_LOG" | head -n 120 || true
+  race_rc=1
+else
+  echo "no ScreenStackHeaderConfig stack in logcat"
+fi
+if grep -q 'FATAL EXCEPTION' "$RACE_LOG"; then
+  echo "::error::FATAL EXCEPTION found in logcat during header-race cycles"
+  grep -B 5 -A 25 'FATAL EXCEPTION' "$RACE_LOG" | head -n 120 || true
+  race_rc=1
+else
+  echo "no FATAL EXCEPTION in logcat"
+fi
+if grep -q 'Process cc.agentlabs.opencode.*has died' "$RACE_LOG"; then
+  echo "::error::app process died during header-race cycles (PID not unchanged)"
+  grep 'Process cc.agentlabs.opencode.*has died' "$RACE_LOG" | head -n 20 || true
+  race_rc=1
+else
+  echo "no app process death in logcat (PID unchanged across cycles)"
 fi
 app_pid=$(adb shell pidof cc.agentlabs.opencode 2>/dev/null | tr -d '\r' || true)
 if [ -n "$app_pid" ]; then

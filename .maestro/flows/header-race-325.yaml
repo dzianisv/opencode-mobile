@@ -20,11 +20,15 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 # instance (port 4102, --seed-header-race, started by run-e2e-flows.sh).
 #
 # The crash assertion itself lives in scripts/run-e2e-flows.sh: after this
-# flow it greps logcat for "child already has a parent" and counts the
-# H325HDR instrumentation lines (temporary #325 Stage 2 logging in
-# app/session/[id].tsx). This flow asserts the user-visible half: the app
-# survives 55 entry/switch cycles and every entered session shows its own
-# title, directory badge, and cost.
+# flow it greps logcat for "child already has a parent" /
+# ScreenStackHeaderConfig / FATAL EXCEPTION and checks the app process
+# never died. This flow asserts the user-visible half: the app survives
+# 55 entry/switch cycles and every entered session shows its own title,
+# directory badge, and cost (exact seeded values — a header carrying the
+# previous session's values fails these asserts). Post-fix (#325 Stage 3)
+# the header applies only after the push transition ends and the entered
+# session's own store values resolve, so header asserts use
+# extendedWaitUntil instead of instant assertVisible.
 
 - launchApp:
     clearState: true
@@ -73,7 +77,11 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
       - pressKey: Back
 
 # Phase 2 — dwell entries: let each session fully load (title, badge, and
-# cost steps all land), verify the header shows THIS session's values, back.
+# cost steps all land), verify the header shows THIS session's exact
+# seeded values (race-a: /mock/project, $0.0343; race-b:
+# /mock/project/other-dir, $0.85 — a cross-session header fails), back.
+# Header text lands after transitionEnd + store resolve post-fix, hence
+# extendedWaitUntil. Text selectors are regexes: $ and . are escaped.
 - repeat:
     times: 5
     commands:
@@ -83,8 +91,18 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
           visible:
             id: "chat-message-input"
           timeout: 15000
-      - assertVisible:
-          id: "session-cost"
+      - extendedWaitUntil:
+          visible:
+            text: "Race Alpha"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "project"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "\\$0\\.0343"
+          timeout: 15000
       - pressKey: Back
       - tapOn:
           id: "session-item-race-b"
@@ -92,19 +110,33 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
           visible:
             id: "chat-message-input"
           timeout: 15000
-      - assertVisible:
-          text: "other-dir"
-      - assertVisible:
-          id: "session-cost"
+      - extendedWaitUntil:
+          visible:
+            text: "Race Bravo"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "other-dir"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "\\$0\\.85"
+          timeout: 15000
       - pressKey: Back
 
 # Phase 3 — showInfo toggle during entry: toggling the stats header button
-# flips a header dep (showInfo) and re-runs setOptions mid-transition.
+# flips a header dep (showInfo) and re-runs setOptions. Post-fix the
+# toggle mounts with the deferred header apply, so wait for it first;
+# the toggles then land immediately after entry settles.
 - repeat:
     times: 3
     commands:
       - tapOn:
           id: "session-item-race-a"
+      - extendedWaitUntil:
+          visible:
+            id: "session-info-toggle"
+          timeout: 15000
       - tapOn:
           id: "session-info-toggle"
       - tapOn:
@@ -140,8 +172,13 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
     visible:
       id: "chat-message-input"
     timeout: 15000
-- assertVisible:
-    id: "session-cost"
+# Cost text (not just the always-mounted slot) proves the header applied
+# race-c's own values after re-entry; the streaming reply may have added
+# to the seeded $0.0143, so match the $0. prefix, not the exact total.
+- extendedWaitUntil:
+    visible:
+      text: "\\$0\\."
+    timeout: 15000
 - pressKey: Back
 
 # Process survived and the list is usable again.

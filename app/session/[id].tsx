@@ -859,60 +859,105 @@ export default function SessionScreen() {
 
   // Session cost in the header (#293): cumulative $ spent so far, summed
   // from assistant messages — the same total SessionInfo shows, but visible
-  // without opening it. Null (renders nothing) until the first priced
-  // assistant message lands. A string dep, so the header only reconfigures
-  // when the displayed cost changes — not on every streamed token.
+  // without opening it. Null until the first priced assistant message
+  // lands (the header slot then renders an invisible placeholder, #325).
+  // A string dep, so the header only reconfigures when the displayed cost
+  // changes — not on every streamed token.
   const costText = useMemo(() => sessionCostText(messages ?? []), [messages])
 
-  // TEMPORARY #325 Stage 2 instrumentation (remove in the Stage 3 fix PR):
-  // log instance lifecycle + focus transitions so CI logcat shows whether
-  // two mounted SessionScreen instances overlap during entry/switch and
-  // which instance fires setOptions against which store session.
+  // Header gating (#325, Sentry OPENCODE-MOBILE-6): a native header-config
+  // update must never be pushed (a) for a different session than this
+  // route, (b) while this screen is not focused, or (c) inside the native
+  // push/pop transition window. Each setOptions runs react-native-screens'
+  // ScreenStackHeaderConfig.onUpdate sweep+re-add, whose unguarded
+  // toolbar.addView throws "child already has a parent" when it
+  // interleaves with Fabric insert/remove during a transition. Proven
+  // trigger (Stage 2, run 46856851756): the ungated effect fired at mount
+  // with the previous session's title/badge/cost (52 of 102 fires
+  // cross-session), then again ~0.5s later when the store resolved.
+  // headerSettled flips true on transitionEnd, or after a bounded 600ms
+  // fallback from focus so the header can never stay wrong if the event
+  // never fires (animations off, no transition). Later dep changes while
+  // focused and settled (showInfo, theme, language, streamed cost) apply
+  // immediately through the same effect.
+  const [headerFocused, setHeaderFocused] = useState(false)
+  const [headerSettled, setHeaderSettled] = useState(false)
   useEffect(() => {
-    console.log(`H325HDR mount route=${id} store=${currentSession?.id ?? "none"} t=${Date.now()}`)
-    const unsubFocus = navigation.addListener("focus", () =>
-      console.log(`H325HDR focus route=${id} t=${Date.now()}`),
-    )
-    const unsubBlur = navigation.addListener("blur", () =>
-      console.log(`H325HDR blur route=${id} t=${Date.now()}`),
-    )
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    const clearFallback = () => {
+      if (fallback) clearTimeout(fallback)
+      fallback = undefined
+    }
+    const settle = () => {
+      clearFallback()
+      setHeaderSettled(true)
+    }
+    const arm = () => {
+      setHeaderFocused(true)
+      setHeaderSettled(false)
+      clearFallback()
+      fallback = setTimeout(settle, 600)
+    }
+    const disarm = () => {
+      setHeaderFocused(false)
+      setHeaderSettled(false)
+      clearFallback()
+    }
+    if (navigation.isFocused()) arm()
+    const unsubFocus = navigation.addListener("focus", arm)
+    const unsubBlur = navigation.addListener("blur", disarm)
+    // expo-router's useNavigation typing lacks the native-stack event
+    // map, so subscribe through a narrow cast for this one event.
+    const unsubTransition = (
+      navigation as unknown as {
+        addListener: (
+          event: "transitionEnd",
+          listener: (e: { data: { closing: boolean } }) => void,
+        ) => () => void
+      }
+    ).addListener("transitionEnd", (e) => {
+      if (!e.data.closing) settle()
+    })
     return () => {
-      console.log(`H325HDR unmount route=${id} t=${Date.now()}`)
+      clearFallback()
       unsubFocus()
       unsubBlur()
+      unsubTransition()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigation, id])
+  }, [navigation])
 
   // Header options are set via effect, not inline <Stack.Screen>: this screen
   // re-renders on every streamed message, and inline options pushed a native
-  // header-config update each render — the trigger for the react-native-screens
-  // "child already has a parent" crash (Sentry OPENCODE-MOBILE-6/-7).
+  // header-config update each render. The gates above keep that update out
+  // of the transition window and off other sessions' values (#325).
+  // headerRight keeps a constant child structure — directory badge, cost,
+  // and stats toggle are always mounted; absent values render an invisible
+  // placeholder (space-reserving, hidden from accessibility) so only text
+  // content changes across dep steps and Fabric never inserts/removes
+  // header children during a transition.
   useEffect(() => {
-    // TEMPORARY #325 Stage 2 instrumentation: one logcat line per setOptions
-    // call with route id vs global-store session id, focus state, and the
-    // dep values that shape the native headerRight child set.
-    console.log(
-      `H325HDR setOptions route=${id} store=${currentSession?.id ?? "none"} ` +
-        `match=${currentSession?.id === id} focused=${navigation.isFocused()} ` +
-        `title=${JSON.stringify(currentSession?.title ?? null)} shortDir=${JSON.stringify(shortDir)} ` +
-        `costText=${JSON.stringify(costText)} showInfo=${showInfo} isDark=${isDark} t=${Date.now()}`,
-    )
+    if (!headerFocused || !headerSettled) return
+    if (currentSession?.id !== id) return
     navigation.setOptions({
       title: currentSession?.title || t("session.titleFallback"),
       headerRight: () => (
         <View style={s.headerRight}>
-          {shortDir && (
-            <View style={[s.dirBadge, isDark && s.dirBadgeDark]}>
-              <Ionicons name="folder-outline" size={14} color={isDark ? "#888888" : "#666666"} />
-              <Text style={[s.dirText, isDark && s.dirTextDark]}>{shortDir}</Text>
-            </View>
-          )}
-          {costText && (
-            <Text testID="session-cost" style={[s.costText, isDark && s.costTextDark]}>
-              {costText}
-            </Text>
-          )}
+          <View
+            style={[s.dirBadge, isDark && s.dirBadgeDark, !shortDir && s.headerSlotHidden]}
+            accessibilityElementsHidden={!shortDir}
+            importantForAccessibility={shortDir ? "auto" : "no-hide-descendants"}
+          >
+            <Ionicons name="folder-outline" size={14} color={isDark ? "#888888" : "#666666"} />
+            <Text style={[s.dirText, isDark && s.dirTextDark]}>{shortDir ?? " "}</Text>
+          </View>
+          <Text
+            testID="session-cost"
+            style={[s.costText, isDark && s.costTextDark, !costText && s.headerSlotHidden]}
+            accessibilityElementsHidden={!costText}
+            importantForAccessibility={costText ? "auto" : "no-hide-descendants"}
+          >
+            {costText ?? " "}
+          </Text>
           <TouchableOpacity testID="session-info-toggle" onPress={() => setShowInfo((v) => !v)} hitSlop={8}>
             <Ionicons
               name={showInfo ? "stats-chart" : "stats-chart-outline"}
@@ -923,7 +968,19 @@ export default function SessionScreen() {
         </View>
       ),
     })
-  }, [navigation, currentSession?.title, shortDir, costText, showInfo, isDark, t])
+  }, [
+    navigation,
+    id,
+    headerFocused,
+    headerSettled,
+    currentSession?.id,
+    currentSession?.title,
+    shortDir,
+    costText,
+    showInfo,
+    isDark,
+    t,
+  ])
 
   return (
     <>
@@ -1539,6 +1596,9 @@ const s = StyleSheet.create({
   dirTextDark: { color: "#888888" },
   costText: { fontSize: 13, color: "#0a0a0a", fontWeight: "600", fontVariant: ["tabular-nums"] },
   costTextDark: { color: "#e5e5e5" },
+  // Placeholder for an absent header slot (#325): keeps the headerRight
+  // child structure constant while reserving the slot's space.
+  headerSlotHidden: { opacity: 0 },
 
   // SSE reconnect/connected banner
   banner: {
