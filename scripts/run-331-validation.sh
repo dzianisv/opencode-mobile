@@ -52,6 +52,7 @@ run_flow() {
     tail -60 "$ROOT/artifacts/diag/${name}.log" || true
     fail=1
   fi
+  adb exec-out screencap -p > "$ROOT/artifacts/screenshots/final-$name.png" 2>/dev/null || true
   cd "$ROOT"
 }
 
