@@ -1,11 +1,20 @@
 appId: cc.agentlabs.opencode
-name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings, Previous/Next 15x"
+name: "262 validation part 1 - connect, history, follow via send+refetch, scrolled-up hold, flings, Previous/Next 15x"
 ---
 # Stage 6 device-validation equivalent for #262 (PR #326 merged 9ab688e).
 # Backend: tests/fixtures/mock-262-server.ts on port 4102 (450 seeded
 # messages + autonomous streaming: ~5 tok/s, new turn every 20s, tool-part
-# transitions, one message deletion at +150s). Steps 1-5 of
-# stage6-ftl-prep.md. Rotation (step 6) is driven by adb between flows.
+# transitions, one message deletion at +150s).
+#
+# SSE note (issue #90 mode B, same limitation activation-positive.yaml
+# documents): in this emulator + Node-mock + adb-reverse harness the app's
+# SSE connection stalls after its first chunk, so live-streamed reply text
+# is NOT assertable here. Follow/hold evidence therefore uses signals that
+# do not depend on SSE delivery: (a) seeded history rendered via GET,
+# (b) optimistic send echo rendered locally, (c) refetch-on-foreground
+# bringing server-side live turns in via GET (the mock log shows the app
+# re-GETs /session/:id/message on foreground). The streaming server still
+# exercises turn turnover + deletion server-side throughout.
 - launchApp:
     clearState: true
 - assertVisible:
@@ -39,22 +48,39 @@ name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings,
     timeout: 20000
 - takeScreenshot: s262-P1_session_open
 
-# Step 2: bottom follow — newest streaming reply visible without scrolling,
-# and a later turn ("Live question 3") becomes visible on its own (follow).
+# History rendered at the bottom (newest seeded message, std image with
+# 6s-delayed aspect resolution re-measures the cell after load).
 - extendedWaitUntil:
     visible:
-      text: "Streaming reply with"
+      text: "Standard image 449"
     timeout: 30000
-- takeScreenshot: s262-P1_follow_start
+- takeScreenshot: s262-P1_history_bottom
+
+# Step 2 (follow): optimistic send renders at the bottom; then a
+# background/foreground refetch brings server live turns in and the
+# newest live turn is visible without any scroll (follow holds).
+- tapOn:
+    id: "chat-message-input"
+- inputText: "follow probe one"
+- tapOn:
+    id: "chat-send-button"
 - extendedWaitUntil:
     visible:
-      text: "Live question 3"
+      text: "follow probe one"
+    timeout: 15000
+- takeScreenshot: s262-P1_send_echo
+- pressKey: Home
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      text: "Live question"
     timeout: 90000
-- takeScreenshot: s262-P1_follow_holds
+- takeScreenshot: s262-P1_follow_refetch
 
-# Step 3: scroll up toward history (drag down on inverted list), nav strip
-# appears; stay scrolled up while 2+ new turns land; newest turn must NOT
-# be pulled into view.
+# Step 3: scroll up toward history (drag down on inverted list); nav
+# strip appears. Send while scrolled up: the new message must NOT be
+# pulled into view (reader not yanked to bottom).
 - swipe:
     start: "50%, 30%"
     end: "50%, 85%"
@@ -68,15 +94,28 @@ name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings,
       id: "nav-previous"
     timeout: 15000
 - takeScreenshot: s262-P1_scrolled_up
+- tapOn:
+    id: "chat-message-input"
+- inputText: "scrolled probe two"
+- tapOn:
+    id: "chat-send-button"
+- assertNotVisible:
+    text: "scrolled probe two"
+- takeScreenshot: s262-P1_scrolled_send
+# Two more server turns + possible deletion land while scrolled up;
+# refetch must still not pull the reader to the bottom.
+- pressKey: Home
+- launchApp:
+    clearState: false
 - extendedWaitUntil:
     visible:
-      id: "nav-latest"
-    timeout: 45000
+      id: "chat-message-input"
+    timeout: 20000
 - assertNotVisible:
-    text: "Live question 6"
-- takeScreenshot: s262-P1_scrolled_up_hold
+    text: "scrolled probe two"
+- takeScreenshot: s262-P1_scrolled_hold
 
-# Step 4: 10 flings alternating direction during streaming.
+# Step 4: 10 flings alternating direction.
 - repeat:
     times: 5
     commands:
@@ -90,8 +129,15 @@ name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings,
           duration: 250
 - takeScreenshot: s262-P1_flings_done
 
-# Step 5: Previous 15x rapidly, then Next 15x rapidly; counter must render
-# and land (nav strip still visible, Latest still offered).
+# Step 5: Previous 15x rapidly, then Next 15x rapidly.
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 85%"
+    duration: 400
+- extendedWaitUntil:
+    visible:
+      id: "nav-previous"
+    timeout: 15000
 - repeat:
     times: 15
     commands:
@@ -108,3 +154,12 @@ name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings,
 - takeScreenshot: s262-P1_next15
 - assertVisible:
     id: "nav-latest"
+
+# Latest returns to the bottom: the scrolled-up probe message is visible.
+- tapOn:
+    id: "nav-latest"
+- extendedWaitUntil:
+    visible:
+      text: "scrolled probe two"
+    timeout: 20000
+- takeScreenshot: s262-P1_latest_landing
