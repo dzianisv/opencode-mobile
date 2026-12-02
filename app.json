@@ -3,7 +3,7 @@
     "name": "OpenCode",
     "slug": "opencode-mobile",
     "version": "0.4.28",
-    "orientation": "portrait",
+    "orientation": "default",
     "scheme": "opencode",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -49,6 +49,7 @@
     "plugins": [
       "expo-router",
       "./plugins/withKeyboardInsets",
+      "./plugins/withAndroidMinSdk",
       "expo-secure-store",
       "expo-local-authentication",
       [

@@ -61,7 +61,8 @@
       "system": "System Default",
       "en": "English",
       "zhHans": "Simplified Chinese",
-      "ru": "Russian"
+      "ru": "Russian",
+      "ja": "Japanese"
     },
     "footer": {
       "appName": "OpenCode Mobile",
