@@ -167,7 +167,12 @@ function assembleWindow(
   const pendingTemps = temps.slice()
   const sortTimeByRealId = new Map<string, number>()
   for (const real of newlySeen) {
-    const idx = pendingTemps.findIndex((t) => t.role === real.role)
+    // A real can only echo a send that happened before it: a fetched real
+    // older than the temp (gap-fill/prepend pages predating the send) is
+    // not newly-arrived relative to that temp and resolves nothing. This
+    // keeps live mergeIncomingMessage semantics (arrival order) in batch
+    // form and lets unresolved temps survive a reset (B7).
+    const idx = pendingTemps.findIndex((t) => t.role === real.role && t.time.created <= real.time.created)
     if (idx === -1) continue
     const [temp] = pendingTemps.splice(idx, 1)
     sortTimeByRealId.set(real.id, temp.time.created)
