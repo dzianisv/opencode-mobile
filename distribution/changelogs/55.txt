@@ -1,0 +1,4 @@
+v0.4.28 — Two crash fixes for long sessions
+
+• Fixed a crash that could hit long, fast-scrolling sessions while a reply was streaming.
+• Fixed a crash when opening and closing sessions quickly in a row.
