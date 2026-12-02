@@ -17,7 +17,6 @@ import {
   buildMessageRows,
   layoutForIndex,
   recordMeasuredHeight,
-  HEIGHT_EPSILON_PX,
 } from "../../lib/list-layout.ts"
 
 const source = readFileSync(new URL("../../../app/session/[id].tsx", import.meta.url), "utf8")
@@ -135,65 +134,6 @@ describe("#262 list wiring guards (session screen)", () => {
   })
 })
 
-describe("#262 list-layout helpers", () => {
-  test("row wrappers keep identity while message and parts are unchanged", () => {
-    const cache = new Map()
-    const m1 = { id: "a" }
-    const m2 = { id: "b" }
-    const p1 = [{ text: "x" }]
-    const p2 = [{ text: "y" }]
-    const parts = { a: p1, b: p2 }
-    const first = buildMessageRows([m1, m2], parts, cache, () => true)
-    assert.deepEqual(first.map((r) => r.message.id), ["b", "a"], "rows are newest-first")
-    const second = buildMessageRows([m1, m2], parts, cache, () => true)
-    assert.equal(second[0], first[0], "unchanged row wrapper is reused")
-    assert.equal(second[1], first[1], "unchanged row wrapper is reused")
-    // Streaming token: only b's parts array is replaced.
-    const third = buildMessageRows([m1, m2], { a: p1, b: [{ text: "yy" }] }, cache, () => true)
-    assert.notEqual(third[0], first[0], "streaming row gets a fresh wrapper")
-    assert.equal(third[1], first[1], "quiet row keeps its wrapper across the token")
-    // Removal prunes the cache.
-    buildMessageRows([m1], parts, cache, () => true)
-    assert.equal(cache.has("b"), false, "removed ids leave the wrapper cache")
-    // Missing parts share one stable empty array, so reuse still holds.
-    const noParts1 = buildMessageRows([m1], {}, cache, () => true)
-    const noParts2 = buildMessageRows([m1], {}, cache, () => true)
-    assert.equal(noParts2[0], noParts1[0], "missing-parts rows still reuse wrappers")
-  })
-
-  test("measured heights ignore sub-epsilon jitter and reject invalid values", () => {
-    const cache = new Map<string, number>()
-    assert.equal(recordMeasuredHeight(cache, "a", 100), true, "first measurement records")
-    assert.equal(recordMeasuredHeight(cache, "a", 100 + HEIGHT_EPSILON_PX / 2), false, "jitter is ignored")
-    assert.equal(cache.get("a"), 100, "jitter does not move the cached height")
-    assert.equal(recordMeasuredHeight(cache, "a", 114), true, "real growth records")
-    // Alternating fractional jitter must never flip-flop the cache:
-    // 114.3 and 113.7 both quantize to 114.
-    assert.equal(recordMeasuredHeight(cache, "a", 114.3), false, "jitter above stays ignored")
-    assert.equal(recordMeasuredHeight(cache, "a", 113.7), false, "jitter below stays ignored")
-    assert.equal(recordMeasuredHeight(cache, "a", 114.3), false, "alternating jitter cannot oscillate the cache")
-    assert.equal(cache.get("a"), 114, "cached height is pixel-quantized")
-    assert.equal(recordMeasuredHeight(cache, "a", 115), false, "a 1px move is inside the deadband")
-    assert.equal(recordMeasuredHeight(cache, "a", 116), true, "a 2px move is a real change")
-    assert.equal(recordMeasuredHeight(cache, "a", 0), false, "zero height is not a measurement")
-    assert.equal(recordMeasuredHeight(cache, "a", Number.NaN), false, "NaN is not a measurement")
-  })
-
-  test("layout table is monotonic, estimate-backed, and consistent per pass", () => {
-    const heights = new Map([["a", 100], ["c", 300]])
-    const table = buildLayoutTable(["a", "b", "c"], heights, 16)
-    assert.equal(table.estimate, 200, "estimate is the average measured height")
-    assert.deepEqual(table.lengths, [100, 200, 300])
-    assert.deepEqual(table.offsets, [16, 116, 316], "offsets are prefix sums from the top padding")
-    assert.equal(table.totalLength, 600)
-    assert.deepEqual(layoutForIndex(table, 1), { length: 200, offset: 116, index: 1 })
-    const beyond = layoutForIndex(table, 4)
-    assert.ok(beyond.offset > table.offsets[2], "out-of-range offsets stay monotonic")
-    const empty = buildLayoutTable([], new Map(), 16)
-    assert.ok(empty.estimate > 0, "empty table still yields a positive estimate")
-  })
-})
-
 describe("#262 streaming scenario: bounded nested updates per token", () => {
   const VISIBLE = 700
   const OVERSCAN = VISIBLE * 2
@@ -295,6 +235,10 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
     let offset = 0
     let table = buildLayoutTable([], heightCache, 16)
     let ids: string[] = []
+    // Before the first mount the empty table still backs getItemLayout
+    // with a positive estimate length.
+    assert.ok(table.estimate > 0, "empty table yields a positive estimate")
+    assert.ok(layoutForIndex(table, 0).length > 0, "empty-table lookup yields a positive length")
 
     const driverCalls: string[] = []
     const driver = {
@@ -357,10 +301,12 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
       if (nav.move(1) === undefined) return false
       runSeek()
       flushSeek()
-      assert.ok(driverCalls.length >= before, "tap seek runs through the driver")
+      assert.ok(driverCalls.length > before, "tap seek runs through the driver")
       return true
     }
 
+    let removedId: string | undefined
+    let noPartsRow: ReturnType<typeof buildMessageRows>[number] | undefined
     let prevRows: ReturnType<typeof buildMessageRows> = []
     let prevSignature: string | null = null
     let showDispatches = 0
@@ -396,6 +342,22 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
         partsById[id] = [{ text: "z".repeat(40) }]
         messages.push({ id, role: "assistant" })
       }
+      if (tok === 45) {
+        // A quiet message is deleted mid-stream.
+        removedId = messages[5].id
+        messages.splice(5, 1)
+      }
+      if (tok === 46) {
+        // A message whose parts have not loaded yet joins mid-list.
+        trueHeights.set("noparts", 80.37)
+        messages.splice(10, 0, { id: "noparts", role: "user" })
+      }
+      if (tok === 49) {
+        // A cell whose layout height is degenerate (sub-0.5dp).
+        trueHeights.set("degenerate", 0.3)
+        partsById["degenerate"] = [{ text: "d" }]
+        messages.splice(8, 0, { id: "degenerate", role: "assistant" })
+      }
 
       const rows = buildMessageRows(messages, partsById, rowCache, () => true)
       // Wrapper reuse: at most the streaming row (plus brand-new rows)
@@ -408,6 +370,21 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
           if (prev && prev !== row) fresh += 1
         }
         assert.ok(fresh <= 1, `token ${tok}: ${fresh} pre-existing rows churned, expected ≤1 (streaming row)`)
+      }
+      if (tok === 45) {
+        // The deletion prunes the wrapper cache in the same rebuild.
+        assert.equal(rowCache.has(removedId), false, "removed message leaves the wrapper cache")
+        assert.ok(!rows.some((r) => r.message.id === removedId), "removed message leaves the rows")
+      }
+      if (tok === 46) noPartsRow = rows.find((r) => r.message.id === "noparts")
+      if (tok === 47) {
+        // Missing parts share one stable empty array, so the wrapper
+        // still reuses across tokens like any quiet row.
+        assert.equal(
+          rows.find((r) => r.message.id === "noparts"),
+          noPartsRow,
+          "missing-parts row keeps its wrapper across tokens",
+        )
       }
       prevRows = rows
       ids = rows.map((r) => r.message.id)
@@ -438,6 +415,57 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
       maxDepth = Math.max(maxDepth, depth)
       assert.ok(depth < 50, `token ${tok}: nested depth ${depth} must stay below the 50-update guard`)
       assert.ok(depth <= 2, `token ${tok}: nested depth ${depth} must be ≤2 with stable metrics`)
+
+      if (tok === 48) {
+        // Deadband edges through real layout events on a quiet mounted
+        // cell: a 1px move is jitter, a 2px move is a real change.
+        const quietId = ids.find((id) => id !== ids[0] && heightCache.has(id))!
+        const cached = heightCache.get(quietId)!
+        const y = table.offsets[ids.indexOf(quietId)]
+        cellLayout(quietId, y, cached + 1)
+        table = buildLayoutTable(ids, heightCache, 16)
+        assert.equal(
+          table.lengths[ids.indexOf(quietId)],
+          cached,
+          "a 1px layout move stays inside the deadband",
+        )
+        cellLayout(quietId, y, cached + 2)
+        table = buildLayoutTable(ids, heightCache, 16)
+        assert.equal(
+          table.lengths[ids.indexOf(quietId)],
+          cached + 2,
+          "a 2px layout move is a real height change",
+        )
+      }
+
+      if (tok === 49) {
+        // Degenerate layout events (NaN, zero, sub-0.5dp) are not
+        // measurements: the cell keeps the estimate length and the
+        // table stays strictly increasing.
+        const degIndex = ids.indexOf("degenerate")
+        const degY = table.offsets[degIndex]
+        cellLayout("degenerate", degY, Number.NaN)
+        cellLayout("degenerate", degY, 0)
+        cellLayout("degenerate", degY, 0.3)
+        assert.equal(heightCache.has("degenerate"), false, "degenerate heights never enter the cache")
+        table = buildLayoutTable(ids, heightCache, 16)
+        const measured = ids
+          .map((id) => heightCache.get(id))
+          .filter((h): h is number => h !== undefined && h > 0)
+        const average = measured.reduce((sum, h) => sum + h, 0) / measured.length
+        assert.equal(table.estimate, average, "estimate is the average measured height")
+        assert.equal(table.lengths[degIndex], table.estimate, "unmeasured cell uses the estimate length")
+        for (let i = 0; i < table.lengths.length; i++) {
+          assert.ok(table.lengths[i] > 0, `length ${i} must be > 0`)
+          if (i > 0) assert.ok(table.offsets[i] > table.offsets[i - 1], `offsets must strictly increase at ${i}`)
+        }
+        // getItemLayout past the end stays monotonic.
+        const last = layoutForIndex(table, ids.length - 1)
+        const beyond = layoutForIndex(table, ids.length)
+        const further = layoutForIndex(table, ids.length + 3)
+        assert.ok(beyond.offset > last.offset, "out-of-range offset stays monotonic")
+        assert.ok(further.offset > beyond.offset, "further out-of-range offsets keep increasing")
+      }
 
       // Auto-follow: only while already at the bottom.
       const signature = transcriptSignature(rows.length, partsById[newestId][0].text.length)
@@ -470,7 +498,7 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
     assert.ok(nav.current() >= 0, "navigation anchor must resolve after the walk")
   })
 
-  test("layout callbacks never scroll synchronously; the deferred seek settles the target", () => {
+  test("the deferred seek settles the target on its measured frame", () => {
     const nav = new MessageNavigation()
     nav.sync(["new", "mid", "old"])
     nav.height = 100
@@ -488,11 +516,10 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
     assert.equal(nav.move(1), 1)
     assert.equal(nav.move(1), 2)
     // The target's frame lands via onLayout: record + schedule only.
+    // (The synchronous-scroll guard itself is the source test above.)
     let pendingSeek = false
-    const callsBeforeLayout = calls.length
     nav.frames.set("old", { y: 200, height: 500 })
     if (nav.target === "old") pendingSeek = true
-    assert.equal(calls.length, callsBeforeLayout, "onLayout must not scroll synchronously")
     // After the layout commit the coalesced seek runs and settles.
     if (pendingSeek) nav.seek(driver, 0)
     assert.deepEqual(calls, ["offset"], "deferred seek scrolls straight to the measured destination")

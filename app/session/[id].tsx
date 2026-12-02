@@ -870,8 +870,9 @@ export default function SessionScreen() {
     ({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
       // Estimated jump toward the target so its rows mount; the seek
       // retry loop (seekMessage) settles on the real frame once the
-      // target renders. Kept as the fallback for metrics the layout
-      // table cannot cover.
+      // target renders. Retained for safety, but unreachable while
+      // getItemLayout is present: VirtualizedList only calls
+      // onScrollToIndexFailed when no getItemLayout is supplied.
       flatListRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })
     },
     [],

@@ -99,6 +99,9 @@ export function recordMeasuredHeight(
 ): boolean {
   if (!Number.isFinite(height) || height <= 0) return false
   const quantized = Math.round(height)
+  // A sub-0.5px height quantizes to 0, which would break the layout
+  // table's every-length->0 invariant; it is not a measurement.
+  if (quantized <= 0) return false
   const prev = cache.get(id)
   if (prev !== undefined && Math.abs(prev - quantized) <= epsilon) return false
   cache.set(id, quantized)
@@ -141,7 +144,8 @@ export function buildLayoutTable(
   const offsets: number[] = []
   let offset = leadingOffset
   for (const id of ids) {
-    const length = heights.get(id) ?? estimate
+    const cached = heights.get(id)
+    const length = cached !== undefined && cached > 0 ? cached : estimate
     lengths.push(length)
     offsets.push(offset)
     offset += length
