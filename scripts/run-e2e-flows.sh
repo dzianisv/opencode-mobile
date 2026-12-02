@@ -201,12 +201,16 @@ if grep -q 'child already has a parent' "$RACE_LOG"; then
 else
   echo "no 'child already has a parent' in logcat"
 fi
-if grep -q 'ScreenStackHeaderConfig' "$RACE_LOG"; then
-  echo "::error::REPRODUCED issue 325: ScreenStackHeaderConfig stack found in logcat"
-  grep -B 5 -A 25 'ScreenStackHeaderConfig' "$RACE_LOG" | head -n 120 || true
+# Crash-stack frames only: the bare class name also appears in benign
+# per-boot ViewManager warnings (ScreenStackHeaderConfigViewManager),
+# which false-positived run 46863648224. The -6 stack carries
+# ScreenStackHeaderConfig.onUpdate / ScreenStackHeaderConfig.kt frames.
+if grep -qE 'ScreenStackHeaderConfig\.onUpdate|ScreenStackHeaderConfig\.kt' "$RACE_LOG"; then
+  echo "::error::REPRODUCED issue 325: ScreenStackHeaderConfig crash frame found in logcat"
+  grep -B 5 -A 25 -E 'ScreenStackHeaderConfig\.onUpdate|ScreenStackHeaderConfig\.kt' "$RACE_LOG" | head -n 120 || true
   race_rc=1
 else
-  echo "no ScreenStackHeaderConfig stack in logcat"
+  echo "no ScreenStackHeaderConfig crash frame in logcat"
 fi
 if grep -q 'FATAL EXCEPTION' "$RACE_LOG"; then
   echo "::error::FATAL EXCEPTION found in logcat during header-race cycles"

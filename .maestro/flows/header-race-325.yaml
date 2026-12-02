@@ -81,7 +81,10 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 # seeded values (race-a: /mock/project, $0.0343; race-b:
 # /mock/project/other-dir, $0.85 — a cross-session header fails), back.
 # Header text lands after transitionEnd + store resolve post-fix, hence
-# extendedWaitUntil. Text selectors are regexes: $ and . are escaped.
+# extendedWaitUntil. Maestro text selectors are full-match regexes
+# (run 46863648224: "Race Alpha" did not match the long seeded title
+# while the hierarchy showed it applied correctly), so titles carry a
+# trailing .* and $ / . are escaped.
 - repeat:
     times: 5
     commands:
@@ -93,7 +96,7 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
           timeout: 15000
       - extendedWaitUntil:
           visible:
-            text: "Race Alpha"
+            text: "Race Alpha.*"
           timeout: 15000
       - extendedWaitUntil:
           visible:
@@ -112,7 +115,7 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
           timeout: 15000
       - extendedWaitUntil:
           visible:
-            text: "Race Bravo"
+            text: "Race Bravo.*"
           timeout: 15000
       - extendedWaitUntil:
           visible:
@@ -177,7 +180,7 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 # to the seeded $0.0143, so match the $0. prefix, not the exact total.
 - extendedWaitUntil:
     visible:
-      text: "\\$0\\."
+      text: "\\$0\\..*"
     timeout: 15000
 - pressKey: Back
 
