@@ -7,6 +7,7 @@ import { addBreadcrumb } from "../lib/sentry"
 import { AnalyticsEvent, track } from "../lib/analytics"
 import { extractPromptFromParts, type PromptFromParts } from "../lib/prompt-from-parts"
 import {
+  applyPartDelta,
   mergeIncomingMessage,
   planRefresh,
   planOlder,
@@ -637,6 +638,34 @@ export const useSessions = create<SessionsState>((set, get) => ({
             // much proof of life as a message update.
             isLoading: false,
           }
+        })
+        break
+      }
+
+      case "message.part.delta": {
+        // Token-by-token streaming: append `delta` to `field` of a part we
+        // already hold (see applyPartDelta).
+        const { sessionID, messageID, partID, field, delta } = props as {
+          sessionID?: string
+          messageID?: string
+          partID?: string
+          field?: string
+          delta?: string
+        }
+        if (!messageID || !partID || !field || typeof delta !== "string") return
+        if (sessionID && sessionID !== currentSession.id) return
+        // A delta mutates parts in flight (#331, F1): record the message
+        // as touched so a bounded fetch committing later cannot regress
+        // the streamed text with its older snapshot — same rule as
+        // message.part.updated above.
+        for (const flight of openFlights) flight.touched.add(messageID)
+
+        set((state) => {
+          const messageParts = state.parts[messageID]
+          if (!messageParts) return {}
+          const next = applyPartDelta(messageParts, partID, field, delta)
+          if (next === messageParts) return {}
+          return { parts: { ...state.parts, [messageID]: next }, isLoading: false }
         })
         break
       }
