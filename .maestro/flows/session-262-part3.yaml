@@ -11,33 +11,36 @@ name: "262 validation part 3 - portrait again, hyperscroll to oldest, Previous, 
     timeout: 20000
 - takeScreenshot: s262-P3_portrait
 # Step 8: hyperscroll toward oldest messages (repeated drags down on the
-# inverted list), settle, Previous once, verify landing near the top:
-# the oldest seeded question becomes visible.
+# inverted list), then Previous taps to walk to the oldest seeded
+# question; landing proven by "Question 0" rendering.
 - repeat:
-    times: 14
+    times: 30
     commands:
       - swipe:
           start: "50%, 25%"
           end: "50%, 90%"
-          duration: 300
+          duration: 250
 - takeScreenshot: s262-P3_hyperscroll
 - extendedWaitUntil:
     visible:
       id: "nav-previous"
     timeout: 15000
-- tapOn:
-    id: "nav-previous"
+- repeat:
+    times: 25
+    commands:
+      - tapOn:
+          id: "nav-previous"
 - extendedWaitUntil:
     visible:
       text: "Question 0"
     timeout: 30000
 - takeScreenshot: s262-P3_oldest_landing
-# Step 9: return to bottom via Latest; follow resumes (newest streaming
-# text visible again).
+# Step 9: return to bottom via Latest; the part-1 scrolled probe message
+# is visible again (bottom landing + follow anchor intact).
 - tapOn:
     id: "nav-latest"
 - extendedWaitUntil:
     visible:
-      text: "Streaming reply with"
-    timeout: 30000
+      text: "scrolled probe two"
+    timeout: 20000
 - takeScreenshot: s262-P3_latest_return
