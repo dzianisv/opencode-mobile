@@ -1,0 +1,195 @@
+appId: cc.agentlabs.opencode
+name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (issue 325)
+---
+# Regression scenario for issue #325: IllegalStateException "The specified
+# child already has a parent" thrown from react-native-screens
+# ScreenStackHeaderConfig.onUpdate (Fabric updateProps path) 0.2-7.3s after
+# a `session select` breadcrumb in 10/10 production events. The JS trigger
+# under investigation: app/session/[id].tsx's header useEffect fires
+# navigation.setOptions in steps on session entry (mount with the previous
+# session's store values, then title/directory-badge/cost flip when the
+# fetch resolves), each step pushing a native header-config update while
+# the push transition is still running.
+#
+# Why a new flow file instead of extending all-sessions.yaml: that flow is
+# the #46/#48 cross-directory open regression with its own seed contract
+# (port 4098, two empty sessions, no priced messages). This scenario needs
+# a different seed (priced messages so costText flips, long titles, fetch
+# latency so header steps land inside the transition) and a stress loop
+# that would bury the #46/#48 assertions. Separate file, separate mock
+# instance (port 4102, --seed-header-race, started by run-e2e-flows.sh).
+#
+# The crash assertion itself lives in scripts/run-e2e-flows.sh: after this
+# flow it greps logcat for "child already has a parent" /
+# ScreenStackHeaderConfig / FATAL EXCEPTION and checks the app process
+# never died. This flow asserts the user-visible half: the app survives
+# 85 entry/switch cycles and every entered session shows its own title,
+# directory badge, and cost (exact seeded values — a header carrying the
+# previous session's values fails these asserts). Post-fix (#325 Stage 3)
+# the header applies only after the push transition ends and the entered
+# session's own store values resolve, so header asserts use
+# extendedWaitUntil instead of instant assertVisible.
+
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4102"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- extendedWaitUntil:
+    visible:
+      id: "session-item-race-a"
+    timeout: 15000
+- assertVisible:
+    id: "session-item-race-b"
+- assertVisible:
+    id: "session-item-race-c"
+- takeScreenshot: headerrace-S1_connected
+
+# Phase 1 — instant back during the push transition, 35x A<->B (70 entries).
+# No wait for the chat screen between tap and Back: the header dep steps
+# (mock fetch latency 400ms) resolve while the screen is still animating
+# in or already popping — the production crash window. Raised from 20x
+# (40 entries) in #325 round 2: the post-round-1 crash (run 46884250114)
+# hit at iteration 9 of 20, so more cycles raise the catch rate for the
+# residual settle->pop window.
+- repeat:
+    times: 35
+    commands:
+      - tapOn:
+          id: "session-item-race-a"
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-b"
+      - pressKey: Back
+
+# Phase 2 — dwell entries: let each session fully load (title, badge, and
+# cost steps all land), verify the header shows THIS session's exact
+# seeded values (race-a: /mock/project, $0.0343; race-b:
+# /mock/project/other-dir, $0.85 — a cross-session header fails), back.
+# Header text lands after transitionEnd + store resolve post-fix, hence
+# extendedWaitUntil. Maestro text selectors are full-match regexes
+# (run 46863648224: "Race Alpha" did not match the long seeded title
+# while the hierarchy showed it applied correctly), so titles carry a
+# trailing .* and $ / . are escaped.
+- repeat:
+    times: 5
+    commands:
+      - tapOn:
+          id: "session-item-race-a"
+      - extendedWaitUntil:
+          visible:
+            id: "chat-message-input"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "Race Alpha.*"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "project"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "\\$0\\.0343"
+          timeout: 15000
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-b"
+      - extendedWaitUntil:
+          visible:
+            id: "chat-message-input"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "Race Bravo.*"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "other-dir"
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            text: "\\$0\\.85"
+          timeout: 15000
+      - pressKey: Back
+
+# Phase 3 — showInfo toggle during entry: toggling the stats header button
+# flips a header dep (showInfo) and re-runs setOptions. Post-fix the
+# toggle mounts with the deferred header apply, so wait for it first;
+# the toggles then land immediately after entry settles.
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: "session-item-race-a"
+      - extendedWaitUntil:
+          visible:
+            id: "session-info-toggle"
+          timeout: 15000
+      - tapOn:
+          id: "session-info-toggle"
+      - tapOn:
+          id: "session-info-toggle"
+      - pressKey: Back
+
+# Phase 4 — streaming session: send a prompt in race-c, back out while the
+# reply is in flight, re-enter (covers the historical leave-mid-stream
+# shape plus re-entry header steps).
+- tapOn:
+    id: "session-item-race-c"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- tapOn:
+    id: "chat-message-input"
+- inputText: "header race streaming probe"
+- tapOn:
+    id: "chat-send-button"
+# The keyboard is up after inputText: the first Android Back would only
+# dismiss the IME and stay in the session (run 46852663063 failed exactly
+# there). Hide it explicitly so Back navigates.
+- hideKeyboard
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: "session-item-race-c"
+    timeout: 15000
+- tapOn:
+    id: "session-item-race-c"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+# Cost text (not just the always-mounted slot) proves the header applied
+# race-c's own values after re-entry; the streaming reply may have added
+# to the seeded $0.0143, so match the $0. prefix, not the exact total.
+- extendedWaitUntil:
+    visible:
+      text: "\\$0\\..*"
+    timeout: 15000
+- pressKey: Back
+
+# Process survived and the list is usable again.
+- extendedWaitUntil:
+    visible:
+      id: "session-item-race-a"
+    timeout: 15000
+- takeScreenshot: headerrace-S2_survived

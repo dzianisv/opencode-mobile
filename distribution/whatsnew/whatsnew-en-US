@@ -1,3 +1,4 @@
-v0.4.27 — Connection probe handles non-ASCII passwords
+v0.4.28 — Two crash fixes for long sessions
 
-• Adding a connection with a non-ASCII username or password no longer crashes the app — the probe now handles any characters.
+• Fixed a crash that could hit long, fast-scrolling sessions while a reply was streaming.
+• Fixed a crash when opening and closing sessions quickly in a row.
