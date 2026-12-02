@@ -298,30 +298,30 @@ export const useSessions = create<SessionsState>((set, get) => ({
           loadedChatCount: realMessages(get().messages).length,
         })
 
-        let outcome: OlderDecision = { kind: "discard" }
+        const box: { outcome: OlderDecision } = { outcome: { kind: "discard" } }
         set((state) => {
           // Session/seq discard: leave loadingMore to the newer owner
           // (selectSession/createSession resets or a newer load-older).
           if (state.currentSession?.id !== sessionID || seq !== selectSeq) return {}
-          outcome = planOlder(windowStateOf(state), page, anchor, pageSize(), flightSets(flight), advances)
-          if (outcome.kind === "commit") {
+          box.outcome = planOlder(windowStateOf(state), page, anchor, pageSize(), flightSets(flight), advances)
+          if (box.outcome.kind === "commit") {
             return {
-              messages: outcome.messages,
-              parts: outcome.parts,
-              hasMore: outcome.hasMore,
-              olderCursor: outcome.olderCursor,
+              messages: box.outcome.messages,
+              parts: box.outcome.parts,
+              hasMore: box.outcome.hasMore,
+              olderCursor: box.outcome.olderCursor,
               loadingMore: false,
             }
           }
           // Anchor-only discard still owns the flag (F2): clear it so the
           // scroll trigger re-arms. Discard never touches cursor/hasMore.
-          if (outcome.kind === "discard") return { loadingMore: false }
+          if (box.outcome.kind === "discard") return { loadingMore: false }
           return {} // advance: keep loadingMore set, fetch the next page
         })
 
-        if (outcome.kind !== "advance") break
+        if (box.outcome.kind !== "advance") break
         advances++
-        cursor = rewriteCursor(outcome.cursor, realMessages(get().messages).length)
+        cursor = rewriteCursor(box.outcome.cursor, realMessages(get().messages).length)
       }
     } catch (error) {
       console.error("Failed to load older messages:", error)
