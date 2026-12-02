@@ -439,8 +439,8 @@
     "sessionInfo": {
       "noUsageData": "使用データはまだありません",
       "loading": "読み込み中...",
-      "loadAllMessages": "すべてのメッセージを読み込む",
-      "jumpToBeginning": "先頭へ移動",
+      "loadOlderMessages": "古いメッセージを読み込む",
+      "jumpToBeginning": "読み込み済みの最古へ移動",
       "pills": {
         "in": "入力",
         "out": "出力",

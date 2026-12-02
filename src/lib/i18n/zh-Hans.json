@@ -439,8 +439,8 @@
     "sessionInfo": {
       "noUsageData": "暂无使用数据",
       "loading": "加载中...",
-      "loadAllMessages": "加载全部消息",
-      "jumpToBeginning": "跳转到开头",
+      "loadOlderMessages": "加载更早的消息",
+      "jumpToBeginning": "跳转到最早加载的消息",
       "pills": {
         "in": "输入",
         "out": "输出",
