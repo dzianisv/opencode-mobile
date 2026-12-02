@@ -439,8 +439,8 @@
     "sessionInfo": {
       "noUsageData": "Данных об использовании пока нет",
       "loading": "Загрузка...",
-      "loadAllMessages": "Загрузить все сообщения",
-      "jumpToBeginning": "К началу",
+      "loadOlderMessages": "Загрузить более ранние сообщения",
+      "jumpToBeginning": "К самому раннему загруженному",
       "pills": {
         "in": "Вх",
         "out": "Вых",
