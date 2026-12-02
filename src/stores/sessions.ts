@@ -6,7 +6,17 @@ import { useCatalog } from "./catalog"
 import { addBreadcrumb } from "../lib/sentry"
 import { AnalyticsEvent, track } from "../lib/analytics"
 import { extractPromptFromParts, type PromptFromParts } from "../lib/prompt-from-parts"
-import { mergeIncomingMessage } from "../lib/message-merge"
+import {
+  mergeIncomingMessage,
+  planRefresh,
+  planOlder,
+  oldestRealId,
+  realMessages,
+  type FetchedPage,
+  type FlightSets,
+  type MessageWindowState,
+  type OlderDecision,
+} from "../lib/message-merge"
 import { isColdSessionLoad, isLiveEventForSession } from "../lib/session-load-reconcile"
 import { selectChildren } from "../lib/session-children"
 
@@ -27,6 +37,49 @@ function pageSize(): number {
   return useSettings.getState().pageSize
 }
 
+// Per-fetch in-flight sets (#331, design N1/F1): while a refresh or
+// load-older fetch is in flight, handleEvent records every SSE-touched
+// message id (and removed id) into each open fetch's sets. The planner
+// lets touched ids win over the fetched snapshot wholesale and drops
+// removed ids, so live updates are never regressed or resurrected by a
+// commit. Each fetch owns its pair — overlapping fetches never share.
+interface Flight {
+  touched: Set<string>
+  removed: Set<string>
+}
+const openFlights = new Set<Flight>()
+
+function openFlight(): Flight {
+  const flight: Flight = { touched: new Set(), removed: new Set() }
+  openFlights.add(flight)
+  return flight
+}
+
+function closeFlight(flight: Flight): void {
+  openFlights.delete(flight)
+}
+
+function flightSets(flight: Flight): FlightSets {
+  return { touched: flight.touched, removed: flight.removed }
+}
+
+function windowStateOf(state: SessionsState): MessageWindowState {
+  return {
+    messages: state.messages,
+    parts: state.parts,
+    hasMore: state.hasMore,
+    olderCursor: state.olderCursor,
+  }
+}
+
+// Fallback cursor rewrite (F3): a `win:` token is a mode signal only.
+// The store derives the window from its current merged loaded real
+// count at fetch time; bare server cursors pass through unchanged.
+function rewriteCursor(cursor: string | null, realCount: number): string | undefined {
+  if (!cursor) return undefined
+  return cursor.startsWith("win:") ? `win:${realCount}` : cursor
+}
+
 interface SessionsState {
   sessions: Session[]
   currentSession: Session | null
@@ -37,6 +90,9 @@ interface SessionsState {
   sending: Record<string, boolean>
   loadingMore: boolean
   hasMore: boolean
+  // Cursor for the next older page (#331): a bare server cursor, a
+  // v1-fallback `win:<n>` mode signal, or null when exhausted/unknown.
+  olderCursor: string | null
   error: string | null
 
   // Subagent children (#187), keyed by parent session id. Loaded on parent
@@ -106,6 +162,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
   sending: {},
   loadingMore: false,
   hasMore: false,
+  olderCursor: null,
   error: null,
   childrenByParent: {},
   childrenLoading: false,
@@ -187,12 +244,13 @@ export const useSessions = create<SessionsState>((set, get) => ({
         error: null,
         hasMore: false,
         loadingMore: false,
+        olderCursor: null,
         sending: { ...state.sending, [sessionID]: false },
       }))
 
-      const [session, messagesResponse] = await Promise.all([
+      const [session, page] = await Promise.all([
         client.session.get(sessionID),
-        client.session.messages(sessionID, { limit: pageSize() }),
+        client.session.messagesPage(sessionID, { limit: pageSize() }),
       ])
 
       // A newer selectSession started while we were fetching — discard this
@@ -200,15 +258,15 @@ export const useSessions = create<SessionsState>((set, get) => ({
       if (seq !== selectSeq) return
 
       // Parse the API response format: array of { info, parts }
-      const { messages, parts } = parseMessages(messagesResponse)
+      const { messages, parts } = parseMessages(page.messages)
 
       set({
         currentSession: session,
         messages,
         parts,
         isLoading: false,
-        // If we got exactly PAGE_SIZE messages, there are probably more
-        hasMore: messagesResponse.length >= pageSize(),
+        hasMore: page.nextCursor !== null,
+        olderCursor: page.nextCursor,
       })
     } catch (err) {
       if (seq !== selectSeq) return
@@ -223,27 +281,56 @@ export const useSessions = create<SessionsState>((set, get) => ({
     if (!client || !session) return
     if (get().loadingMore || !get().hasMore) return
 
+    const sessionID = session.id
+    const seq = selectSeq
+    const anchor = oldestRealId(get().messages)
+    const flight = openFlight()
     try {
       set({ loadingMore: true })
 
-      // Fetch ALL messages for this session
-      const response = await client.session.messages(session.id)
-      const { messages: all, parts: allParts } = parseMessages(response)
+      let cursor = rewriteCursor(get().olderCursor, realMessages(get().messages).length)
+      let advances = 0
+      for (;;) {
+        const page: FetchedPage = await client.session.messagesPage(sessionID, {
+          limit: pageSize(),
+          cursor,
+          anchorID: anchor ?? undefined,
+          loadedChatCount: realMessages(get().messages).length,
+        })
 
-      // Merge: use all messages from full fetch, but keep any temp/optimistic messages
-      const existing = get().messages
-      const temp = existing.filter((m) => m.id.startsWith("temp-"))
-      const merged = [...all, ...temp]
+        let outcome: OlderDecision = { kind: "discard" }
+        set((state) => {
+          // Session/seq discard: leave loadingMore to the newer owner
+          // (selectSession/createSession resets or a newer load-older).
+          if (state.currentSession?.id !== sessionID || seq !== selectSeq) return {}
+          outcome = planOlder(windowStateOf(state), page, anchor, pageSize(), flightSets(flight), advances)
+          if (outcome.kind === "commit") {
+            return {
+              messages: outcome.messages,
+              parts: outcome.parts,
+              hasMore: outcome.hasMore,
+              olderCursor: outcome.olderCursor,
+              loadingMore: false,
+            }
+          }
+          // Anchor-only discard still owns the flag (F2): clear it so the
+          // scroll trigger re-arms. Discard never touches cursor/hasMore.
+          if (outcome.kind === "discard") return { loadingMore: false }
+          return {} // advance: keep loadingMore set, fetch the next page
+        })
 
-      set({
-        messages: merged,
-        parts: { ...allParts, ...Object.fromEntries(temp.map((m) => [m.id, get().parts[m.id] || []])) },
-        loadingMore: false,
-        hasMore: false, // We loaded everything
-      })
+        if (outcome.kind !== "advance") break
+        advances++
+        cursor = rewriteCursor(outcome.cursor, realMessages(get().messages).length)
+      }
     } catch (error) {
       console.error("Failed to load older messages:", error)
-      set({ loadingMore: false })
+      // Clear loadingMore iff this fetch still owns it (F2).
+      if (get().currentSession?.id === sessionID && seq === selectSeq) {
+        set({ loadingMore: false })
+      }
+    } finally {
+      closeFlight(flight)
     }
   },
 
@@ -265,6 +352,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
         parts: {},
         hasMore: false,
         loadingMore: false,
+        olderCursor: null,
       })
       return created
     } catch (error) {
@@ -288,6 +376,9 @@ export const useSessions = create<SessionsState>((set, get) => ({
         currentSession: state.currentSession?.id === sessionID ? null : state.currentSession,
         messages: state.currentSession?.id === sessionID ? [] : state.messages,
         parts: state.currentSession?.id === sessionID ? {} : state.parts,
+        ...(state.currentSession?.id === sessionID
+          ? { hasMore: false, loadingMore: false, olderCursor: null }
+          : {}),
       }))
     } catch (error) {
       set({ error: "Failed to delete session" })
@@ -401,12 +492,56 @@ export const useSessions = create<SessionsState>((set, get) => ({
     const session = get().currentSession
     if (!client || !session) return
 
+    const sessionID = session.id
+    const seq = selectSeq
+    const flight = openFlight()
     try {
-      const response = await client.session.messages(session.id)
-      const { messages, parts } = parseMessages(response)
-      set({ messages, parts })
+      const pages: FetchedPage[] = []
+      let cursor: string | undefined = undefined
+      for (;;) {
+        const page: FetchedPage = await client.session.messagesPage(sessionID, {
+          limit: pageSize(),
+          cursor,
+        })
+        pages.push(page)
+
+        // Commit via functional set re-reading current state (B3): the
+        // planner sees commit-time messages/parts plus this fetch's
+        // touched/removed sets. A fetch-next verdict at commit time
+        // (state moved under us) resumes the gap-fill loop instead of
+        // committing. Failure anywhere above leaves state untouched.
+        let next: { cursor: string; fetchedCount: number } | null = null
+        let discarded = false
+        set((state) => {
+          if (state.currentSession?.id !== sessionID || seq !== selectSeq) {
+            discarded = true
+            return {}
+          }
+          const decision = planRefresh(windowStateOf(state), pages, pageSize(), flightSets(flight))
+          if (decision.kind === "fetch-next") {
+            next = { cursor: decision.cursor, fetchedCount: decision.fetchedCount }
+            return {}
+          }
+          return {
+            messages: decision.messages,
+            parts: decision.parts,
+            hasMore: decision.hasMore,
+            olderCursor: decision.olderCursor,
+          }
+        })
+        if (discarded) return
+        if (!next) return
+        const planned: { cursor: string; fetchedCount: number } = next
+        cursor = planned.cursor.startsWith("win:") ? `win:${planned.fetchedCount}` : planned.cursor
+      }
     } catch (error) {
-      set({ error: "Failed to refresh messages" })
+      if (get().currentSession?.id === sessionID && seq === selectSeq) {
+        set({ error: "Failed to refresh messages" })
+      }
+    } finally {
+      // Closed synchronously with the commit decision (F1): no SSE event
+      // can land between planner consumption and set closure.
+      closeFlight(flight)
     }
   },
 
@@ -468,6 +603,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
       case "message.updated": {
         const message = (props.info || props.message) as Message | undefined
         if (!message || !isLiveEventForSession(message.sessionID, currentSession.id)) return
+        for (const flight of openFlights) flight.touched.add(message.id)
 
         set((state) => ({
           messages: mergeIncomingMessage(state.messages, message),
@@ -485,6 +621,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
         if (!part) return
         // Only handle parts for current session
         if (part.sessionID && part.sessionID !== currentSession.id) return
+        for (const flight of openFlights) flight.touched.add(part.messageID)
 
         set((state) => {
           const messageParts = state.parts[part.messageID] || []
@@ -507,6 +644,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
       case "message.removed": {
         const messageID = props.messageID as string
         if (!messageID) return
+        for (const flight of openFlights) flight.removed.add(messageID)
         set((state) => ({
           messages: state.messages.filter((m) => m.id !== messageID),
           parts: Object.fromEntries(Object.entries(state.parts).filter(([k]) => k !== messageID)),
