@@ -68,6 +68,20 @@ name: "331 validation part 1 - open >150MiB session, complete a turn, scroll to 
 - pressKey: Home
 - launchApp:
     clearState: false
+# The emulator may restart the app process across the background/foreground
+# cycle, landing on Home with the session closed. Re-open the session if
+# the list is showing (bounded initial page again), then pin to Latest so
+# the refreshed reply is in view either way.
+- tapOn:
+    id: "session-item-seed-331"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 20000
+- tapOn:
+    id: "nav-latest"
+    optional: true
 - extendedWaitUntil:
     visible:
       text: "331 reply 1 bounded refresh proof"

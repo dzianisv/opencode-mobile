@@ -115,6 +115,11 @@ else
   fail=1
 fi
 
+echo "== maestro debug artifacts =="
+cp -r "$HOME/.maestro/tests" "$ROOT/artifacts/diag/maestro-tests" 2>/dev/null || true
+find "$HOME/.maestro/tests" -name '*.png' -exec cp {} "$ROOT/artifacts/screenshots/" \; 2>/dev/null || true
+ls -la "$ROOT/artifacts/screenshots" || true
+
 echo "== mock-331 server log tail =="
 tail -40 "$ROOT/artifacts/diag/mock-331.log" || true
 exit $fail

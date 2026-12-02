@@ -8,6 +8,11 @@ name: "331 validation part 2 - forced SSE reconnect resync landed, session usabl
 # reply in; the request-log assertion proves the limit=2 GET happened.
 - launchApp:
     clearState: false
+# launchApp may restart the process onto Home; re-open the session if the
+# list is showing, then pin to Latest.
+- tapOn:
+    id: "session-item-seed-331"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "chat-message-input"
