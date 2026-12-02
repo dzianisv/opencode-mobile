@@ -118,15 +118,16 @@ name: "331 validation part 1 - open >150MiB session, complete a turn, scroll to 
           duration: 300
 # S331-2925 sits 74 messages older than the newest seed message: it can
 # only render after at least three bounded load-older pages. The
-# Previous taps leave the view deep in history (run 46959357238 fetched
-# to msg-2802 with the marker below the viewport), so scroll toward
-# newer messages until the marker is in view.
-- scrollUntilVisible:
-    element:
-      text: "S331-2925 assistant marker"
-    direction: DOWN
-    timeout: 120000
-    speed: 40
-    visibilityPercentage: 10
+# Previous taps leave the view deep in history (runs 46959357238 and
+# 46964265612 fetched to msg-2802; the marker was on screen in the
+# run-3 screenshot but scrollUntilVisible overshot it). Walk one
+# message newer per Next tap until the marker is in view.
+- repeat:
+    while:
+      notVisible:
+        text: "S331-2925 assistant marker"
+    commands:
+      - tapOn:
+          id: "nav-next"
 - assertVisible: "S331-2925 assistant marker"
 - takeScreenshot: s331-P1_older_loaded
