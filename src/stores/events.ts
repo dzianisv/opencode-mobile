@@ -197,7 +197,7 @@ async function resyncBusySessions() {
           : connState.client
         if (!client) return
 
-        const response = await client.session.messages(sessionID)
+        const response = await client.session.messages(sessionID, { limit: 2 })
         const messages = (response || []).map((m) => m.info)
         if (!isSessionActuallyIdle(messages)) return // server says still busy - leave it alone
 
@@ -421,6 +421,14 @@ export const useEvents = create<EventsState>((set, get) => ({
               const info = props.info as Message | undefined
               if (!info) break
               useSessions.getState().handleEvent({ type, properties: { info } } as any)
+              break
+            }
+
+            case "message.removed": {
+              const sessionID = props.sessionID as string | undefined
+              const messageID = props.messageID as string | undefined
+              if (!messageID) break
+              useSessions.getState().handleEvent({ type, properties: { sessionID, messageID } } as any)
               break
             }
 
