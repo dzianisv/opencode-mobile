@@ -165,6 +165,25 @@ test("touched id wins wholesale over the fetched copy (message + parts)", () => 
   }
 })
 
+test("part delta applied mid-flight wins over the fetched snapshot (refresh + prepend)", () => {
+  const hist = history(100)
+  const state = windowOf(hist.slice(75, 100))
+  // A message.part.delta lands while the fetch is in flight: the store
+  // records m99 as touched and appends the delta to its live parts.
+  state.parts["m99"] = applyPartDelta(state.parts["m99"], "p99", "text", " + delta")
+  const flight: FlightSets = { touched: new Set(["m99"]), removed: new Set() }
+  // The fetched snapshot still carries the pre-delta text.
+  const d = planRefresh(state, [{ messages: hist.slice(75, 100), nextCursor: "c" }], PAGE, flight)
+  assert.equal(d.kind, "merge")
+  if (d.kind === "merge") assert.equal(d.parts["m99"][0].text, "text-99 + delta")
+
+  // Same for a load-older prepend: the loaded (delta-extended) copy stays.
+  const older: FetchedPage = { messages: hist.slice(50, 75), nextCursor: null }
+  const o = planOlder(state, older, "m75", PAGE, flight, 0)
+  assert.equal(o.kind, "commit")
+  if (o.kind === "commit") assert.equal(o.parts["m99"][0].text, "text-99 + delta")
+})
+
 test("removed id is dropped even though the fetched snapshot contains it", () => {
   const hist = history(100)
   const state = windowOf(hist.slice(75, 100))
