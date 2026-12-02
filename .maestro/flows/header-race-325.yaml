@@ -23,7 +23,7 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 # flow it greps logcat for "child already has a parent" and counts the
 # H325HDR instrumentation lines (temporary #325 Stage 2 logging in
 # app/session/[id].tsx). This flow asserts the user-visible half: the app
-# survives 40+ entry/switch cycles and every entered session shows its own
+# survives 55 entry/switch cycles and every entered session shows its own
 # title, directory badge, and cost.
 
 - launchApp:
@@ -58,12 +58,12 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
     id: "session-item-race-c"
 - takeScreenshot: headerrace-S1_connected
 
-# Phase 1 — instant back during the push transition, 10x A<->B (20 entries).
+# Phase 1 — instant back during the push transition, 20x A<->B (40 entries).
 # No wait for the chat screen between tap and Back: the header dep steps
 # (mock fetch latency 400ms) resolve while the screen is still animating
 # in or already popping — the production crash window.
 - repeat:
-    times: 10
+    times: 20
     commands:
       - tapOn:
           id: "session-item-race-a"
@@ -125,7 +125,15 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 - inputText: "header race streaming probe"
 - tapOn:
     id: "chat-send-button"
+# The keyboard is up after inputText: the first Android Back would only
+# dismiss the IME and stay in the session (run 46852663063 failed exactly
+# there). Hide it explicitly so Back navigates.
+- hideKeyboard
 - pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: "session-item-race-c"
+    timeout: 15000
 - tapOn:
     id: "session-item-race-c"
 - extendedWaitUntil:

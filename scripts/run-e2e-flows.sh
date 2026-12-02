@@ -144,6 +144,11 @@ trap dump_diag EXIT
 
 cd "$ROOT/artifacts/screenshots"
 rc=0
+# HEADER_RACE_ONLY=1 (header-race-e2e.yml): skip the activation/newer
+# suites and run only the #325 section below, on an animations-ENABLED
+# emulator so native fragment transitions (the crash window) actually run.
+# Default (activation-e2e.yml) is unchanged.
+if [ "${HEADER_RACE_ONLY:-0}" != "1" ]; then
 for f in "${CORE_FLOWS[@]}"; do
   echo "--- flow (core, blocking): $f ---"
   if ! maestro test --debug-output "$ROOT/artifacts/diag/maestro-$f" "$ROOT/.maestro/flows/$f.yaml"; then
@@ -165,6 +170,7 @@ for f in "${NEWER_FLOWS[@]}"; do
     echo "::warning::newer flow FAILED (non-blocking): $f"
   fi
 done
+fi
 
 # Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid
 # entry/switch cycles against the 4102 seed, then a deterministic logcat
