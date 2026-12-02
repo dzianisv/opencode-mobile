@@ -30,14 +30,16 @@ fail=0
 run_flow() {
   local name="$1"
   echo "== maestro flow: $name =="
-  if maestro test ".maestro/flows/${name}.yaml" --format junit --output "$ROOT/artifacts/diag/${name}-junit.xml" > "$ROOT/artifacts/diag/${name}.log" 2>&1; then
+  # takeScreenshot saves into the CWD (same convention as run-e2e-flows.sh).
+  cd "$ROOT/artifacts/screenshots"
+  if maestro test --debug-output "$ROOT/artifacts/diag/maestro-$name" "$ROOT/.maestro/flows/${name}.yaml" --format junit --output "$ROOT/artifacts/diag/${name}-junit.xml" > "$ROOT/artifacts/diag/${name}.log" 2>&1; then
     echo "FLOW PASS: $name"
   else
     echo "FLOW FAIL: $name"
     tail -40 "$ROOT/artifacts/diag/${name}.log" || true
     fail=1
   fi
-  cp -f ~/.maestro/tests/*/*.png "$ROOT/artifacts/screenshots/" 2>/dev/null || true
+  cd "$ROOT"
 }
 
 run_flow session-262-part1
