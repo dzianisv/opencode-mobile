@@ -131,6 +131,32 @@ export interface MessageWithParts {
   parts: Part[]
 }
 
+// Bounded message paging (#331): `limit` counts chat (user/assistant)
+// messages and is always required — there is no unbounded fetch. The
+// v1 client in sdk-v1.ts implements the same contract.
+export interface MessagesPageParams {
+  limit: number
+  cursor?: string
+  // v2 anchor re-derivation inputs (design N4): when a cursor page comes
+  // back empty (deleted cursor anchor), paging restarts from the latest
+  // page until the page containing `anchorID` (the oldest loaded real
+  // message) is found. `loadedChatCount` scales the raw-page cap.
+  anchorID?: string
+  loadedChatCount?: number
+}
+
+export interface MessagesPageResult {
+  /** Chat messages, oldest-first. May exceed `limit` by less than one
+   *  raw page: whole raw pages are returned, never truncated (N4). */
+  messages: MessageWithParts[]
+  nextCursor: string | null
+}
+
+export function clampPageLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return 25
+  return Math.max(1, Math.min(200, Math.floor(limit)))
+}
+
 export interface Part {
   id: string
   sessionID?: string
@@ -355,6 +381,127 @@ function createV2Client(config: ClientConfig) {
     return toSession(body.data)
   }
 
+  // Bounded chat-page fetch (#331). `limit` counts chat messages:
+  // toMessageWithParts drops non-chat markers after paging, so raw
+  // pages can yield zero chat messages. This loop follows bounded
+  // raw pages (size max(limit, 50), clamped to 200; at most 50 raw
+  // pages, scaled up for anchor re-derivation) until `limit` chat
+  // messages are collected or the timeline is exhausted. Whole raw
+  // pages are returned, never truncated — the cursor encodes the
+  // last raw row, so truncating would skip rows forever (N4).
+  // First page: order=desc&limit=N. Follow-ups: cursor+limit (v2
+  // rejects order+cursor); a 400 on cursor+limit retries cursor-only
+  // for older v2 servers. An empty raw page means exhaustion (the
+  // server sends `next` on every non-empty page).
+  const fetchMessagesPage = async (sessionID: string, params: MessagesPageParams): Promise<MessagesPageResult> => {
+    const limit = clampPageLimit(params.limit)
+    const rawSize = Math.min(200, Math.max(limit, 50))
+    type RawPage = { data: V2Message[]; cursor?: { next?: string | null } }
+    let cursorOnly = false
+    const fetchRaw = async (cursor: string | null): Promise<RawPage> => {
+      if (cursor === null) {
+        return request<RawPage>(config, `/api/session/${sessionID}/message?order=desc&limit=${rawSize}`)
+      }
+      if (!cursorOnly) {
+        try {
+          return await request<RawPage>(
+            config,
+            `/api/session/${sessionID}/message?cursor=${encodeURIComponent(cursor)}&limit=${rawSize}`,
+          )
+        } catch (err) {
+          if ((err as { status?: number })?.status !== 400) throw err
+          cursorOnly = true
+        }
+      }
+      return request<RawPage>(config, `/api/session/${sessionID}/message?cursor=${encodeURIComponent(cursor)}`)
+    }
+
+    const collected: V2Message[] = []
+    let chatCount = 0
+    let cursor: string | null = params.cursor ? params.cursor : null
+    let nextCursor: string | null = null
+    const cap = params.anchorID
+      ? Math.max(50, Math.ceil((params.loadedChatCount ?? 0) / rawSize) + 10)
+      : 50
+
+    // Collect chat messages from `startCursor`, following raw pages
+    // until the chat limit is met, the timeline ends, or the cap hits.
+    const collectFrom = async (startCursor: string | null, budget: number): Promise<void> => {
+      cursor = startCursor
+      nextCursor = null
+      for (let page = 0; page < budget; page++) {
+        const body = await fetchRaw(cursor)
+        const data = body.data || []
+        if (data.length === 0) {
+          nextCursor = null
+          return
+        }
+        collected.push(...data)
+        chatCount += toMessageWithParts(data).length
+        cursor = body.cursor?.next ?? null
+        nextCursor = cursor
+        if (chatCount >= limit) return
+        if (!cursor) {
+          nextCursor = null
+          return
+        }
+      }
+    }
+
+    if (params.cursor && params.anchorID) {
+      // Probe the cursor first: a non-empty page means the anchor is
+      // alive and normal paging applies. An empty page is ambiguous
+      // (genuine exhaustion vs deleted anchor), so re-derive (N4).
+      const probe = await fetchRaw(params.cursor)
+      const probeData = probe.data || []
+      if (probeData.length > 0) {
+        collected.push(...probeData)
+        chatCount += toMessageWithParts(probeData).length
+        cursor = probe.cursor?.next ?? null
+        nextCursor = cursor
+        if (chatCount < limit && cursor) {
+          // Continue from the probe page's cursor with the remaining budget.
+          await collectFrom(cursor, cap - 1)
+        }
+        return { messages: toMessageWithParts(collected).reverse(), nextCursor }
+      }
+      // Re-derive: page from the latest page until the raw page
+      // containing the anchor is found, keep that page's
+      // older-than-anchor remainder, then continue from its cursor.
+      let scanCursor: string | null = null
+      let found = false
+      for (let page = 0; page < cap; page++) {
+        const body = await fetchRaw(scanCursor)
+        const data = body.data || []
+        if (data.length === 0) break
+        const idx = data.findIndex((row) => row.id === params.anchorID)
+        scanCursor = body.cursor?.next ?? null
+        if (idx === -1) {
+          if (!scanCursor) break
+          continue
+        }
+        found = true
+        const remainder = data.slice(idx + 1)
+        collected.push(...remainder)
+        chatCount += toMessageWithParts(remainder).length
+        nextCursor = scanCursor
+        if (chatCount < limit && scanCursor && cap - page - 1 > 0) {
+          await collectFrom(scanCursor, cap - page - 1)
+        }
+        break
+      }
+      if (!found) {
+        // Anchor beyond the cap: treat as exhausted (stated residual;
+        // reselect re-derives a fresh chain). Boundedness holds.
+        return { messages: [], nextCursor: null }
+      }
+      return { messages: toMessageWithParts(collected).reverse(), nextCursor }
+    }
+
+    await collectFrom(cursor, cap)
+    return { messages: toMessageWithParts(collected).reverse(), nextCursor }
+  }
+
   return {
     global: {
       // GET /api/info reports server identity/readiness — any 2xx means healthy.
@@ -576,31 +723,16 @@ function createV2Client(config: ClientConfig) {
         return getSession(sessionID)
       },
 
-      // v2 pages newest-first with order=desc; the app's store is oldest-first,
-      // so every page is reversed. With no limit, follow cursor.next until the
-      // timeline is exhausted (loadOlderMessages wants ALL messages).
-      messages: async (sessionID: string, params?: { limit?: number }): Promise<MessageWithParts[]> => {
-        if (params?.limit) {
-          const body = await request<{ data: V2Message[] }>(
-            config,
-            `/api/session/${sessionID}/message?order=desc&limit=${params.limit}`,
-          )
-          return toMessageWithParts(body.data || []).reverse()
-        }
-        const all: V2Message[] = []
-        let cursor: string | null = null
-        for (let page = 0; page < 50; page++) {
-          // v2 rejects cursor+order together — the cursor already encodes direction.
-          const qs: string = cursor ? `cursor=${encodeURIComponent(cursor)}` : "order=desc"
-          const body: { data: V2Message[]; cursor?: { next?: string | null } } = await request<{ data: V2Message[]; cursor?: { next?: string | null } }>(
-            config,
-            `/api/session/${sessionID}/message?${qs}`,
-          )
-          all.push(...(body.data || []))
-          cursor = body.cursor?.next ?? null
-          if (!cursor) break
-        }
-        return toMessageWithParts(all).reverse()
+      messagesPage: fetchMessagesPage,
+
+      // Latest `limit` chat messages, oldest-first. Routes through the
+      // chat-counting loop so a marker-only tail can never starve the
+      // resync heuristic of the last chat message (B4). No cursor is
+      // returned, so keeping only the latest `limit` cannot skip rows.
+      messages: async (sessionID: string, params: { limit: number }): Promise<MessageWithParts[]> => {
+        const limit = clampPageLimit(params.limit)
+        const page = await fetchMessagesPage(sessionID, { limit })
+        return page.messages.slice(-limit)
       },
 
       // Sends a message and returns the response
