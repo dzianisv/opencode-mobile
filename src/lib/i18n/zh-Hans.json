@@ -61,7 +61,8 @@
       "system": "跟随系统",
       "en": "English",
       "zhHans": "简体中文",
-      "ru": "俄语"
+      "ru": "俄语",
+      "ja": "日语"
     },
     "footer": {
       "appName": "OpenCode Mobile",
