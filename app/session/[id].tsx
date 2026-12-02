@@ -1046,56 +1046,52 @@ export default function SessionScreen() {
   // trigger (Stage 2, run 46856851756): the ungated effect fired at mount
   // with the previous session's title/badge/cost (52 of 102 fires
   // cross-session), then again ~0.5s later when the store resolved.
-  // headerSettled flips true on transitionEnd, or after a bounded 600ms
-  // fallback from focus so the header can never stay wrong if the event
-  // never fires (animations off, no transition). Later dep changes while
-  // focused and settled (showInfo, theme, language, streamed cost) apply
-  // immediately through the same effect.
-  const [headerFocused, setHeaderFocused] = useState(false)
-  const [headerSettled, setHeaderSettled] = useState(false)
+  //
+  // Round 2 (Stage 6 FAIL, run 46884250114): round 1 gated on React state
+  // (headerFocused/headerSettled), but state lags the navigation events.
+  // The push transitionEnd settled the gate, Back started the pop, and the
+  // store-resolution effect fired setOptions into the pop window before
+  // blur->disarm state landed. The guards below are refs updated
+  // synchronously inside the navigation listeners, so they are already
+  // correct when any later effect runs: beforeRemove is emitted
+  // synchronously during the pop dispatch (before the state update), and
+  // transitionStart/blur update their refs in the same tick they fire.
+  // Applies are excluded during transitions in BOTH directions and while
+  // closing; dep changes landing mid-transition are deferred (latest deps
+  // kept in headerDepsRef) and applied on transitionEnd (non-closing) or
+  // by the bounded 600ms-from-focus fallback, which re-checks the refs at
+  // fire time so it can never apply into a pop. When an underlying screen
+  // regains focus after a pop, focus re-arms it and the pop's
+  // transitionEnd (closing=false for the appearing screen) applies its
+  // own re-selected header; a closing screen never applies again after
+  // beforeRemove.
+  const focusedRef = useRef(false)
+  const closingRef = useRef(false)
+  const transitioningRef = useRef(false)
+  const settledRef = useRef(false)
+  const headerDepsRef = useRef<{
+    sessionId: string | undefined
+    title: string | undefined
+    shortDir: string | null
+    costText: string | null
+    showInfo: boolean
+    isDark: boolean
+    t: typeof t
+  } | null>(null)
+
+  // Latest header deps, refreshed every commit before the apply effect
+  // below runs, so a deferred apply always uses the newest values.
   useEffect(() => {
-    let fallback: ReturnType<typeof setTimeout> | undefined
-    const clearFallback = () => {
-      if (fallback) clearTimeout(fallback)
-      fallback = undefined
+    headerDepsRef.current = {
+      sessionId: currentSession?.id,
+      title: currentSession?.title,
+      shortDir,
+      costText,
+      showInfo,
+      isDark,
+      t,
     }
-    const settle = () => {
-      clearFallback()
-      setHeaderSettled(true)
-    }
-    const arm = () => {
-      setHeaderFocused(true)
-      setHeaderSettled(false)
-      clearFallback()
-      fallback = setTimeout(settle, 600)
-    }
-    const disarm = () => {
-      setHeaderFocused(false)
-      setHeaderSettled(false)
-      clearFallback()
-    }
-    if (navigation.isFocused()) arm()
-    const unsubFocus = navigation.addListener("focus", arm)
-    const unsubBlur = navigation.addListener("blur", disarm)
-    // expo-router's useNavigation typing lacks the native-stack event
-    // map, so subscribe through a narrow cast for this one event.
-    const unsubTransition = (
-      navigation as unknown as {
-        addListener: (
-          event: "transitionEnd",
-          listener: (e: { data: { closing: boolean } }) => void,
-        ) => () => void
-      }
-    ).addListener("transitionEnd", (e) => {
-      if (!e.data.closing) settle()
-    })
-    return () => {
-      clearFallback()
-      unsubFocus()
-      unsubBlur()
-      unsubTransition()
-    }
-  }, [navigation])
+  })
 
   // Header options are set via effect, not inline <Stack.Screen>: this screen
   // re-renders on every streamed message, and inline options pushed a native
@@ -1106,52 +1102,142 @@ export default function SessionScreen() {
   // placeholder (space-reserving, hidden from accessibility) so only text
   // content changes across dep steps and Fabric never inserts/removes
   // header children during a transition.
-  useEffect(() => {
-    if (!headerFocused || !headerSettled) return
-    if (currentSession?.id !== id) return
+  const applyHeader = useCallback(() => {
+    if (!focusedRef.current || closingRef.current || transitioningRef.current || !settledRef.current) return
+    const deps = headerDepsRef.current
+    if (!deps || deps.sessionId !== id) return
+    if (!navigation.isFocused()) return
     navigation.setOptions({
-      title: currentSession?.title || t("session.titleFallback"),
+      title: deps.title || deps.t("session.titleFallback"),
       headerRight: () => (
         <View style={s.headerRight}>
           <View
-            style={[s.dirBadge, isDark && s.dirBadgeDark, !shortDir && s.headerSlotHidden]}
-            accessibilityElementsHidden={!shortDir}
-            importantForAccessibility={shortDir ? "auto" : "no-hide-descendants"}
+            style={[s.dirBadge, deps.isDark && s.dirBadgeDark, !deps.shortDir && s.headerSlotHidden]}
+            accessibilityElementsHidden={!deps.shortDir}
+            importantForAccessibility={deps.shortDir ? "auto" : "no-hide-descendants"}
           >
-            <Ionicons name="folder-outline" size={14} color={isDark ? "#888888" : "#666666"} />
-            <Text style={[s.dirText, isDark && s.dirTextDark]}>{shortDir ?? " "}</Text>
+            <Ionicons name="folder-outline" size={14} color={deps.isDark ? "#888888" : "#666666"} />
+            <Text style={[s.dirText, deps.isDark && s.dirTextDark]}>{deps.shortDir ?? " "}</Text>
           </View>
           <Text
             testID="session-cost"
-            style={[s.costText, isDark && s.costTextDark, !costText && s.headerSlotHidden]}
-            accessibilityElementsHidden={!costText}
-            importantForAccessibility={costText ? "auto" : "no-hide-descendants"}
+            style={[s.costText, deps.isDark && s.costTextDark, !deps.costText && s.headerSlotHidden]}
+            accessibilityElementsHidden={!deps.costText}
+            importantForAccessibility={deps.costText ? "auto" : "no-hide-descendants"}
           >
-            {costText ?? " "}
+            {deps.costText ?? " "}
           </Text>
           <TouchableOpacity testID="session-info-toggle" onPress={() => setShowInfo((v) => !v)} hitSlop={8}>
             <Ionicons
-              name={showInfo ? "stats-chart" : "stats-chart-outline"}
+              name={deps.showInfo ? "stats-chart" : "stats-chart-outline"}
               size={20}
-              color={showInfo ? "#3b82f6" : isDark ? "#888888" : "#666666"}
+              color={deps.showInfo ? "#3b82f6" : deps.isDark ? "#888888" : "#666666"}
             />
           </TouchableOpacity>
         </View>
       ),
     })
-  }, [
-    navigation,
-    id,
-    headerFocused,
-    headerSettled,
-    currentSession?.id,
-    currentSession?.title,
-    shortDir,
-    costText,
-    showInfo,
-    isDark,
-    t,
-  ])
+  }, [navigation, id])
+
+  // Synchronous navigation guards (#325 round 2). Registered once; every
+  // listener updates refs immediately, never state. transitionStart /
+  // transitionEnd payloads are { data: { closing } } in the installed
+  // native-stack types; the flat shape is handled defensively.
+  useEffect(() => {
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    let fallbackRetries = 0
+    const clearFallback = () => {
+      if (fallback) clearTimeout(fallback)
+      fallback = undefined
+    }
+    const armFallback = () => {
+      clearFallback()
+      fallbackRetries = 0
+      const fire = () => {
+        fallback = undefined
+        // Re-check the refs at fire time: a fallback landing during a
+        // pop (closing) or after blur must not apply.
+        if (!focusedRef.current || closingRef.current) return
+        if (transitioningRef.current) {
+          // Still mid-transition past the bound: wait for transitionEnd,
+          // re-checking periodically in case the event never arrives.
+          fallbackRetries += 1
+          if (fallbackRetries <= 20) fallback = setTimeout(fire, 600)
+          return
+        }
+        settledRef.current = true
+        applyHeader()
+      }
+      fallback = setTimeout(fire, 600)
+    }
+    const closingOf = (e: { data?: { closing?: boolean }; closing?: boolean }) =>
+      (e.data?.closing ?? e.closing) === true
+    const onFocus = () => {
+      focusedRef.current = true
+      closingRef.current = false
+      settledRef.current = false
+      armFallback()
+    }
+    const onBlur = () => {
+      focusedRef.current = false
+      settledRef.current = false
+      clearFallback()
+    }
+    const onTransitionStart = (e: { data?: { closing?: boolean }; closing?: boolean }) => {
+      transitioningRef.current = true
+      closingRef.current = closingOf(e)
+      settledRef.current = false
+      if (closingRef.current) clearFallback()
+    }
+    const onTransitionEnd = (e: { data?: { closing?: boolean }; closing?: boolean }) => {
+      transitioningRef.current = false
+      if (closingOf(e)) {
+        // This screen disappeared: never apply again.
+        closingRef.current = true
+        settledRef.current = false
+        clearFallback()
+        return
+      }
+      closingRef.current = false
+      settledRef.current = true
+      clearFallback()
+      applyHeader()
+    }
+    const onBeforeRemove = () => {
+      closingRef.current = true
+      settledRef.current = false
+      clearFallback()
+    }
+    if (navigation.isFocused()) onFocus()
+    const unsubFocus = navigation.addListener("focus", onFocus)
+    const unsubBlur = navigation.addListener("blur", onBlur)
+    // expo-router's useNavigation typing lacks the native-stack event
+    // map, so subscribe through a narrow cast for these events.
+    const nav = navigation as unknown as {
+      addListener: (
+        event: "transitionStart" | "transitionEnd" | "beforeRemove",
+        listener: (e: { data?: { closing?: boolean }; closing?: boolean }) => void,
+      ) => () => void
+    }
+    const unsubStart = nav.addListener("transitionStart", onTransitionStart)
+    const unsubEnd = nav.addListener("transitionEnd", onTransitionEnd)
+    const unsubRemove = nav.addListener("beforeRemove", onBeforeRemove)
+    return () => {
+      clearFallback()
+      unsubFocus()
+      unsubBlur()
+      unsubStart()
+      unsubEnd()
+      unsubRemove()
+    }
+  }, [navigation, applyHeader])
+
+  // Dep changes while focused, settled, and not transitioning apply
+  // immediately; mid-transition or closing changes only refresh
+  // headerDepsRef (above) and apply on transitionEnd / fallback.
+  useEffect(() => {
+    applyHeader()
+  }, [applyHeader, currentSession?.id, currentSession?.title, shortDir, costText, showInfo, isDark, t])
 
   return (
     <>
