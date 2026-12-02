@@ -1,0 +1,110 @@
+appId: cc.agentlabs.opencode
+name: "262 validation part 1 - connect, bottom follow, scrolled-up hold, flings, Previous/Next 15x"
+---
+# Stage 6 device-validation equivalent for #262 (PR #326 merged 9ab688e).
+# Backend: tests/fixtures/mock-262-server.ts on port 4102 (450 seeded
+# messages + autonomous streaming: ~5 tok/s, new turn every 20s, tool-part
+# transitions, one message deletion at +150s). Steps 1-5 of
+# stage6-ftl-prep.md. Rotation (step 6) is driven by adb between flows.
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4102"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- takeScreenshot: s262-P1_connected
+- extendedWaitUntil:
+    visible:
+      text: "FTL 262 streaming session"
+    timeout: 20000
+- tapOn:
+    id: "session-item-seed-262"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 20000
+- takeScreenshot: s262-P1_session_open
+
+# Step 2: bottom follow — newest streaming reply visible without scrolling,
+# and a later turn ("Live question 3") becomes visible on its own (follow).
+- extendedWaitUntil:
+    visible:
+      text: "Streaming reply with"
+    timeout: 30000
+- takeScreenshot: s262-P1_follow_start
+- extendedWaitUntil:
+    visible:
+      text: "Live question 3"
+    timeout: 90000
+- takeScreenshot: s262-P1_follow_holds
+
+# Step 3: scroll up toward history (drag down on inverted list), nav strip
+# appears; stay scrolled up while 2+ new turns land; newest turn must NOT
+# be pulled into view.
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 85%"
+    duration: 400
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 85%"
+    duration: 400
+- extendedWaitUntil:
+    visible:
+      id: "nav-previous"
+    timeout: 15000
+- takeScreenshot: s262-P1_scrolled_up
+- extendedWaitUntil:
+    visible:
+      id: "nav-latest"
+    timeout: 45000
+- assertNotVisible:
+    text: "Live question 6"
+- takeScreenshot: s262-P1_scrolled_up_hold
+
+# Step 4: 10 flings alternating direction during streaming.
+- repeat:
+    times: 5
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 20%"
+          duration: 250
+      - swipe:
+          start: "50%, 20%"
+          end: "50%, 70%"
+          duration: 250
+- takeScreenshot: s262-P1_flings_done
+
+# Step 5: Previous 15x rapidly, then Next 15x rapidly; counter must render
+# and land (nav strip still visible, Latest still offered).
+- repeat:
+    times: 15
+    commands:
+      - tapOn:
+          id: "nav-previous"
+- takeScreenshot: s262-P1_prev15
+- assertVisible:
+    id: "nav-next"
+- repeat:
+    times: 15
+    commands:
+      - tapOn:
+          id: "nav-next"
+- takeScreenshot: s262-P1_next15
+- assertVisible:
+    id: "nav-latest"
