@@ -135,6 +135,15 @@ export interface MockServerOptions {
    * window; an instant localhost reply would hide the race).
    */
   seedHeaderRace?: boolean
+  /**
+   * Pre-populate a session (id "seed-long-history", in DEFAULT_DIRECTORY)
+   * with 120 alternating user/assistant messages (#331 bounded-fetch
+   * repro): enough history that one 25-message page never covers it, so
+   * open / idle-refresh / scroll-top / resync each exercise paging. The
+   * v2 timeline interleaves an "idle" marker row after every message so
+   * raw pages yield fewer chat messages than rows (design B4).
+   */
+  seedLongHistory?: boolean
 }
 
 interface StoredSession {
@@ -263,6 +272,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     seedDiff = false,
     seedSubagents = false,
     seedHeaderRace = false,
+    seedLongHistory = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
@@ -465,6 +475,41 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     )
   }
 
+  if (seedLongHistory) {
+    const now = Date.now()
+    const session: StoredSession = {
+      id: "seed-long-history",
+      slug: "seed-long-history",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: "Long History Session",
+      version: "0.0.0-mock",
+      time: { created: now - 1_200_000, updated: now - 10_000 },
+    }
+    sessions.set(session.id, session)
+    messagesBySession.set(
+      session.id,
+      Array.from({ length: 120 }, (_, i) => ({
+        info: {
+          id: `seed-long-msg-${i}`,
+          sessionID: session.id,
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          time: { created: now - 1_200_000 + i * 10_000, ...(i % 2 === 1 ? { completed: now - 1_200_000 + i * 10_000 + 5_000 } : {}) },
+          ...(i % 2 === 1 ? { modelID: "mock-model", providerID: "mock", cost: 0.001 } : {}),
+        },
+        parts: [
+          {
+            id: `seed-long-part-${i}`,
+            sessionID: session.id,
+            messageID: `seed-long-msg-${i}`,
+            type: "text" as const,
+            text: `Seeded long-history message ${i}.`,
+          },
+        ],
+      })),
+    )
+  }
+
   // #325 header-race mode only: stretch session/message fetches so header
   // dep steps (title, directory badge, cost) resolve during the native
   // push transition. All other modes keep instant replies.
@@ -535,13 +580,74 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     })
   }
 
-  function json(res: http.ServerResponse, status: number, body: unknown) {
+  function json(res: http.ServerResponse, status: number, body: unknown, headers?: Record<string, string>) {
     const data = JSON.stringify(body)
     res.writeHead(status, {
       "Content-Type": "application/json",
       "Content-Length": Buffer.byteLength(data),
+      ...(headers || {}),
     })
     res.end(data)
+  }
+
+  // Bounded message paging (#331): position cursors on (time.created, id),
+  // strictly-older, matching upstream opencode >= 1.2.27 semantics.
+  type MessageKey = [number, string]
+  const keyOf = (m: StoredMessage): MessageKey => [m.info.time.created, m.info.id]
+  const keyLess = (a: MessageKey, b: MessageKey) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+  const encodeCursor = (key: MessageKey) => Buffer.from(JSON.stringify(key), "utf8").toString("base64url")
+  const decodeCursor = (raw: string): MessageKey | null => {
+    try {
+      const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown
+      if (Array.isArray(parsed) && typeof parsed[0] === "number" && typeof parsed[1] === "string") {
+        return [parsed[0], parsed[1]]
+      }
+    } catch {
+      // malformed cursor — treated as no cursor by callers
+    }
+    return null
+  }
+  const sortedMessages = (sid: string): StoredMessage[] =>
+    (messagesBySession.get(sid) || []).slice().sort((a, b) => {
+      const ka = keyOf(a)
+      const kb = keyOf(b)
+      return keyLess(ka, kb) ? -1 : keyLess(kb, ka) ? 1 : 0
+    })
+
+  // v2 timeline rows derived from the stored v1-shaped messages. Marker
+  // rows pass through unfiltered (the client drops them after paging);
+  // the long-history seed interleaves one "idle" marker per message so
+  // raw pages yield fewer chat messages than rows (design B4).
+  interface V2Row {
+    id: string
+    sessionID: string
+    type: string
+    time: { created: number; completed?: number }
+    text?: string
+    content?: Array<{ type: string; text?: string }>
+    cost?: number
+  }
+  const v2Timeline = (sid: string): V2Row[] => {
+    const rows: V2Row[] = []
+    for (const m of sortedMessages(sid)) {
+      const text = m.parts.filter((part) => part.type === "text").map((part) => part.text || "").join("\n")
+      if (m.info.role === "user") {
+        rows.push({ id: m.info.id, sessionID: sid, type: "user", time: { created: m.info.time.created }, text })
+      } else {
+        rows.push({
+          id: m.info.id,
+          sessionID: sid,
+          type: "assistant",
+          time: { created: m.info.time.created, completed: m.info.time.completed },
+          content: text ? [{ type: "text", text }] : [],
+          cost: m.info.cost,
+        })
+      }
+      if (seedLongHistory && sid === "seed-long-history") {
+        rows.push({ id: `seed-long-marker-${m.info.id}`, sessionID: sid, type: "idle", time: { created: m.info.time.created } })
+      }
+    }
+    return rows
   }
 
   function unauthorized(res: http.ServerResponse) {
@@ -834,7 +940,58 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return raceDelay(() => json(res, 200, messagesBySession.get(sid) || []))
+      return raceDelay(() => {
+        const all = sortedMessages(sid)
+        const limitParam = url.searchParams.get("limit")
+        const beforeParam = url.searchParams.get("before")
+        // Mock-only default: no limit = whole history, preserving the
+        // behavior other flows/tests were written against. The app
+        // itself always sends a bounded limit (#331).
+        if (limitParam === null && beforeParam === null) return json(res, 200, all)
+        const limit = limitParam === null ? all.length : Number.parseInt(limitParam, 10)
+        if (!Number.isFinite(limit) || limit <= 0) return json(res, 200, all)
+        const beforeKey = beforeParam ? decodeCursor(beforeParam) : null
+        const candidates = beforeKey ? all.filter((m) => keyLess(keyOf(m), beforeKey)) : all
+        // limit+1 exhaustion probe: one extra candidate proves a next page.
+        const hasMore = candidates.length > limit
+        const page = candidates.slice(-limit)
+        const headers: Record<string, string> = {}
+        if (hasMore && page.length > 0) headers["X-Next-Cursor"] = encodeCursor(keyOf(page[0]))
+        return json(res, 200, page, headers)
+      })
+    }
+
+    // v2 message route (#331): {data, cursor:{next}} envelope, newest
+    // first. order+cursor together is a 400 (upstream rejects it). A
+    // non-empty page always carries a next cursor; exhaustion is an
+    // empty page with next=null. The cursor encodes the last raw row id.
+    const v2MessageMatch = path.match(/^\/api\/session\/([^/]+)\/message$/)
+    if (method === "GET" && v2MessageMatch) {
+      const sid = v2MessageMatch[1]
+      const session = sessions.get(sid)
+      if (!session || session.directory !== requestDirectory(req)) {
+        return json(res, 404, { error: `unknown session ${sid}` })
+      }
+      const order = url.searchParams.get("order")
+      const cursorParam = url.searchParams.get("cursor")
+      if (order && cursorParam) {
+        return json(res, 400, { error: "order and cursor cannot be combined" })
+      }
+      const limitParam = url.searchParams.get("limit")
+      const parsedLimit = limitParam === null ? 50 : Number.parseInt(limitParam, 10)
+      const rawLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50
+      const timeline = v2Timeline(sid) // oldest-first
+      let end = timeline.length
+      if (cursorParam) {
+        const idx = timeline.findIndex((row) => row.id === cursorParam)
+        // Deleted/unknown anchor: upstream answers an empty page.
+        if (idx === -1) return json(res, 200, { data: [], cursor: { next: null } })
+        end = idx
+      }
+      const start = Math.max(0, end - rawLimit)
+      const pageRows = timeline.slice(start, end).reverse() // newest-first
+      if (pageRows.length === 0) return json(res, 200, { data: [], cursor: { next: null } })
+      return json(res, 200, { data: pageRows, cursor: { next: pageRows[pageRows.length - 1].id } })
     }
 
     const promptMatch = path.match(/^\/session\/([^/]+)\/prompt_async$/)
@@ -891,8 +1048,8 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean } {
-  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false }
+function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean; seedLongHistory: boolean } {
+  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false, seedLongHistory: false }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--port") opts.port = Number(argv[++i])
     else if (argv[i] === "--fail-auth") opts.failAuth = true
@@ -900,6 +1057,7 @@ function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessi
     else if (argv[i] === "--seed-diff") opts.seedDiff = true
     else if (argv[i] === "--seed-subagents") opts.seedSubagents = true
     else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
+    else if (argv[i] === "--seed-long-history") opts.seedLongHistory = true
   }
   return opts
 }
