@@ -122,6 +122,19 @@ export interface MockServerOptions {
    * idle child carries neither (renders Idle with no agent line).
    */
   seedSubagents?: boolean
+  /**
+   * Pre-populate three sessions for the #325 header-race investigation
+   * (.maestro/flows/header-race-325.yaml): race-a and race-c in
+   * /mock/project, race-b in /mock/project/other-dir. Each carries priced
+   * assistant messages so the session header's costText (#293) is non-null
+   * and flips null -> "$x" as messages resolve on entry; titles are long
+   * so the native header re-measures on every title change. Session GET
+   * and message GET responses are delayed ~400ms in this mode so the
+   * title/badge/cost header steps land inside the native push transition
+   * instead of completing before it (real servers resolve in the same
+   * window; an instant localhost reply would hide the race).
+   */
+  seedHeaderRace?: boolean
 }
 
 interface StoredSession {
@@ -162,6 +175,9 @@ interface StoredMessageInfo {
   time: { created: number; completed?: number }
   modelID?: string
   providerID?: string
+  // Per-assistant-message spend in $ — the real server reports it, and the
+  // session header (#293) sums it. Same value as src/lib/demo-script.ts.
+  cost?: number
 }
 
 interface StoredMessage {
@@ -246,6 +262,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     seedSessions = false,
     seedDiff = false,
     seedSubagents = false,
+    seedHeaderRace = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
@@ -383,6 +400,79 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     messagesBySession.set(seedChildIdle.id, [])
   }
 
+  if (seedHeaderRace) {
+    const now = Date.now()
+    const raceSeed = (
+      id: string,
+      directory: string,
+      title: string,
+      costs: number[],
+      updatedAgoMs: number,
+    ) => {
+      sessions.set(id, {
+        id,
+        slug: id,
+        projectID: "mock-project",
+        directory,
+        title,
+        version: "0.0.0-mock",
+        time: { created: now - 300_000, updated: now - updatedAgoMs },
+      })
+      messagesBySession.set(
+        id,
+        costs.map((cost, i) => ({
+          info: {
+            id: `${id}-msg-${i}`,
+            sessionID: id,
+            role: "assistant" as const,
+            time: { created: now - 200_000 + i * 10_000, completed: now - 190_000 + i * 10_000 },
+            modelID: "mock-model",
+            providerID: "mock",
+            cost,
+          },
+          parts: [
+            {
+              id: `${id}-part-${i}`,
+              sessionID: id,
+              messageID: `${id}-msg-${i}`,
+              type: "text" as const,
+              text: `Seeded priced reply ${i} for ${id}.`,
+            },
+          ],
+        })),
+      )
+    }
+    raceSeed(
+      "race-a",
+      "/mock/project",
+      "Race Alpha — a deliberately long session title for header pressure",
+      [0.0143, 0.02],
+      30_000,
+    )
+    raceSeed(
+      "race-b",
+      "/mock/project/other-dir",
+      "Race Bravo — another long cross-directory title for the header",
+      [0.5, 0.25, 0.1],
+      20_000,
+    )
+    raceSeed(
+      "race-c",
+      "/mock/project",
+      "Race Charlie — streaming target with a long title as well",
+      [0.0143],
+      10_000,
+    )
+  }
+
+  // #325 header-race mode only: stretch session/message fetches so header
+  // dep steps (title, directory badge, cost) resolve during the native
+  // push transition. All other modes keep instant replies.
+  const raceDelay = (fn: () => void) => {
+    if (seedHeaderRace) setTimeout(fn, 400)
+    else fn()
+  }
+
   function broadcast(type: string, properties: Record<string, unknown>) {
     const line = `data: ${JSON.stringify({ type, properties })}\n\n`
     console.log(`[mock-opencode-server] broadcast type=${type} clients=${sseClients.size}`)
@@ -511,6 +601,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         time: { created: now },
         modelID: "mock-model",
         providerID: "mock",
+        cost: 0.0143,
       }
       broadcast("message.updated", { info })
 
@@ -704,7 +795,35 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, session)
+      return raceDelay(() => json(res, 200, session))
+    }
+
+    // Rename a session (src/lib/sdk-v1.ts session.update -> PATCH
+    // /session/:id { title }, the call the sessions list's long-press
+    // Rename menu makes — see app/(tabs)/index.tsx submitRename, #295).
+    // Same per-directory enforcement as GET /session/:id above. The title
+    // is the only field the client sends; time.updated is left alone so
+    // the seeded list order (most-recent-first) is unaffected.
+    const sessionPatchMatch = path.match(/^\/session\/([^/]+)$/)
+    if (method === "PATCH" && sessionPatchMatch) {
+      const sid = sessionPatchMatch[1]
+      let body = ""
+      req.on("data", (chunk) => (body += chunk))
+      req.on("end", () => {
+        const session = sessions.get(sid)
+        if (!session || session.directory !== requestDirectory(req)) {
+          return json(res, 404, { error: `unknown session ${sid}` })
+        }
+        let title: unknown
+        try {
+          title = (JSON.parse(body || "{}") as { title?: unknown }).title
+        } catch {
+          // malformed body — fall through with no title change
+        }
+        if (typeof title === "string" && title.trim()) session.title = title.trim()
+        return json(res, 200, session)
+      })
+      return
     }
 
     const sessionMessageMatch = path.match(/^\/session\/([^/]+)\/message$/)
@@ -715,7 +834,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, messagesBySession.get(sid) || [])
+      return raceDelay(() => json(res, 200, messagesBySession.get(sid) || []))
     }
 
     const promptMatch = path.match(/^\/session\/([^/]+)\/prompt_async$/)
@@ -772,14 +891,15 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean } {
-  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false }
+function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean } {
+  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--port") opts.port = Number(argv[++i])
     else if (argv[i] === "--fail-auth") opts.failAuth = true
     else if (argv[i] === "--seed-sessions") opts.seedSessions = true
     else if (argv[i] === "--seed-diff") opts.seedDiff = true
     else if (argv[i] === "--seed-subagents") opts.seedSubagents = true
+    else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
   }
   return opts
 }

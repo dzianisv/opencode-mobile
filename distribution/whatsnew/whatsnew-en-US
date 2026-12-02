@@ -1,5 +1,4 @@
-v0.4.24 — F-Droid build now matches the Play build
+v0.4.28 — Two crash fixes for long sessions
 
-• The F-Droid APK is no longer re-signed after building, so F-Droid can
-  verify it against the release byte-for-byte.
-• Product Hunt launch materials added — no app change.
+• Fixed a crash that could hit long, fast-scrolling sessions while a reply was streaming.
+• Fixed a crash when opening and closing sessions quickly in a row.
