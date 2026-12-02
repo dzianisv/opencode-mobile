@@ -1,0 +1,34 @@
+appId: cc.agentlabs.opencode
+name: "331 validation part 2 - forced SSE reconnect resync landed, session usable"
+---
+# Runs after scripts/run-331-validation.sh forced the resync: the server
+# appended a completed turn with no idle broadcast (missed idle), re-armed
+# busy-on-connect, and dropped the SSE streams twice. The app's reconnect
+# resync (messages limit=2) + bounded refresh must have brought the resync
+# reply in; the request-log assertion proves the limit=2 GET happened.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 20000
+- tapOn:
+    id: "nav-latest"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      text: "331 resync reply bounded resync proof"
+    timeout: 60000
+- takeScreenshot: s331-P2_resync_reply
+
+# Session still usable after the resync: a fresh send echoes.
+- tapOn:
+    id: "chat-message-input"
+- inputText: "331 after resync"
+- tapOn:
+    id: "chat-send-button"
+- extendedWaitUntil:
+    visible:
+      text: "331 after resync"
+    timeout: 15000
+- takeScreenshot: s331-P2_after_resync_send

@@ -1,0 +1,111 @@
+appId: cc.agentlabs.opencode
+name: "331 validation part 1 - open >150MiB session, complete a turn, scroll to top (load older)"
+---
+# Stage 6 device-equivalent validation for #331 (PR #332 merged b1e250f).
+# Backend: tests/fixtures/mock-331-server.mjs on port 4103 — 3,000 seeded
+# messages, >150 MiB serialized history (assistant tool outputs ~118 KB,
+# rendered collapsed). Per-request bounds are asserted from the server
+# request log by scripts/assert-331.mjs; this flow asserts the user-visible
+# behavior: initial page renders, a completed turn's reply arrives via the
+# bounded refresh, and scrolling to the top loads older pages.
+#
+# SSE note (issue #90 mode B, same limitation activation-positive.yaml
+# documents): in this emulator + Node-mock + adb-reverse harness the app's
+# SSE connection stalls after its first chunk, so the reply is brought in
+# by the foreground reconnect/resync refresh (bounded GETs), exactly the
+# paths #331 bounds. The server log distinguishes them by query params.
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4103"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- takeScreenshot: s331-P1_connected
+
+# Open the seeded >150 MiB session: initial page only (newest 25).
+- extendedWaitUntil:
+    visible:
+      text: "331 Long History Session"
+    timeout: 20000
+- tapOn:
+    id: "session-item-seed-331"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      text: "S331-2999 assistant marker"
+    timeout: 30000
+- takeScreenshot: s331-P1_session_open
+
+# Complete a turn: optimistic echo, then background/foreground so the
+# reconnect resync + bounded refresh bring the completed reply in.
+- tapOn:
+    id: "chat-message-input"
+- inputText: "331 turn probe one"
+- tapOn:
+    id: "chat-send-button"
+- extendedWaitUntil:
+    visible:
+      text: "331 turn probe one"
+    timeout: 15000
+- takeScreenshot: s331-P1_send_echo
+- pressKey: Home
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      text: "331 reply 1 bounded refresh proof"
+    timeout: 120000
+- takeScreenshot: s331-P1_reply_refreshed
+
+# Scroll to the top repeatedly: each arrival at the oldest loaded edge
+# loads exactly one older page (onEndReached -> loadOlderMessages).
+- repeat:
+    times: 24
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 85%"
+          duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "nav-previous"
+    timeout: 20000
+- takeScreenshot: s331-P1_scrolled_up
+# Previous walks one message older per tap and loads the next page at
+# the oldest-loaded boundary.
+- repeat:
+    times: 40
+    commands:
+      - tapOn:
+          id: "nav-previous"
+- repeat:
+    times: 10
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 85%"
+          duration: 300
+# S331-2925 sits 74 messages older than the newest seed message: it can
+# only render after at least three bounded load-older pages.
+- extendedWaitUntil:
+    visible:
+      text: "S331-2925 assistant marker"
+    timeout: 90000
+- takeScreenshot: s331-P1_older_loaded

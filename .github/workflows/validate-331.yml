@@ -1,0 +1,110 @@
+name: Validate 331 (Stage 6 bounded-fetch proof)
+
+# Stage 6 validation for #331 (PR #332, merge b1e250f): >150 MiB seeded
+# history against tests/fixtures/mock-331-server.mjs, Maestro flows
+# covering open (initial page), turn completion (bounded refresh),
+# scroll-to-top load-older, and a forced SSE reconnect resync. The job
+# fails if any message GET is unbounded or exceeds one page (request-log
+# assertions), or if logcat shows OutOfMemoryError / FATAL. App code on
+# this branch is main b1e250f unchanged; only validation files differ.
+# Emulator equivalent of the FTL route in the #331 Stage 6 assignment
+# (FTL via gcloud has no authenticated account on the agent VM; the
+# Firebase Console route needs the live-browser agent — recorded on #331).
+
+on:
+  push:
+    branches: [validate/331-ci-equivalent]
+  workflow_dispatch: {}
+
+jobs:
+  validate-331:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Add emulator to PATH
+        run: echo "$ANDROID_HOME/emulator" >> $GITHUB_PATH
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Purge stale generated sources
+        run: rm -rf android/app/build/generated android/build/generated android/app/build/intermediates
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies & build APK
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          npm install --legacy-peer-deps
+          npx expo prebuild --platform android --no-install
+          keytool -genkey -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cd android && ./gradlew assembleRelease
+
+      - name: Record APK identity
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          sha256sum "$APK"
+          AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}" -path '*/build-tools/*/aapt2' -type f 2>/dev/null | sort -V | tail -1)
+          "$AAPT2" dump badging "$APK" | head -3
+          "$AAPT2" dump badging "$APK" | grep -q "package: name='cc.agentlabs.opencode'"
+
+      - name: Run 331 validation flows on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: bash scripts/run-331-validation.sh
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: validate-331-screenshots-${{ github.run_number }}
+          path: artifacts/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Upload diagnostics (flow logs + logcat + request log)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: validate-331-diag-${{ github.run_number }}
+          path: artifacts/diag/
+          if-no-files-found: warn
