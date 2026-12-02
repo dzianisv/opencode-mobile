@@ -439,8 +439,8 @@
     "sessionInfo": {
       "noUsageData": "No usage data yet",
       "loading": "Loading...",
-      "loadAllMessages": "Load all messages",
-      "jumpToBeginning": "Jump to beginning",
+      "loadOlderMessages": "Load older messages",
+      "jumpToBeginning": "Jump to oldest loaded",
       "pills": {
         "in": "In",
         "out": "Out",
