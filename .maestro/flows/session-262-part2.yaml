@@ -1,9 +1,10 @@
 appId: cc.agentlabs.opencode
-name: "262 validation part 2 - landscape streaming, header stats, background/foreground"
+name: "262 validation part 2 - landscape refetch follow, header stats, background/foreground"
 ---
 # Runs after the runner script rotates the emulator to landscape via adb
-# (step 6 of stage6-ftl-prep.md). App state is preserved (no clearState):
-# the same session must still be open and streaming after rotation.
+# (step 6 of stage6-ftl-prep.md). App state preserved (no clearState).
+# SSE live text is not assertable in this harness (#90 mode B); follow
+# evidence uses refetch-on-foreground GETs, same as part 1.
 - launchApp:
     clearState: false
 - extendedWaitUntil:
@@ -11,22 +12,22 @@ name: "262 validation part 2 - landscape streaming, header stats, background/for
       id: "chat-message-input"
     timeout: 20000
 - takeScreenshot: s262-P2_landscape
-# Streaming continues in landscape: a new live turn appears (follow or
-# nav-latest reachable). Tap Latest first to pin to bottom, then watch a
-# fresh turn land.
 - tapOn:
     id: "nav-latest"
     optional: true
+- pressKey: Home
+- launchApp:
+    clearState: false
 - extendedWaitUntil:
     visible:
-      text: "Streaming reply with"
-    timeout: 30000
-- takeScreenshot: s262-P2_landscape_streaming
-# Step 7a: header stats (cost text in header) visible/tappable area.
+      text: "Live question"
+    timeout: 90000
+- takeScreenshot: s262-P2_landscape_follow
+# Step 7a: header stats (cost text in header) renders in landscape.
 - assertVisible:
     id: "session-cost"
 - takeScreenshot: s262-P2_header_stats
-# Step 7b: background / foreground once.
+# Step 7b: background / foreground once more; session still usable.
 - pressKey: Home
 - launchApp:
     clearState: false
@@ -37,5 +38,5 @@ name: "262 validation part 2 - landscape streaming, header stats, background/for
 - takeScreenshot: s262-P2_foreground
 - extendedWaitUntil:
     visible:
-      text: "Streaming reply with"
-    timeout: 30000
+      text: "Live question"
+    timeout: 60000
