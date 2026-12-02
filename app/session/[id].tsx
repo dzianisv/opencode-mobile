@@ -864,11 +864,40 @@ export default function SessionScreen() {
   // when the displayed cost changes — not on every streamed token.
   const costText = useMemo(() => sessionCostText(messages ?? []), [messages])
 
+  // TEMPORARY #325 Stage 2 instrumentation (remove in the Stage 3 fix PR):
+  // log instance lifecycle + focus transitions so CI logcat shows whether
+  // two mounted SessionScreen instances overlap during entry/switch and
+  // which instance fires setOptions against which store session.
+  useEffect(() => {
+    console.log(`H325HDR mount route=${id} store=${currentSession?.id ?? "none"} t=${Date.now()}`)
+    const unsubFocus = navigation.addListener("focus", () =>
+      console.log(`H325HDR focus route=${id} t=${Date.now()}`),
+    )
+    const unsubBlur = navigation.addListener("blur", () =>
+      console.log(`H325HDR blur route=${id} t=${Date.now()}`),
+    )
+    return () => {
+      console.log(`H325HDR unmount route=${id} t=${Date.now()}`)
+      unsubFocus()
+      unsubBlur()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation, id])
+
   // Header options are set via effect, not inline <Stack.Screen>: this screen
   // re-renders on every streamed message, and inline options pushed a native
   // header-config update each render — the trigger for the react-native-screens
   // "child already has a parent" crash (Sentry OPENCODE-MOBILE-6/-7).
   useEffect(() => {
+    // TEMPORARY #325 Stage 2 instrumentation: one logcat line per setOptions
+    // call with route id vs global-store session id, focus state, and the
+    // dep values that shape the native headerRight child set.
+    console.log(
+      `H325HDR setOptions route=${id} store=${currentSession?.id ?? "none"} ` +
+        `match=${currentSession?.id === id} focused=${navigation.isFocused()} ` +
+        `title=${JSON.stringify(currentSession?.title ?? null)} shortDir=${JSON.stringify(shortDir)} ` +
+        `costText=${JSON.stringify(costText)} showInfo=${showInfo} isDark=${isDark} t=${Date.now()}`,
+    )
     navigation.setOptions({
       title: currentSession?.title || t("session.titleFallback"),
       headerRight: () => (
@@ -884,7 +913,7 @@ export default function SessionScreen() {
               {costText}
             </Text>
           )}
-          <TouchableOpacity onPress={() => setShowInfo((v) => !v)} hitSlop={8}>
+          <TouchableOpacity testID="session-info-toggle" onPress={() => setShowInfo((v) => !v)} hitSlop={8}>
             <Ionicons
               name={showInfo ? "stats-chart" : "stats-chart-outline"}
               size={20}

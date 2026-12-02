@@ -36,7 +36,7 @@ echo "== installing APK =="
 adb install "$APK"
 
 echo "== forwarding mock ports into the emulator (adb reverse) =="
-for p in 4096 4097 4098 4099 4100 4101; do adb reverse "tcp:$p" "tcp:$p"; done
+for p in 4096 4097 4098 4099 4100 4101 4102; do adb reverse "tcp:$p" "tcp:$p"; done
 adb reverse --list
 
 # The subagents flow needs its own mock instance (port 4101, --seed-subagents:
@@ -111,12 +111,32 @@ fi
 
 echo "== probe result: $probe_result ==" | tee -a "$PROBE_FILE"
 
+# The header-race flow (#325) needs its own mock instance (port 4102,
+# --seed-header-race: three priced sessions + 400ms session/message fetch
+# latency). Started here, like the 4101 subagents mock, so no workflow-file
+# change is needed.
+echo "== starting header-race mock on 4102 =="
+nohup node tests/fixtures/mock-opencode-server.ts --port 4102 --seed-header-race > /tmp/mock-4102.log 2>&1 &
+for i in $(seq 1 30); do
+  if curl -sf --connect-timeout 1 -m 3 "http://127.0.0.1:4102/global/health" > /dev/null 2>&1; then
+    echo "header-race mock on 4102 is up"
+    break
+  fi
+  if [ "$i" = "30" ]; then
+    echo "::error::header-race mock server on port 4102 did not come up in 30s"
+    cat /tmp/mock-4102.log || true
+    exit 1
+  fi
+  sleep 1
+done
+
 adb logcat -c || true            # clear, so the captured log is just this run
 
 dump_diag() {
   echo "== capturing diagnostics =="
   adb logcat -d > "$ROOT/artifacts/diag/logcat.txt" 2>&1 || true
   cp /tmp/mock-4101.log "$ROOT/artifacts/diag/mock-4101.log" 2>/dev/null || true
+  cp /tmp/mock-4102.log "$ROOT/artifacts/diag/mock-4102.log" 2>/dev/null || true
   # Maestro writes per-run debug (UI hierarchy + commands) under ~/.maestro/tests
   cp -r "$HOME/.maestro/tests" "$ROOT/artifacts/diag/maestro-tests" 2>/dev/null || true
 }
@@ -145,5 +165,51 @@ for f in "${NEWER_FLOWS[@]}"; do
     echo "::warning::newer flow FAILED (non-blocking): $f"
   fi
 done
+
+# Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid
+# entry/switch cycles against the 4102 seed, then a deterministic logcat
+# verdict. The flow's own assertions cover user-visible survival; the grep
+# below is the crash assertion — "child already has a parent" anywhere in
+# logcat means the production crash reproduced. H325HDR lines are the
+# temporary Stage 2 instrumentation in app/session/[id].tsx (one line per
+# setOptions call: route id vs store session id, focus, dep values); the
+# summary counts them and surfaces cross-session / unfocused calls, which
+# are the code-level race evidence even when the native throw does not
+# fire on emulator timing.
+echo "== header-race flow (issue 325) =="
+race_rc=0
+if maestro test --debug-output "$ROOT/artifacts/diag/maestro-header-race-325" "$ROOT/.maestro/flows/header-race-325.yaml"; then
+  echo "== header-race flow PASSED =="
+else
+  echo "::error::header-race flow FAILED"
+  race_rc=1
+fi
+
+echo "== header-race logcat verdict =="
+adb logcat -d > "$ROOT/artifacts/diag/logcat-header-race.txt" 2>&1 || true
+RACE_LOG="$ROOT/artifacts/diag/logcat-header-race.txt"
+hdr_total=$(grep -c 'H325HDR setOptions' "$RACE_LOG" || true)
+hdr_cross=$(grep 'H325HDR setOptions' "$RACE_LOG" | grep -c 'match=false' || true)
+hdr_unfocused=$(grep 'H325HDR setOptions' "$RACE_LOG" | grep -c 'focused=false' || true)
+hdr_mounts=$(grep -c 'H325HDR mount' "$RACE_LOG" || true)
+echo "H325HDR setOptions calls: $hdr_total (cross-session match=false: $hdr_cross, focused=false: $hdr_unfocused); mounts: $hdr_mounts"
+grep 'H325HDR' "$RACE_LOG" | head -n 80 || true
+if grep -q 'child already has a parent' "$RACE_LOG"; then
+  echo "::error::REPRODUCED issue 325: 'child already has a parent' found in logcat"
+  grep -B 5 -A 25 'child already has a parent' "$RACE_LOG" | head -n 120 || true
+  race_rc=1
+else
+  echo "no 'child already has a parent' in logcat"
+fi
+app_pid=$(adb shell pidof cc.agentlabs.opencode 2>/dev/null | tr -d '\r' || true)
+if [ -n "$app_pid" ]; then
+  echo "app process alive after header-race cycles: pid $app_pid"
+else
+  echo "::error::app process NOT alive after header-race cycles"
+  race_rc=1
+fi
+if [ "$race_rc" -ne 0 ]; then
+  rc=1
+fi
 
 exit $rc
