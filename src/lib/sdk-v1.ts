@@ -89,6 +89,28 @@ export interface MessageWithParts {
   parts: Part[]
 }
 
+// Bounded message paging (#331) — same contract as sdk.ts (v2). `limit`
+// counts chat messages and is always required; v1 never receives
+// limit=0 (upstream reads 0 as "all"). `anchorID`/`loadedChatCount`
+// are v2 re-derivation inputs and are ignored here: the v1 position
+// cursor is deletion-safe (design B1/N4).
+export interface MessagesPageParams {
+  limit: number
+  cursor?: string
+  anchorID?: string
+  loadedChatCount?: number
+}
+
+export interface MessagesPageResult {
+  messages: MessageWithParts[]
+  nextCursor: string | null
+}
+
+export function clampPageLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return 25
+  return Math.max(1, Math.min(200, Math.floor(limit)))
+}
+
 export interface Part {
   id: string
   sessionID?: string
@@ -251,6 +273,37 @@ async function request<T>(
   }
 
   return response.json()
+}
+
+// Header-aware variant of request(): message paging reads the
+// X-Next-Cursor response header, which request() discards.
+async function requestWithHeaders<T>(
+  config: ClientConfig,
+  path: string,
+  options: RequestInit = {},
+): Promise<{ data: T; headers: Headers }> {
+  const url = `${config.baseUrl}${path}`
+  const headers = { ...createHeaders(config), ...options.headers }
+  const response = await fetchWithTimeout(url, { ...options, headers })
+  if (!response.ok) {
+    const error = await response.text()
+    throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+  }
+  return { data: (await response.json()) as T, headers: response.headers }
+}
+
+// Next-page cursor from response headers: X-Next-Cursor first, then a
+// Link header's rel="next" before= parameter (both are served by
+// opencode >= 1.2.27).
+function nextCursorFromHeaders(headers: Headers): string | null {
+  const direct = headers.get("x-next-cursor")
+  if (direct) return direct
+  const link = headers.get("link")
+  if (link) {
+    const match = link.match(/<[^>]*[?&]before=([^&>]+)[^>]*>;\s*rel="next"/)
+    if (match) return decodeURIComponent(match[1])
+  }
+  return null
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Response> {
@@ -458,11 +511,60 @@ export function createV1Client(config: ClientConfig) {
           body: JSON.stringify(params),
         }),
 
-      messages: (sessionID: string, params?: { limit?: number }) => {
+      // Bounded chat-page fetch (#331). Primary path (opencode >=
+      // 1.2.27): position cursor via ?limit=&before= plus the
+      // X-Next-Cursor response header; exhaustion is exact server-side
+      // (limit+1 probe), so a missing header means no older page.
+      // Fallback (pre-cursor servers, limit only): a full page with no
+      // cursor header switches to window mode — the store rewrites the
+      // `win:<n>` token from its merged loaded count on every fetch
+      // (F3), this client fetches limit = window + pageSize and returns
+      // `win:<fetchedWindow>` as a mode signal only. The fallback window
+      // fetch is exempt from the 1-200 page clamp (N3); it is bounded
+      // by scroll depth, never by total history on open/refresh/resync.
+      messagesPage: async (sessionID: string, params: MessagesPageParams): Promise<MessagesPageResult> => {
+        const limit = clampPageLimit(params.limit)
+        const cursor = params.cursor ? params.cursor : undefined
+
+        if (cursor?.startsWith("win:")) {
+          const window = Number.parseInt(cursor.slice(4), 10)
+          const fetchLimit = (Number.isFinite(window) && window > 0 ? window : 0) + limit
+          const data = await request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${fetchLimit}`)
+          const messages = data || []
+          const full = messages.length >= fetchLimit
+          return { messages, nextCursor: full ? `win:${messages.length}` : null }
+        }
+
         const query = new URLSearchParams()
-        if (params?.limit) query.set("limit", String(params.limit))
-        const qs = query.toString()
-        return request<MessageWithParts[]>(config, `/session/${sessionID}/message${qs ? `?${qs}` : ""}`)
+        query.set("limit", String(limit))
+        // `before` requires `limit` upstream — always sent together.
+        if (cursor) query.set("before", cursor)
+        const { data, headers } = await requestWithHeaders<MessageWithParts[]>(
+          config,
+          `/session/${sessionID}/message?${query.toString()}`,
+        )
+        const messages = data || []
+        const serverCursor = nextCursorFromHeaders(headers)
+        if (serverCursor) return { messages, nextCursor: serverCursor }
+        if (cursor) {
+          // Cursor mode was already established by a previous page's
+          // header; no header now means the timeline is exhausted.
+          return { messages, nextCursor: null }
+        }
+        if (messages.length >= limit) {
+          // Full page, no cursor header, no cursor sent: pre-cursor
+          // server. This response is the first fallback window.
+          return { messages, nextCursor: `win:${messages.length}` }
+        }
+        return { messages, nextCursor: null }
+      },
+
+      // Latest `limit` chat messages, oldest-first (v1 latest-N is
+      // oldest-first server-side). Bounded: limit is required and
+      // clamped to 1-200, so 0 ("all" upstream) is never sent.
+      messages: (sessionID: string, params: { limit: number }) => {
+        const limit = clampPageLimit(params.limit)
+        return request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${limit}`)
       },
 
       // Sends a message and returns the response
