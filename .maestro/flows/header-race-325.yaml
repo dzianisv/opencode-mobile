@@ -23,7 +23,7 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
 # flow it greps logcat for "child already has a parent" /
 # ScreenStackHeaderConfig / FATAL EXCEPTION and checks the app process
 # never died. This flow asserts the user-visible half: the app survives
-# 55 entry/switch cycles and every entered session shows its own title,
+# 85 entry/switch cycles and every entered session shows its own title,
 # directory badge, and cost (exact seeded values — a header carrying the
 # previous session's values fails these asserts). Post-fix (#325 Stage 3)
 # the header applies only after the push transition ends and the entered
@@ -62,12 +62,15 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
     id: "session-item-race-c"
 - takeScreenshot: headerrace-S1_connected
 
-# Phase 1 — instant back during the push transition, 20x A<->B (40 entries).
+# Phase 1 — instant back during the push transition, 35x A<->B (70 entries).
 # No wait for the chat screen between tap and Back: the header dep steps
 # (mock fetch latency 400ms) resolve while the screen is still animating
-# in or already popping — the production crash window.
+# in or already popping — the production crash window. Raised from 20x
+# (40 entries) in #325 round 2: the post-round-1 crash (run 46884250114)
+# hit at iteration 9 of 20, so more cycles raise the catch rate for the
+# residual settle->pop window.
 - repeat:
-    times: 20
+    times: 35
     commands:
       - tapOn:
           id: "session-item-race-a"
