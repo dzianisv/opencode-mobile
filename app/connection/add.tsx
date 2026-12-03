@@ -539,7 +539,7 @@ export default function AddConnectionScreen() {
   // Advanced mode - full options
   return (
     <KeyboardAvoidingView
-      style={[styles.container, isDark && styles.containerDark]}
+      style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
       behavior="padding"
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
