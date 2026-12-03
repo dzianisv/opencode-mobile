@@ -8,7 +8,7 @@ import type { LocalePreference } from "../lib/i18n/locale-resolve"
 
 const SETTINGS_KEY = "opencode_settings"
 
-type AppearancePreference = "light" | "dark" | "amoled"
+type AppearancePreference = "system" | "light" | "dark" | "amoled"
 
 interface Settings {
   appearance: AppearancePreference
@@ -18,7 +18,7 @@ interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  appearance: "light",
+  appearance: "system",
   pageSize: 25,
   notifications: { ...defaultPreferences },
   locale: "system",
@@ -52,17 +52,17 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
       set({ ...merged, loaded: true })
-      Appearance.setColorScheme(merged.appearance === "light" ? "light" : "dark")
+      Appearance.setColorScheme(merged.appearance === "system" ? null : merged.appearance === "light" ? "light" : "dark")
       setAppLocale(merged.locale)
       return
     }
-    Appearance.setColorScheme("light")
+    Appearance.setColorScheme(null)
     set({ loaded: true })
   },
 
   setAppearance: async (appearance) => {
     set({ appearance })
-    Appearance.setColorScheme(appearance === "light" ? "light" : "dark")
+    Appearance.setColorScheme(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
     await persist({ ...snapshot(get), appearance })
   },
 
