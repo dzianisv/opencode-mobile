@@ -76,7 +76,8 @@ export default function SettingsScreen() {
   const { t } = useTranslation()
 
   const { settings, hasBiometrics, updateSettings, lock } = useAuth()
-  const { notifications, setNotification, locale, setLocale } = useSettings()
+  const { notifications, setNotification, locale, setLocale, appearance, setAppearance } = useSettings()
+  const isAmoled = appearance === "amoled"
   const [osGranted, setOsGranted] = useState<boolean | null>(null)
   const [telemetryUpdating, setTelemetryUpdating] = useState(false)
 
@@ -160,7 +161,29 @@ export default function SettingsScreen() {
   }, [t, setLocale, localeLabels])
 
   return (
-    <ScrollView style={[styles.container, isDark && styles.containerDark]} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]} contentContainerStyle={styles.content}>
+      <SettingSection title="Appearance" isDark={isDark}>
+        {([
+          { value: "light", label: "Light", description: "Bright surfaces" },
+          { value: "dark", label: "Dark", description: "Dark surfaces · #111111" },
+          { value: "amoled", label: "AMOLED", description: "Pure black · #000000" },
+        ] as const).map((option) => (
+          <SettingRow
+            key={option.value}
+            icon={option.value === "light" ? "sunny-outline" : option.value === "dark" ? "moon-outline" : "contrast-outline"}
+            label={option.label}
+            description={option.description}
+            isDark={isDark}
+            onPress={() => void setAppearance(option.value)}
+            right={
+              appearance === option.value
+                ? <Ionicons name="checkmark-circle" size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
+                : <View style={{ width: 22 }} />
+            }
+          />
+        ))}
+      </SettingSection>
+
       <SettingSection title={t("settings.sections.security")} isDark={isDark}>
         <SettingRow
           icon="finger-print"
@@ -320,7 +343,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#f5f5f5",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
+  },
+  containerAmoled: {
+    backgroundColor: "#000000",
   },
   content: {
     paddingBottom: 32,
