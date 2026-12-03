@@ -62,7 +62,7 @@ export default function DemoScreen() {
   return (
     <>
       <Stack.Screen options={{ title: t("demo.title"), presentation: "card" }} />
-      <View style={[s.container, isDark && s.containerDark, isAmoled && { backgroundColor: "#000000" }] testID="demo-screen">
+      <View style={[s.container, isDark && s.containerDark, isAmoled && { backgroundColor: "#000000" }]} testID="demo-screen">
         <View style={[s.banner, isDark && s.bannerDark]} testID="demo-banner">
           <Ionicons name="play-circle-outline" size={16} color="#8b5cf6" />
           <Text style={s.bannerText}>{t("demo.banner")}</Text>
