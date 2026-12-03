@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
+import { useSettings } from "../../src/stores/settings"
 import {
   View,
   Text,
@@ -128,6 +129,8 @@ export default function SessionScreen() {
   const router = useRouter()
   const colorScheme = useColorScheme()
   const isDark = colorScheme === "dark"
+  const appearance = useSettings((state) => state.appearance)
+  const isAmoled = appearance === "amoled"
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
 
@@ -1353,6 +1356,7 @@ export default function SessionScreen() {
         style={[
           s.container,
           isDark && s.containerDark,
+          isAmoled && { backgroundColor: "#000000" },
           Platform.OS === "android" && { paddingBottom: jsKeyboardPadding },
         ]}
         // iOS keeps behavior="padding" with its established offset (90).
@@ -1730,7 +1734,7 @@ export default function SessionScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
-  containerDark: { backgroundColor: "#0a0a0a" },
+  containerDark: { backgroundColor: "#111111" },
   loading: { flex: 1, justifyContent: "center", alignItems: "center" },
   listWrap: { flex: 1, position: "relative" },
 
