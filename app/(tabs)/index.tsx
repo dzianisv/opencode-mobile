@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, useRef, useEffect } from "react"
+import { useSettings } from "../../src/stores/settings"
 import {
   View,
   Text,
@@ -153,6 +154,8 @@ function getShortPath(
 export default function SessionsScreen() {
   const colorScheme = useColorScheme()
   const isDark = colorScheme === "dark"
+  const appearance = useSettings((state) => state.appearance)
+  const isAmoled = appearance === "amoled"
   const { t } = useTranslation()
   const [showNewSession, setShowNewSession] = useState(false)
   const [customDir, setCustomDir] = useState("")
@@ -538,7 +541,7 @@ export default function SessionsScreen() {
   const shortPath = getShortPath(currentProject)
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       {/* Connection indicator — tap to switch project */}
       <TouchableOpacity
         style={[styles.connectionBar, isDark && styles.connectionBarDark]}
@@ -932,7 +935,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   connectionBar: {
     flexDirection: "row",
