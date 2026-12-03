@@ -90,6 +90,8 @@ function ConnectionItem({
 export default function ConnectionsScreen() {
   const colorScheme = useColorScheme()
   const isDark = colorScheme === "dark"
+  const appearance = useSettings((state) => state.appearance)
+  const isAmoled = appearance === "amoled"
   const { t } = useTranslation()
 
   // Selector-narrowed (#262 round 2 sibling sweep).
@@ -115,7 +117,7 @@ export default function ConnectionsScreen() {
   }
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       <FlatList
         data={connections}
         keyExtractor={(item) => item.id}
@@ -202,7 +204,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   header: {
     padding: 16,
