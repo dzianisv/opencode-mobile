@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Stack, router } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { useColorScheme, View, ActivityIndicator, AppState } from "react-native"
+import { View, ActivityIndicator, AppState } from "react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet"
@@ -24,8 +24,9 @@ import { flushPendingSignups } from "../src/lib/waitlist-queue-storage"
 const queryClient = new QueryClient()
 
 function RootLayout() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const appearance = useSettings((state) => state.appearance)
+  const isDark = appearance !== "light"
+  const backgroundColor = appearance === "amoled" ? "#000000" : isDark ? "#111111" : "#ffffff"
   const { t } = useTranslation()
 
   const { initialize: initAuth, isLoading: authLoading } = useAuth()
@@ -175,7 +176,7 @@ function RootLayout() {
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
+          backgroundColor,
         }}
       >
         <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
@@ -193,7 +194,7 @@ function RootLayout() {
             <Stack
               screenOptions={{
                 headerStyle: {
-                  backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
+                  backgroundColor,
                 },
                 headerTintColor: isDark ? "#ffffff" : "#0a0a0a",
                 contentStyle: {
