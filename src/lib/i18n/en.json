@@ -14,7 +14,8 @@
       "security": "Security",
       "notifications": "Notifications",
       "privacy": "Privacy",
-      "about": "About"
+      "about": "About",
+      "appearance": "Appearance"
     },
     "security": {
       "biometricOpen": {
@@ -73,6 +74,14 @@
       "privacyNotSavedMessage": "Crash reporting is off for this session, but your choice could not be saved. Please try again.",
       "notificationsDisabledTitle": "Notifications Disabled",
       "notificationsDisabledMessage": "Enable notifications for OpenCode in your device settings to receive alerts."
+    },
+    "appearance": {
+      "light": "Light",
+      "lightDescription": "Bright surfaces",
+      "dark": "Dark",
+      "darkDescription": "Dark surfaces · #111111",
+      "amoled": "AMOLED",
+      "amoledDescription": "Pure black · #000000"
     }
   },
   "session": {
