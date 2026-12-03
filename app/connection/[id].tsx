@@ -70,7 +70,7 @@ export default function EditConnectionScreen() {
 
   if (!connection) {
     return (
-      <View style={[styles.container, isDark && styles.containerDark, styles.center]}>
+      <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }, styles.center]}>
         <Text style={[styles.errorText, isDark && styles.textDark]}>{t("connection.edit.notFound")}</Text>
       </View>
     )
