@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
 import {
   View,
   Text,
@@ -49,11 +49,13 @@ import { useAuth } from "../../src/stores/auth"
 import { useCatalog } from "../../src/stores/catalog"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
-import { shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
+import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
+  anchorOffsetDelta,
   buildLayoutTable,
   buildMessageRows,
+  indexAtOffset,
   layoutForIndex,
   recordMeasuredHeight,
   type MessageRow,
@@ -102,10 +104,16 @@ type Row = MessageRow<Message, Part[]>
 
 // Stable FlatList props (#262): VirtualizedList re-runs its window update
 // whenever a prop changes identity, and per-render literals (inline
-// keyExtractor, a fresh MVCP object) feed the nested-update cascade behind
-// "Maximum update depth exceeded". Module-level values never change
-// identity across renders.
-const MVCP = { minIndexForVisible: 0 }
+// keyExtractor, a fresh maintainVisibleContentPosition object) feed the
+// nested-update cascade behind "Maximum update depth exceeded".
+// Module-level values never change identity across renders.
+//
+// Round 2 (#262): maintainVisibleContentPosition is REMOVED. Its JS-side
+// pending-scroll freeze and native cell-anchor offset shifts are feedback
+// inputs to the same window update (Stage 1 round 2, sweep item 11).
+// The insert-jump it compensated is handled by the nav-anchor offset
+// compensation below (layout effect on the metrics table), which moves
+// the scroll offset by exactly the anchor row's table-offset delta.
 
 function messageKeyExtractor(item: Row): string {
   return item.message.id
@@ -161,27 +169,31 @@ export default function SessionScreen() {
   // Raw text of the message opened in the full-screen selection sheet
   const [textSheet, setTextSheet] = useState<string | null>(null)
 
-  const {
-    currentSession,
-    messages,
-    parts,
-    isLoading,
-    loadingMore,
-    hasMore,
-    error,
-    selectSession,
-    sendMessage,
-    abortSession,
-    loadOlderMessages,
-    revertToMessage,
-    unrevertSession,
-  } = useSessions()
+  // Selector-narrowed store subscriptions (#262 round 2): a whole-store
+  // subscription re-renders this screen — and re-runs VirtualizedList's
+  // window update — on ANY store set(), including per-token sessions/
+  // events churn unrelated to the fields read here. Each selector below
+  // re-renders only when its own field changes.
+  const currentSession = useSessions((s) => s.currentSession)
+  const messages = useSessions((s) => s.messages)
+  const parts = useSessions((s) => s.parts)
+  const isLoading = useSessions((s) => s.isLoading)
+  const loadingMore = useSessions((s) => s.loadingMore)
+  const hasMore = useSessions((s) => s.hasMore)
+  const error = useSessions((s) => s.error)
+  const selectSession = useSessions((s) => s.selectSession)
+  const sendMessage = useSessions((s) => s.sendMessage)
+  const abortSession = useSessions((s) => s.abortSession)
+  const loadOlderMessages = useSessions((s) => s.loadOlderMessages)
+  const revertToMessage = useSessions((s) => s.revertToMessage)
+  const unrevertSession = useSessions((s) => s.unrevertSession)
 
   // Derive sending state for this specific session
   const isSending = useSessions((s) => !!(currentSession && s.sending[currentSession.id]))
 
-  const { authenticateForMessage } = useAuth()
-  const { client, clientForDirectory } = useConnections()
+  const authenticateForMessage = useAuth((s) => s.authenticateForMessage)
+  const client = useConnections((s) => s.client)
+  const clientForDirectory = useConnections((s) => s.clientForDirectory)
 
   // Use directory-aware client for sessions that belong to a project other than the active one
   const sessionClient = useMemo(
@@ -189,17 +201,19 @@ export default function SessionScreen() {
     [currentSession?.directory, clientForDirectory, client],
   )
 
-  // Catalog
-  const catalog = useCatalog()
-  const agents = Array.isArray(catalog.agents) ? catalog.agents : []
-  const serverCommands = Array.isArray(catalog.commands) ? catalog.commands : []
-  const providers = Array.isArray(catalog.providers) ? catalog.providers : []
-  const agent = catalog.agent || ""
-  const model = catalog.model
-  const setModel = catalog.setModel
-  const variant = catalog.variant
-  const setVariant = catalog.setVariant
-  const cycleAgent = catalog.cycleAgent
+  // Catalog (selector-narrowed, #262 round 2 — see sessions note above)
+  const catalogAgents = useCatalog((s) => s.agents)
+  const catalogCommands = useCatalog((s) => s.commands)
+  const catalogProviders = useCatalog((s) => s.providers)
+  const agents = Array.isArray(catalogAgents) ? catalogAgents : []
+  const serverCommands = Array.isArray(catalogCommands) ? catalogCommands : []
+  const providers = Array.isArray(catalogProviders) ? catalogProviders : []
+  const agent = useCatalog((s) => s.agent) || ""
+  const model = useCatalog((s) => s.model)
+  const setModel = useCatalog((s) => s.setModel)
+  const variant = useCatalog((s) => s.variant)
+  const setVariant = useCatalog((s) => s.setVariant)
+  const cycleAgent = useCatalog((s) => s.cycleAgent)
 
   // Permission & question state
   const sessionID = currentSession?.id
@@ -216,7 +230,6 @@ export default function SessionScreen() {
   // `navigation` is already taken by expo-router's useNavigation below,
   // hence the short name.
   const nav = useRef(new MessageNavigation()).current
-  const navRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const navAttempts = useRef(0)
   // Set by a Previous tap at the oldest loaded message while older pages
   // exist: the load is in flight, advance into the new batch when it lands.
@@ -225,6 +238,28 @@ export default function SessionScreen() {
   // -1 while unknown. Mirrored into state so the strip counter and the
   // Previous/Next disabled states re-render on scroll and content change.
   const [currentNavIndex, setCurrentNavIndex] = useState(-1)
+  // Ref mirror of currentNavIndex (#262 round 2): the index is computed
+  // OUTSIDE the state updater and dispatched only on an actual change.
+  // The old functional-updater shape could not eager-bail, so every
+  // throttled scroll event scheduled a screen render (and a list window
+  // update) even when the index was unchanged.
+  const currentNavIndexRef = useRef(-1)
+  const dispatchNavIndex = useCallback(() => {
+    const next = nav.current()
+    if (currentNavIndexRef.current !== next) {
+      currentNavIndexRef.current = next
+      setCurrentNavIndex(next)
+    }
+  }, [nav])
+  // Last drag start (#262 round 2): auto-follow is suppressed briefly
+  // after the user grabs the list, so a token landing inside the 100ms
+  // scroll-throttle window cannot yank the list back to the bottom on a
+  // stale offset reading.
+  const lastDragAtRef = useRef(0)
+  // Live scroll offset for the auto-follow effect and the anchor
+  // compensation above: refs, not state, so scroll frames never
+  // re-render the screen.
+  const scrollOffsetRef = useRef(0)
 
   // Stable list metrics (#262, see src/lib/list-layout.ts): row wrappers
   // keep identity per message id across streamed tokens, measured heights
@@ -325,19 +360,57 @@ export default function SessionScreen() {
   // frames still win inside the list for mounted cells; this table makes
   // unmounted and index-shifted cells deterministic instead of estimate-
   // and jitter-driven, so the window update bails instead of nesting.
+  const layoutIds = useMemo(() => messageData.map((row) => row.message.id), [messageData])
   const layoutTable = useMemo(
-    () =>
-      buildLayoutTable(
-        messageData.map((row) => row.message.id),
-        heightCache,
-        MESSAGE_LIST_TOP_PADDING,
-      ),
-    [messageData, layoutVersion, heightCache],
+    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING),
+    [layoutIds, layoutVersion, heightCache],
   )
   const getItemLayout = useCallback(
     (_data: ArrayLike<Row> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
     [layoutTable],
   )
+
+  // Insert-jump compensation replacing maintainVisibleContentPosition
+  // (#262 round 2, see the module note above): when the metrics table
+  // moves the anchor row's offset — a turn inserted at index 0, the
+  // streaming cell growing, a deletion — a reader scrolled up into
+  // history keeps their place by shifting the scroll offset by exactly
+  // that delta. The anchor is the row at the viewport's newest edge,
+  // refreshed on every scroll event. Compensation is skipped while
+  // following at the bottom (auto-follow owns the offset there) and
+  // while a seek is in flight (the seek re-derives its destination
+  // from measured frames). It dispatches no state: the scroll event it
+  // produces lands on ref-guarded handlers, and it cannot rebuild the
+  // table, so it cannot cycle.
+  const layoutRef = useRef<{ table: typeof layoutTable; ids: string[] } | null>(null)
+  const anchorRef = useRef<{ id: string; offset: number } | null>(null)
+  useLayoutEffect(() => {
+    const prev = layoutRef.current
+    layoutRef.current = { table: layoutTable, ids: layoutIds }
+    if (!prev || !anchorRef.current) return
+    if (nav.target) return
+    if (isAtBottom(scrollOffsetRef.current)) return
+    const delta = anchorOffsetDelta(prev.ids, prev.table, layoutIds, layoutTable, anchorRef.current.id)
+    if (delta === null) {
+      // Anchor row was deleted: re-anchor at the current offset and let
+      // the next table change compensate from there.
+      const index = indexAtOffset(layoutTable, scrollOffsetRef.current)
+      const id = layoutIds[index]
+      anchorRef.current = id ? { id, offset: layoutTable.offsets[index] } : null
+      return
+    }
+    if (Math.abs(delta) <= 0.5) return
+    const nextOffset = Math.max(0, scrollOffsetRef.current + delta)
+    // nav.expected makes observe() accept this programmatic offset and
+    // ignore stale scroll callbacks queued before it.
+    nav.expected = nextOffset
+    scrollOffsetRef.current = nextOffset
+    anchorRef.current = { id: anchorRef.current.id, offset: anchorRef.current.offset + delta }
+    if (nav.anchor && nav.anchor.id === anchorRef.current.id) {
+      nav.anchor = { ...nav.anchor, offset: nextOffset }
+    }
+    flatListRef.current?.scrollToOffset({ offset: nextOffset, animated: false })
+  }, [layoutTable, layoutIds, nav])
 
   // Navigable set (#214 AF-3): user + assistant messages with visible
   // content. The SDK types roles as "user" | "assistant" only, and
@@ -353,13 +426,24 @@ export default function SessionScreen() {
         .map((item) => item.message.id),
     [messageData],
   )
-  nav.sync(navigableIds)
+  // Sync the navigation model in a layout effect, never during render
+  // (#262 round 2): render-phase mutation of the object scroll/layout
+  // handlers read made current() order-dependent within a commit.
+  // Layout effects run before paint and before the passive effects
+  // below that read nav.current(), so no reader sees a stale id set.
+  useLayoutEffect(() => {
+    nav.sync(navigableIds)
+  }, [navigableIds, nav])
 
+  // Scroll-event-driven seek (#262 round 2): each attempt is driven by
+  // an event that can actually change the outcome — the target's frame
+  // landing (scheduleSeek from cell onLayout), a scroll event (the
+  // list moved; handleScroll re-drives), or a metrics-table rebuild
+  // (the effect below). The old 100ms polling timer phase-locked with
+  // the 100ms scroll throttle and kept the window fill active across
+  // token/turn boundaries. Attempts stay capped inside nav.seek.
   const seekMessage = useCallback(() => {
-    if (navRetry.current) clearTimeout(navRetry.current)
-    if (flatListRef.current && nav.seek(flatListRef.current, navAttempts.current++)) {
-      navRetry.current = setTimeout(seekMessage, 100)
-    }
+    if (flatListRef.current) nav.seek(flatListRef.current, navAttempts.current++)
   }, [nav])
 
   // Seek execution deferred out of cell onLayout (#262): a scroll issued
@@ -374,6 +458,13 @@ export default function SessionScreen() {
       seekMessage()
     })
   }, [seekMessage])
+
+  // A metrics-table rebuild can move the seek destination (estimate →
+  // measured) without a scroll or layout event for the target cell:
+  // re-drive a pending seek from the table change itself.
+  useEffect(() => {
+    if (nav.target) scheduleSeek()
+  }, [layoutTable, nav, scheduleSeek])
 
   // Cell renderer that records each row's measured frame for navigation.
   // Frames arrive via onLayout as rows mount or resize (streaming growth)
@@ -409,14 +500,16 @@ export default function SessionScreen() {
     nav.manual()
     nav.frames.clear()
     pendingNavLoad.current = false
+    currentNavIndexRef.current = -1
     setCurrentNavIndex(-1)
+    anchorRef.current = null
+    layoutRef.current = null
     // Heights and row wrappers belong to the previous transcript; temp-
     // ids can collide across sessions, so neither cache carries over.
     rowCache.clear()
     heightCache.clear()
     setLayoutVersion((v) => v + 1)
     return () => {
-      if (navRetry.current) clearTimeout(navRetry.current)
       cancelScheduledSeek()
       if (layoutRaf.current != null) {
         cancelAnimationFrame(layoutRaf.current)
@@ -516,7 +609,6 @@ export default function SessionScreen() {
       // the old position (see the "Latest resets" regression in
       // message-navigation.test.ts).
       nav.manual(0)
-      if (navRetry.current) clearTimeout(navRetry.current)
       cancelScheduledSeek()
       flatListRef.current?.scrollToOffset({ offset: 0, animated })
     },
@@ -526,12 +618,11 @@ export default function SessionScreen() {
   // Follow new content (issue #155: "Message cannot be scrolled automatically").
   //
   // scrollToBottom() was previously only wired to the manual scroll button, so
-  // nothing followed an arriving or streaming message. Compounding that,
-  // maintainVisibleContentPosition (below) deliberately holds visible items
-  // still when the data changes — and since new messages are inserted at index
-  // 0 of this inverted list, that setting parks new content just outside the
-  // viewport. That prop is worth keeping (it stops the jump when older pages
-  // load), so instead scroll explicitly.
+  // nothing followed an arriving or streaming message. New messages are
+  // inserted at index 0 of this inverted list, so without an explicit
+  // scroll they would park just outside the viewport; the anchor
+  // compensation above holds a scrolled-up reader's place instead, and
+  // this effect follows only a reader already at the bottom.
   //
   // Only when the user is already at the bottom: someone who scrolled up to
   // read history must not be yanked back down mid-sentence. See
@@ -547,6 +638,10 @@ export default function SessionScreen() {
       offsetY: scrollOffsetRef.current,
       previousSignature: prevSignatureRef.current,
       currentSignature: contentSignature,
+      // #262 round 2: the offset ref is throttle-stale for up to 100ms
+      // after a drag starts; suppress follow briefly so a token landing
+      // in that window cannot yank the list on a stale reading.
+      dragSuppressed: Date.now() - lastDragAtRef.current < 150,
     })
     prevSignatureRef.current = contentSignature
     // Non-animated follow (#262): an animated scroll per streamed token
@@ -767,11 +862,11 @@ export default function SessionScreen() {
     }
   }
 
-  // In inverted mode, offset 0 = bottom (newest message). Track the live
-  // offset in a ref as well as state: the auto-scroll effect above needs the
-  // current position without taking `offsetY` as a dependency, which would
-  // re-run it on every scroll frame.
-  const scrollOffsetRef = useRef(0)
+  // In inverted mode, offset 0 = bottom (newest message). The live
+  // offset lives in scrollOffsetRef (declared with the nav refs above):
+  // the auto-scroll effect needs the current position without taking
+  // `offsetY` as a dependency, which would re-run it on every scroll
+  // frame.
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, layoutMeasurement } = event.nativeEvent
@@ -787,12 +882,24 @@ export default function SessionScreen() {
         showScrollButtonRef.current = show
         setShowScrollButton(show)
       }
-      setCurrentNavIndex((prev) => {
-        const next = nav.current()
-        return prev === next ? prev : next
-      })
+      // Ref-guarded (#262 round 2): dispatch only on an actual index
+      // change — the functional-updater shape rendered the screen (and
+      // re-ran the list window update) on every scroll event.
+      dispatchNavIndex()
+      // Anchor for insert-jump compensation: the row at the viewport's
+      // newest edge under the current metrics table.
+      const layout = layoutRef.current
+      if (layout) {
+        const index = indexAtOffset(layout.table, contentOffset.y)
+        const id = layout.ids[index]
+        if (id) anchorRef.current = { id, offset: layout.table.offsets[index] }
+      }
+      // Scroll-event-driven seek (#262 round 2): the list moved, so a
+      // pending seek gets its next attempt from this event (coalesced
+      // through scheduleSeek's RAF), not from a polling timer.
+      if (nav.target) scheduleSeek()
     },
-    [nav],
+    [nav, dispatchNavIndex, scheduleSeek],
   )
 
   const moveMessage = (direction: 1 | -1) => {
@@ -807,7 +914,7 @@ export default function SessionScreen() {
     }
     if (nav.move(direction) === undefined) return
     navAttempts.current = 0
-    setCurrentNavIndex(nav.current())
+    dispatchNavIndex()
     seekMessage()
   }
 
@@ -820,19 +927,18 @@ export default function SessionScreen() {
     pendingNavLoad.current = false
     if (nav.move(1) === undefined) return
     navAttempts.current = 0
-    setCurrentNavIndex(nav.current())
+    dispatchNavIndex()
     seekMessage()
-  }, [messageData, loadingMore, nav, seekMessage])
+  }, [messageData, loadingMore, nav, seekMessage, dispatchNavIndex])
 
   // Content changed (streaming append, batch landed, revert): re-derive the
   // current message from the same id, so the counter stays anchored while
-  // the list shifts underneath it.
+  // the list shifts underneath it. Ref-guarded (#262 round 2): the old
+  // functional updater dispatched a render per token even when the
+  // index was unchanged.
   useEffect(() => {
-    setCurrentNavIndex((prev) => {
-      const next = nav.current()
-      return prev === next ? prev : next
-    })
-  }, [messageData, nav])
+    dispatchNavIndex()
+  }, [messageData, dispatchNavIndex])
 
   // Debounce: onEndReached can fire multiple times during a single scroll gesture
   const loadingTriggered = useRef(false)
@@ -859,10 +965,12 @@ export default function SessionScreen() {
 
   const handleScrollBeginDrag = useCallback(() => {
     // The user took over: drop any pending seek/advance and re-anchor
-    // from the viewport from here on.
+    // from the viewport from here on. lastDragAtRef suppresses
+    // auto-follow while the scroll-throttle window catches up (#262
+    // round 2).
+    lastDragAtRef.current = Date.now()
     pendingNavLoad.current = false
     nav.manual()
-    if (navRetry.current) clearTimeout(navRetry.current)
     cancelScheduledSeek()
   }, [nav, cancelScheduledSeek])
 
@@ -1273,7 +1381,7 @@ export default function SessionScreen() {
           }}
           onScrollToTop={() => {
             nav.manual()
-            if (navRetry.current) clearTimeout(navRetry.current)
+            cancelScheduledSeek()
             flatListRef.current?.scrollToEnd({ animated: true })
           }}
           onClose={() => setShowInfo(false)}
@@ -1378,10 +1486,10 @@ export default function SessionScreen() {
               scrollEventThrottle={100}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
-              // Prevent jump when older messages are prepended. Module-
-              // level object (#262): a fresh literal per render re-runs
-              // the list's window update.
-              maintainVisibleContentPosition={MVCP}
+              // No maintainVisibleContentPosition (#262 round 2): its
+              // pending-scroll freeze + native anchor shifts feed the
+              // window-update cascade. Insert-jump compensation is the
+              // anchor layout effect above.
               ListFooterComponent={listFooter}
             />
             {/* Empty state rendered OUTSIDE the inverted list to avoid the

@@ -14,10 +14,12 @@
 //     so offsets cannot flip-flop as cells recycle) and only real changes
 //     past a sub-pixel epsilon update the cache;
 //   - getItemLayout offsets are monotonic prefix sums over that cache,
-//     computed once per render pass, with an average-based estimate for
-//     unmeasured rows. Measured frames still win inside VirtualizedList
-//     for mounted cells; this table covers unmounted and index-shifted
-//     cells deterministically.
+//     computed once per render pass, with a CONSTANT estimate for
+//     unmeasured rows (#262 round 2: an average-of-measured estimate made
+//     every new measurement shift the offsets of all unmeasured rows —
+//     estimate drift — so the window math kept moving as cells mounted).
+//     Measured frames still win inside VirtualizedList for mounted cells;
+//     this table covers unmounted and index-shifted cells deterministically.
 //
 // Dependency-free so it's testable under plain `node --test`.
 
@@ -117,12 +119,18 @@ export interface LayoutTable {
 
 /**
  * Prefix-sum layout table over `ids` (list data order). Measured heights
- * come from the id cache; unmeasured rows use the average measured height
- * (or the fallback before anything is measured). Offsets start at
- * `leadingOffset` (content-container top padding) so they line up with
- * measured cell frames, and are monotonic because every length is > 0.
- * The table is a snapshot: it stays consistent for a whole render pass
- * even if layout callbacks record new heights mid-commit.
+ * come from the id cache; unmeasured rows use the constant fallback
+ * estimate. The estimate must NOT be derived from measured heights
+ * (#262 round 2): an average-based estimate shifts every unmeasured
+ * row's offset on each new measurement, so mounting cells moves the
+ * window boundary, which mounts more cells — an unbounded feedback
+ * input to VirtualizedList's window update. With a constant estimate a
+ * row's table length changes exactly once (fallback → measured) and
+ * never moves another row's offset. Offsets start at `leadingOffset`
+ * (content-container top padding) so they line up with measured cell
+ * frames, and are monotonic because every length is > 0. The table is a
+ * snapshot: it stays consistent for a whole render pass even if layout
+ * callbacks record new heights mid-commit.
  */
 export function buildLayoutTable(
   ids: readonly string[],
@@ -130,16 +138,7 @@ export function buildLayoutTable(
   leadingOffset: number,
   fallbackEstimate: number = FALLBACK_MESSAGE_HEIGHT_PX,
 ): LayoutTable {
-  let measuredTotal = 0
-  let measuredCount = 0
-  for (const id of ids) {
-    const height = heights.get(id)
-    if (height !== undefined && height > 0) {
-      measuredTotal += height
-      measuredCount += 1
-    }
-  }
-  const estimate = measuredCount > 0 ? measuredTotal / measuredCount : fallbackEstimate
+  const estimate = fallbackEstimate
   const lengths: number[] = []
   const offsets: number[] = []
   let offset = leadingOffset
@@ -171,4 +170,48 @@ export function layoutForIndex(
     }
   }
   return { length: table.lengths[index], offset: table.offsets[index], index }
+}
+
+/**
+ * Index of the row whose span contains `offset` (the first row ending
+ * after it) — the viewport's newest-edge row in the inverted list.
+ * Clamps to the last row past the end; 0 for an empty table.
+ */
+export function indexAtOffset(table: LayoutTable, offset: number): number {
+  const count = table.lengths.length
+  if (count === 0) return 0
+  let lo = 0
+  let hi = count - 1
+  let found = count - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (table.offsets[mid] + table.lengths[mid] > offset) {
+      found = mid
+      hi = mid - 1
+    } else {
+      lo = mid + 1
+    }
+  }
+  return found
+}
+
+/**
+ * How far `anchorId`'s table offset moved between two table snapshots
+ * (#262 round 2 insert-jump compensation): the amount the scroll
+ * offset must shift to keep the anchor row stationary on screen when
+ * rows are inserted, deleted, or resized ahead of it. Returns null
+ * when the anchor row is absent from either snapshot (deleted, or
+ * not yet present), so the caller re-anchors instead of jumping.
+ */
+export function anchorOffsetDelta(
+  prevIds: readonly string[],
+  prevTable: LayoutTable,
+  nextIds: readonly string[],
+  nextTable: LayoutTable,
+  anchorId: string,
+): number | null {
+  const prevIndex = prevIds.indexOf(anchorId)
+  const nextIndex = nextIds.indexOf(anchorId)
+  if (prevIndex < 0 || nextIndex < 0) return null
+  return nextTable.offsets[nextIndex] - prevTable.offsets[prevIndex]
 }
