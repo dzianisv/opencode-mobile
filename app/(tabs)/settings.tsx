@@ -162,11 +162,11 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]} contentContainerStyle={styles.content}>
-      <SettingSection title="Appearance" isDark={isDark}>
+      <SettingSection title={t("settings.sections.appearance")} isDark={isDark}>
         {([
-          { value: "light", label: "Light", description: "Bright surfaces" },
-          { value: "dark", label: "Dark", description: "Dark surfaces · #111111" },
-          { value: "amoled", label: "AMOLED", description: "Pure black · #000000" },
+          { value: "light", label: t("settings.appearance.light"), description: t("settings.appearance.lightDescription") },
+          { value: "dark", label: t("settings.appearance.dark"), description: t("settings.appearance.darkDescription") },
+          { value: "amoled", label: t("settings.appearance.amoled"), description: t("settings.appearance.amoledDescription") },
         ] as const).map((option) => (
           <SettingRow
             key={option.value}
