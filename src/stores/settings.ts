@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { Appearance } from "react-native"
 import * as SecureStore from "expo-secure-store"
 import { type Category, defaultPreferences } from "../lib/notifications"
 import { clampPageSize, mergeStoredSettings } from "../lib/settings-merge"
@@ -7,13 +8,17 @@ import type { LocalePreference } from "../lib/i18n/locale-resolve"
 
 const SETTINGS_KEY = "opencode_settings"
 
+type AppearancePreference = "light" | "dark" | "amoled"
+
 interface Settings {
+  appearance: AppearancePreference
   pageSize: number
   notifications: Record<Category, boolean>
   locale: LocalePreference
 }
 
 const DEFAULTS: Settings = {
+  appearance: "light",
   pageSize: 25,
   notifications: { ...defaultPreferences },
   locale: "system",
@@ -22,13 +27,14 @@ const DEFAULTS: Settings = {
 interface SettingsState extends Settings {
   loaded: boolean
   load: () => Promise<void>
+  setAppearance: (appearance: AppearancePreference) => Promise<void>
   setPageSize: (size: number) => Promise<void>
   setNotification: (category: Category, enabled: boolean) => Promise<void>
   setLocale: (locale: LocalePreference) => Promise<void>
 }
 
 function snapshot(get: () => SettingsState): Settings {
-  return { pageSize: get().pageSize, notifications: get().notifications, locale: get().locale }
+  return { appearance: get().appearance, pageSize: get().pageSize, notifications: get().notifications, locale: get().locale }
 }
 
 async function persist(settings: Settings) {
@@ -46,10 +52,18 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
       set({ ...merged, loaded: true })
+      Appearance.setColorScheme(merged.appearance === "light" ? "light" : "dark")
       setAppLocale(merged.locale)
       return
     }
+    Appearance.setColorScheme("light")
     set({ loaded: true })
+  },
+
+  setAppearance: async (appearance) => {
+    set({ appearance })
+    Appearance.setColorScheme(appearance === "light" ? "light" : "dark")
+    await persist({ ...snapshot(get), appearance })
   },
 
   setPageSize: async (size) => {
