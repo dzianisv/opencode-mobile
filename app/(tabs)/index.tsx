@@ -461,7 +461,7 @@ export default function SessionsScreen() {
 
   if (!activeConnection) {
     return (
-      <View style={[styles.emptyContainer, isDark && styles.containerDark]}>
+      <View style={[styles.emptyContainer, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
         <Ionicons name="server-outline" size={64} color={isDark ? "#444444" : "#cccccc"} />
         <Text style={[styles.emptyTitle, isDark && styles.textDark]}>{t("sessionsList.empty.noConnectionTitle")}</Text>
         <Text style={[styles.emptySubtitle, isDark && styles.metaDark]}>
@@ -505,7 +505,7 @@ export default function SessionsScreen() {
   // resolves (issue #76).
   if (authError) {
     return (
-      <View style={[styles.emptyContainer, isDark && styles.containerDark]}>
+      <View style={[styles.emptyContainer, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
         <Ionicons name="lock-closed-outline" size={64} color={isDark ? "#444444" : "#cccccc"} />
         <Text style={[styles.emptyTitle, isDark && styles.textDark]}>{t("sessionsList.empty.authFailedTitle")}</Text>
         <Text style={[styles.emptySubtitle, isDark && styles.metaDark]}>
