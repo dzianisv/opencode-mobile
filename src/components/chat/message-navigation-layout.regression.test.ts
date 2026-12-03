@@ -13,8 +13,11 @@ import { readFileSync } from "node:fs"
 import { MessageNavigation } from "../../lib/message-navigation.ts"
 import { shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../lib/auto-scroll.ts"
 import {
+  anchorOffsetDelta,
   buildLayoutTable,
   buildMessageRows,
+  FALLBACK_MESSAGE_HEIGHT_PX,
+  indexAtOffset,
   layoutForIndex,
   recordMeasuredHeight,
 } from "../../lib/list-layout.ts"
@@ -80,14 +83,18 @@ test("error banners expose the full error with a Copy action (AF-4)", () => {
 // React's 50-update guard, proving the scenario can catch the regression.
 
 describe("#262 list wiring guards (session screen)", () => {
-  test("FlatList props are stable: module keyExtractor/MVCP, memoized callbacks, getItemLayout", () => {
-    assert.match(source, /const MVCP = \{ minIndexForVisible: 0 \}/, "MVCP must be a module-level object")
-    assert.match(source, /maintainVisibleContentPosition=\{MVCP\}/, "list must use the stable MVCP object")
+  test("FlatList props are stable: module keyExtractor, memoized callbacks, getItemLayout, no MVCP", () => {
+    // Round 2: maintainVisibleContentPosition is removed — its
+    // pending-scroll freeze and native anchor shifts feed the window
+    // update. Insert-jump compensation is the anchor layout effect.
     assert.doesNotMatch(
       source,
-      /maintainVisibleContentPosition=\{\{/,
-      "a fresh MVCP literal per render re-runs the window update",
+      /maintainVisibleContentPosition=\{/,
+      "MVCP must not be passed (round 2 breaker)",
     )
+    assert.doesNotMatch(source, /const MVCP =/, "the MVCP module object must be gone")
+    assert.match(source, /anchorOffsetDelta\(/, "anchor compensation must compute the table delta")
+    assert.match(source, /indexAtOffset\(/, "the anchor row must come from the metrics table")
     assert.match(source, /keyExtractor=\{messageKeyExtractor\}/, "keyExtractor must be module-level")
     assert.match(source, /getItemLayout=\{getItemLayout\}/, "list must receive the stable metrics source")
     assert.match(source, /renderItem=\{renderMessage\}/, "renderItem must be a memoized callback")
@@ -99,6 +106,45 @@ describe("#262 list wiring guards (session screen)", () => {
     )
     assert.match(source, /ListFooterComponent=\{listFooter\}/, "footer identity must not change per render")
     assert.match(source, /buildMessageRows\(/, "messageData must reuse row wrappers per message id")
+  })
+
+  test("round 2 breakers: ref-guarded nav index, layout-effect sync, scroll-driven seek, narrowed stores", () => {
+    assert.match(
+      source,
+      /currentNavIndexRef\.current !== next/,
+      "nav index must dispatch only on an actual change",
+    )
+    assert.doesNotMatch(
+      source,
+      /setCurrentNavIndex\(\(prev\)/,
+      "the functional-updater shape renders per scroll event and must be gone",
+    )
+    assert.match(
+      source,
+      /useLayoutEffect\(\(\) => \{\s*nav\.sync\(navigableIds\)/,
+      "nav.sync must run in a layout effect, never during render",
+    )
+    assert.doesNotMatch(source, /navRetry/, "the 100ms seek polling timer must be gone")
+    assert.doesNotMatch(
+      source,
+      /setTimeout\(seekMessage/,
+      "seek attempts must be scroll/layout/table-event driven, not timer driven",
+    )
+    assert.match(
+      source,
+      /if \(nav\.target\) scheduleSeek\(\)/,
+      "scroll events must re-drive a pending seek",
+    )
+    assert.doesNotMatch(source, /useSessions\(\)/, "whole-store sessions subscription must be narrowed")
+    assert.doesNotMatch(source, /useCatalog\(\)/, "whole-store catalog subscription must be narrowed")
+    assert.doesNotMatch(source, /useConnections\(\)/, "whole-store connections subscription must be narrowed")
+    assert.doesNotMatch(source, /useAuth\(\)/, "whole-store auth subscription must be narrowed")
+    assert.match(source, /dragSuppressed:/, "auto-follow must receive the drag-suppression signal")
+    assert.match(
+      source,
+      /lastDragAtRef\.current = Date\.now\(\)/,
+      "drag start must stamp the suppression window",
+    )
   })
 
   test("seek is deferred out of MessageCell onLayout and heights are epsilon-guarded", () => {
@@ -449,12 +495,35 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
         cellLayout("degenerate", degY, 0.3)
         assert.equal(heightCache.has("degenerate"), false, "degenerate heights never enter the cache")
         table = buildLayoutTable(ids, heightCache, 16)
-        const measured = ids
-          .map((id) => heightCache.get(id))
-          .filter((h): h is number => h !== undefined && h > 0)
-        const average = measured.reduce((sum, h) => sum + h, 0) / measured.length
-        assert.equal(table.estimate, average, "estimate is the average measured height")
+        // Round 2: the estimate is the CONSTANT fallback, never derived
+        // from measured heights — an average-based estimate shifted
+        // every unmeasured offset on each new measurement (drift).
+        assert.equal(table.estimate, FALLBACK_MESSAGE_HEIGHT_PX, "estimate is the constant fallback")
         assert.equal(table.lengths[degIndex], table.estimate, "unmeasured cell uses the estimate length")
+        // No drift: measuring another row must not move any unmeasured
+        // row's offset.
+        const unmeasuredBefore = ids
+          .map((id, i) => ({ id, offset: table.offsets[i] }))
+          .filter(({ id }) => !heightCache.has(id))
+        const freshId = unmeasuredBefore[0]?.id
+        if (freshId) {
+          recordMeasuredHeight(heightCache, freshId, 333)
+          const rebuilt = buildLayoutTable(ids, heightCache, 16)
+          assert.equal(rebuilt.estimate, FALLBACK_MESSAGE_HEIGHT_PX, "estimate stays constant after measurements")
+          for (const { id, offset } of unmeasuredBefore) {
+            if (id === freshId) continue
+            const idx = ids.indexOf(id)
+            // Rows after the newly measured one shift by exactly its
+            // one-time length change; rows before it do not move.
+            const freshIdx = ids.indexOf(freshId)
+            const expectedShift = idx > freshIdx ? 333 - FALLBACK_MESSAGE_HEIGHT_PX : 0
+            assert.equal(
+              rebuilt.offsets[idx] - offset,
+              expectedShift,
+              `unmeasured row ${id} offset moves only by the one-time measured change ahead of it`,
+            )
+          }
+        }
         for (let i = 0; i < table.lengths.length; i++) {
           assert.ok(table.lengths[i] > 0, `length ${i} must be > 0`)
           if (i > 0) assert.ok(table.offsets[i] > table.offsets[i - 1], `offsets must strictly increase at ${i}`)
@@ -483,6 +552,27 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
         assert.equal(nav.target, undefined, "seek must settle on the target frame")
       }
       if (tok >= 70 && tok < 90) {
+        // Combined timeline (#262 round 2, FTL v6 shape): a deletion and
+        // a turn insert land mid-walk while seeks are in flight and
+        // image heights resolve — the walk must still settle per tap.
+        if (tok === 75) {
+          messages.splice(20, 1)
+          const rowsAfterDelete = buildMessageRows(messages, partsById, rowCache, () => true)
+          ids = rowsAfterDelete.map((r) => r.message.id)
+          nav.sync(ids)
+          mountWindow()
+        }
+        if (tok === 80) {
+          trueHeights.set("walkturn", 140.37)
+          partsById["walkturn"] = [{ text: "w".repeat(60) }]
+          messages.push({ id: "walkturn", role: "assistant" })
+          const imgId = messages[messages.length - 15].id
+          trueHeights.set(imgId, trueHeights.get(imgId)! + 220)
+          const rowsAfterTurn = buildMessageRows(messages, partsById, rowCache, () => true)
+          ids = rowsAfterTurn.map((r) => r.message.id)
+          nav.sync(ids)
+          mountWindow()
+        }
         tapPrevious()
         assert.equal(nav.target, undefined, `token ${tok}: rapid Previous walk must settle each tap`)
       }
@@ -525,5 +615,112 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
     assert.deepEqual(calls, ["offset"], "deferred seek scrolls straight to the measured destination")
     assert.equal(nav.target, undefined, "seek completes on the real frame")
     assert.equal(nav.current(), 2, "anchor lands on the target message")
+  })
+
+  test("anchor compensation holds a scrolled-up reader across inserts, growth, and deletion", () => {
+    // Inverted list order (newest first). Reader parked mid-history.
+    const heights = new Map<string, number>([
+      ["n0", 100],
+      ["n1", 200],
+      ["n2", 150],
+      ["n3", 300],
+      ["n4", 120],
+    ])
+    let ids = ["n0", "n1", "n2", "n3", "n4"]
+    let table = buildLayoutTable(ids, heights, 16)
+    let offset = table.offsets[2] + 40 // inside n2
+    const anchorIndex = indexAtOffset(table, offset)
+    assert.equal(ids[anchorIndex], "n2", "anchor is the row at the viewport's newest edge")
+    const anchorId = ids[anchorIndex]
+    const anchorViewportPos = table.offsets[anchorIndex] - offset
+
+    // A turn inserts at index 0 and the streaming row grows: the
+    // anchor's table offset moves; compensation shifts the scroll
+    // offset by the same delta, so the anchor stays put on screen.
+    heights.set("n0", 260)
+    heights.set("new", 90)
+    const nextIds = ["new", ...ids]
+    const nextTable = buildLayoutTable(nextIds, heights, 16)
+    const delta = anchorOffsetDelta(ids, table, nextIds, nextTable, anchorId)
+    assert.equal(delta, 90 + 160, "delta is the inserted length plus the growth ahead of the anchor")
+    offset += delta!
+    assert.equal(
+      nextTable.offsets[nextIds.indexOf(anchorId)] - offset,
+      anchorViewportPos,
+      "compensated reader sees the anchor at the same viewport position",
+    )
+    ids = nextIds
+    table = nextTable
+
+    // Growth BEHIND the anchor (older rows) must not move the reader.
+    heights.set("n4", 400)
+    const grownTable = buildLayoutTable(ids, heights, 16)
+    assert.equal(anchorOffsetDelta(ids, table, ids, grownTable, anchorId), 0, "older growth does not shift the anchor")
+    table = grownTable
+
+    // The anchor row itself is deleted: no delta, caller re-anchors.
+    const afterDelete = ids.filter((id) => id !== anchorId)
+    const deleteTable = buildLayoutTable(afterDelete, heights, 16)
+    assert.equal(
+      anchorOffsetDelta(ids, table, afterDelete, deleteTable, anchorId),
+      null,
+      "deleted anchor yields no compensation delta",
+    )
+    const reanchored = indexAtOffset(deleteTable, offset)
+    assert.ok(afterDelete[reanchored], "re-anchor resolves to a surviving row")
+  })
+
+  test("scroll-event-driven seek terminates: attempts come from scroll events, capped at 20", () => {
+    const nav = new MessageNavigation()
+    const ids = Array.from({ length: 80 }, (_, i) => `s${i}`)
+    nav.sync(ids)
+    nav.height = 700
+    nav.offset = 0
+    // Only the first window is mounted; the target is far older.
+    for (let i = 0; i < 8; i++) nav.frames.set(ids[i], { y: i * 120, height: 120 })
+    assert.equal(nav.current(), 5, "visible anchor derives from mounted frames")
+    let index = -1
+    for (let i = 0; i < 30; i++) index = nav.move(1) ?? index
+    assert.equal(index, 35, "walk targets a far row")
+    const target = nav.target!
+    // Driver: each scroll mounts the window around the new offset and
+    // fires a scroll event, which (round 2 wiring) drives the next
+    // seek attempt — no timer involved.
+    let attempts = 0
+    let scrollEvents = 0
+    let pendingDrive = false
+    const driver = {
+      scrollToOffset(params: { offset: number; animated: boolean }) {
+        nav.offset = Math.max(0, params.offset)
+        scrollEvents += 1
+        mountAround(nav.offset)
+      },
+      scrollToIndex(params: { index: number; viewPosition: number; animated: boolean }) {
+        nav.offset = Math.max(0, params.index * 120 - 580)
+        scrollEvents += 1
+        mountAround(nav.offset)
+      },
+    }
+    function mountAround(off: number) {
+      const first = Math.max(0, Math.floor(off / 120) - 2)
+      for (let i = first; i < Math.min(ids.length, first + 12); i++) {
+        nav.frames.set(ids[i], { y: i * 120, height: 120 })
+      }
+      // Round 2 wiring coalesces the re-drive through scheduleSeek's
+      // RAF: the scroll event schedules, never recurses synchronously.
+      if (nav.target) pendingDrive = true
+    }
+    // Initial attempt from the tap; subsequent attempts only from the
+    // scroll events the driver fires (flushed like the RAF would).
+    nav.seek(driver, attempts++)
+    while (pendingDrive) {
+      pendingDrive = false
+      if (nav.target) nav.seek(driver, attempts++)
+      assert.ok(attempts <= 21, "scroll-driven seek must terminate")
+    }
+    assert.ok(attempts <= 21, `seek attempts ${attempts} must respect the cap`)
+    assert.equal(nav.target, undefined, "scroll-driven seek settles on the target")
+    assert.equal(nav.current(), 35, "anchor lands on the far target")
+    assert.ok(scrollEvents > 0, "seek advanced through scroll events")
   })
 })

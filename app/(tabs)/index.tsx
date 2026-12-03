@@ -170,18 +170,24 @@ export default function SessionsScreen() {
   const creatingInFlight = useRef(false)
   const [serverProjects, setServerProjects] = useState<Project[]>([])
 
-  const { sessions, isLoading, error, loadSessions, createSession, deleteSession } = useSessions()
-  const {
-    activeConnection,
-    client,
-    currentProject,
-    serverHome,
-    refreshProject,
-    clientForDirectory,
-    switchDirectory,
-    addRecentDirectory,
-    recentDirectories,
-  } = useConnections()
+  // Selector-narrowed (#262 round 2 sibling sweep): whole-store
+  // subscriptions re-render the list on any store set(), including
+  // per-token churn from an open session.
+  const sessions = useSessions((s) => s.sessions)
+  const isLoading = useSessions((s) => s.isLoading)
+  const error = useSessions((s) => s.error)
+  const loadSessions = useSessions((s) => s.loadSessions)
+  const createSession = useSessions((s) => s.createSession)
+  const deleteSession = useSessions((s) => s.deleteSession)
+  const activeConnection = useConnections((s) => s.activeConnection)
+  const client = useConnections((s) => s.client)
+  const currentProject = useConnections((s) => s.currentProject)
+  const serverHome = useConnections((s) => s.serverHome)
+  const refreshProject = useConnections((s) => s.refreshProject)
+  const clientForDirectory = useConnections((s) => s.clientForDirectory)
+  const switchDirectory = useConnections((s) => s.switchDirectory)
+  const addRecentDirectory = useConnections((s) => s.addRecentDirectory)
+  const recentDirectories = useConnections((s) => s.recentDirectories)
   const authError = useEvents((s) => s.authError)
   const transport = useEvents((s) => s.transport)
   const reconnect = useEvents((s) => s.connect)

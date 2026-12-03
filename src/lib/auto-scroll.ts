@@ -21,6 +21,11 @@
 // scrolled up to read history must not be yanked back down mid-sentence,
 // which is the usual bug in naive "always scroll on new message" fixes.
 //
+// Round 2 of #262 removed the prop in (2): its pending-scroll freeze and
+// native anchor shifts feed VirtualizedList's window-update cascade. The
+// session screen now compensates insert-jumps itself via the nav-anchor
+// table delta; this policy still decides follow-vs-hold.
+//
 // Dependency-free so it's testable under plain `node --test`.
 
 // How far from the newest message still counts as "following along". Also the
@@ -50,7 +55,15 @@ export function shouldAutoScroll(input: {
   previousSignature: string | null
   currentSignature: string
   threshold?: number
+  // True while the user has just grabbed the list (#262 round 2): the
+  // caller's offset reading is throttle-stale for up to one throttle
+  // window after drag start, so following on it can yank the list back
+  // to the bottom mid-gesture. Suppression only delays follow until
+  // the next content change after the window; a user who drags and
+  // stays at the bottom still gets followed.
+  dragSuppressed?: boolean
 }): boolean {
+  if (input.dragSuppressed) return false
   if (input.previousSignature === input.currentSignature) return false
   return isAtBottom(input.offsetY, input.threshold ?? AT_BOTTOM_THRESHOLD_PX)
 }
