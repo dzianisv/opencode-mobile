@@ -78,6 +78,7 @@ export default function SettingsScreen() {
   const { settings, hasBiometrics, updateSettings, lock } = useAuth()
   const { notifications, setNotification, locale, setLocale, appearance, setAppearance } = useSettings()
   const isAmoled = appearance === "amoled"
+  const selectedAppearance = appearance === "system" ? (isDark ? "dark" : "light") : appearance
   const [osGranted, setOsGranted] = useState<boolean | null>(null)
   const [telemetryUpdating, setTelemetryUpdating] = useState(false)
 
@@ -176,7 +177,7 @@ export default function SettingsScreen() {
             isDark={isDark}
             onPress={() => void setAppearance(option.value)}
             right={
-              appearance === option.value
+              selectedAppearance === option.value
                 ? <Ionicons name="checkmark-circle" size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
                 : <View style={{ width: 22 }} />
             }
