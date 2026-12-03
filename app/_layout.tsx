@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Stack, router } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { View, ActivityIndicator, AppState } from "react-native"
+import { useColorScheme, View, ActivityIndicator, AppState } from "react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet"
@@ -25,7 +25,8 @@ const queryClient = new QueryClient()
 
 function RootLayout() {
   const appearance = useSettings((state) => state.appearance)
-  const isDark = appearance !== "light"
+  const colorScheme = useColorScheme()
+  const isDark = appearance === "system" ? colorScheme === "dark" : appearance !== "light"
   const backgroundColor = appearance === "amoled" ? "#000000" : isDark ? "#111111" : "#ffffff"
   const { t } = useTranslation()
 
