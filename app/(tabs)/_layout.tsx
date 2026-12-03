@@ -1,11 +1,13 @@
 import { Tabs } from "expo-router"
+import { useColorScheme } from "react-native"
 import { useSettings } from "../../src/stores/settings"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 
 export default function TabLayout() {
   const appearance = useSettings((state) => state.appearance)
-  const isDark = appearance !== "light"
+  const colorScheme = useColorScheme()
+  const isDark = appearance === "system" ? colorScheme === "dark" : appearance !== "light"
   const backgroundColor = appearance === "amoled" ? "#000000" : isDark ? "#111111" : "#ffffff"
   const { t } = useTranslation()
 
