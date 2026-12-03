@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useSettings } from "../../src/stores/settings"
 import {
   View,
   Text,
@@ -34,6 +35,8 @@ const APP_VERSION = (appJson as { expo?: { version?: string } }).expo?.version ?
 export default function AddConnectionScreen() {
   const colorScheme = useColorScheme()
   const isDark = colorScheme === "dark"
+  const appearance = useSettings((state) => state.appearance)
+  const isAmoled = appearance === "amoled"
   const { t } = useTranslation()
 
   const { addConnection, testConnection } = useConnections()
@@ -324,7 +327,7 @@ export default function AddConnectionScreen() {
   if (mode === "quick") {
     return (
       <KeyboardAvoidingView
-        style={[styles.container, isDark && styles.containerDark]}
+        style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
         behavior="padding"
         keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
@@ -687,7 +690,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   content: {
     padding: 16,
