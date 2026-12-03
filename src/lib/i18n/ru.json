@@ -14,7 +14,8 @@
       "security": "Безопасность",
       "notifications": "Уведомления",
       "privacy": "Конфиденциальность",
-      "about": "О приложении"
+      "about": "О приложении",
+      "appearance": "Внешний вид"
     },
     "security": {
       "biometricOpen": {
@@ -73,6 +74,14 @@
       "privacyNotSavedMessage": "Отчёты об ошибках отключены для этой сессии, но ваш выбор не удалось сохранить. Попробуйте ещё раз.",
       "notificationsDisabledTitle": "Уведомления отключены",
       "notificationsDisabledMessage": "Включите уведомления для OpenCode в настройках устройства, чтобы получать оповещения."
+    },
+    "appearance": {
+      "light": "Светлая",
+      "lightDescription": "Светлые поверхности",
+      "dark": "Тёмная",
+      "darkDescription": "Тёмные поверхности · #111111",
+      "amoled": "AMOLED",
+      "amoledDescription": "Чёрный фон · #000000"
     }
   },
   "session": {
