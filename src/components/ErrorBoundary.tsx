@@ -71,7 +71,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
           <Text style={[styles.title, { color: colors.text }]}>{i18n.t("errorBoundary.title")}</Text>
           <Text style={[styles.subtitle, { color: colors.secondaryText }]}>{i18n.t("errorBoundary.subtitle")}</Text>
 
-          <View style={[styles.card, { backgroundColor: colors.surface }]} />
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
             <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.errorLabel")}</Text>
             <Text style={[styles.cardBody, { color: colors.text }]} selectable>
               {message}
@@ -79,7 +79,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
           </View>
 
           {stack ? (
-            <View style={[styles.card, { backgroundColor: colors.surface }]} />
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
               <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.stackLabel")}</Text>
               <Text style={[styles.code, { color: colors.secondaryText }]} selectable>
                 {stack}
@@ -88,7 +88,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
           ) : null}
 
           {compStack ? (
-            <View style={[styles.card, { backgroundColor: colors.surface }]} />
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
               <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.componentLabel")}</Text>
               <Text style={[styles.code, { color: colors.secondaryText }]} selectable>
                 {compStack}
