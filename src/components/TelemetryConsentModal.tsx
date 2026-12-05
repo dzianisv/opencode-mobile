@@ -1,5 +1,4 @@
 /**
-import { useAppTheme } from "../hooks/useAppTheme"
  * First-launch consent modal for crash reporting AND activation analytics.
  *
  * A single "Allow" decision gates both Sentry (crash reports) and PostHog
@@ -14,6 +13,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Modal, Linking } from "react-
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { PRIVACY_POLICY_URL } from "../lib/links"
+import { useAppTheme } from "../hooks/useAppTheme"
 
 interface Props {
   visible: boolean
