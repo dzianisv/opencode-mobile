@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { useAppearance } from "./appearance"
+import { useAppearance } from "./appearance.ts"
 
 test("appearance preference store updates independently of native settings storage", () => {
   const original = useAppearance.getState().preference
