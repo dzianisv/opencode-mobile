@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { getThemePalette, resolveThemeMode } from "./appearance"
+import { getThemePalette, resolveThemeMode } from "./appearance.ts"
 
 test("system appearance follows the device color scheme", () => {
   assert.equal(resolveThemeMode("system", "light"), "light")
