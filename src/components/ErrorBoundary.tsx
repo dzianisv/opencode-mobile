@@ -100,7 +100,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             <TouchableOpacity style={[styles.button, styles.buttonPrimary]} onPress={this.handleShare}>
               <Text style={styles.buttonPrimaryText}>{i18n.t("errorBoundary.shareButton")}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.button, styles.buttonSecondary, { backgroundColor: colors.elevated }] onPress={this.handleRetry}>
+            <TouchableOpacity style={[styles.button, styles.buttonSecondary, { backgroundColor: colors.elevated }]} onPress={this.handleRetry}>
               <Text style={styles.buttonSecondaryText}>{i18n.t("errorBoundary.tryAgainButton")}</Text>
             </TouchableOpacity>
           </View>
