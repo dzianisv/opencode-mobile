@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useSettings } from "../../src/stores/settings"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  useColorScheme,
   ActivityIndicator,
   Alert,
 } from "react-native"
@@ -39,10 +38,7 @@ const CONNECTION_TYPES: Array<{
 
 export default function EditConnectionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
-  const appearance = useSettings((state) => state.appearance)
-  const isAmoled = appearance === "amoled"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { connections, updateConnection, removeConnection, testConnection } = useConnections()

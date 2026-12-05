@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
-import { useSettings } from "../../src/stores/settings"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  useColorScheme,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -127,10 +126,7 @@ const MESSAGE_LIST_TOP_PADDING = 16
 export default function SessionScreen() {
   const { id, directory } = useLocalSearchParams<{ id: string; directory?: string }>()
   const router = useRouter()
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
-  const appearance = useSettings((state) => state.appearance)
-  const isAmoled = appearance === "amoled"
+  const { isDark, isAmoled } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
 

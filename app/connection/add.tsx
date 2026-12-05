@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useSettings } from "../../src/stores/settings"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  useColorScheme,
   ActivityIndicator,
   Alert,
   Linking,
@@ -33,10 +32,7 @@ import appJson from "../../app.json"
 const APP_VERSION = (appJson as { expo?: { version?: string } }).expo?.version ?? "unknown"
 
 export default function AddConnectionScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
-  const appearance = useSettings((state) => state.appearance)
-  const isAmoled = appearance === "amoled"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { addConnection, testConnection } = useConnections()
