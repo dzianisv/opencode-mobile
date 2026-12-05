@@ -1,0 +1,7 @@
+v0.4.30 — Light, Dark and AMOLED themes
+
+• Added persistent Light, Dark (#111111) and AMOLED (#000000) appearance choices.
+• Applied the selected appearance consistently to app navigation, headers, screens and settings surfaces.
+• Fixed AMOLED surfaces so they remain true black instead of inheriting regular dark-gray settings panels.
+• Made appearance changes roll back and show an error if secure settings persistence fails.
+• Includes upstream v0.4.29 stability updates: smoother streaming, long-chat loading improvements, landscape support and Japanese localization.
