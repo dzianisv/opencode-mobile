@@ -15,7 +15,7 @@ import { log } from "../lib/logbuffer"
 // this can render, since app/_layout.tsx imports it before mounting).
 import i18n from "../lib/i18n/config"
 import { getThemePalette, resolveThemeMode } from "../lib/appearance"
-import { useSettings } from "../stores/settings"
+import { useAppearance } from "../stores/appearance"
 
 interface Props {
   children: React.ReactNode
@@ -61,7 +61,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
     const message = error.message || i18n.t("errorBoundary.unknownError")
     const stack = (error.stack ?? "").split("\n").slice(0, 6).join("\n")
     const compStack = (componentStack ?? "").split("\n").slice(0, 6).join("\n")
-    const appearance = useSettings.getState().appearance
+    const appearance = useAppearance.getState().preference
     const systemScheme = Appearance.getColorScheme() === "dark" ? "dark" : "light"
     const colors = getThemePalette(resolveThemeMode(appearance, systemScheme))
 

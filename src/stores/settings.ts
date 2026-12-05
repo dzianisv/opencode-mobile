@@ -6,6 +6,7 @@ import { type Category, defaultPreferences } from "../lib/notifications"
 import { clampPageSize, mergeStoredSettings } from "../lib/settings-merge"
 import { setAppLocale } from "../lib/i18n/config"
 import type { LocalePreference } from "../lib/i18n/locale-resolve"
+import { useAppearance } from "./appearance"
 
 const SETTINGS_KEY = "opencode_settings"
 
@@ -55,10 +56,12 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
       set({ ...merged, loaded: true })
+      useAppearance.getState().setPreference(merged.appearance)
       applyColorScheme(merged.appearance)
       setAppLocale(merged.locale)
       return
     }
+    useAppearance.getState().setPreference("system")
     applyColorScheme("system")
     set({ loaded: true })
   },
@@ -66,11 +69,13 @@ export const useSettings = create<SettingsState>((set, get) => ({
   setAppearance: async (appearance) => {
     const previous = get().appearance
     set({ appearance })
+    useAppearance.getState().setPreference(appearance)
     applyColorScheme(appearance)
     try {
       await persist(snapshot(get))
     } catch (error) {
       set({ appearance: previous })
+      useAppearance.getState().setPreference(previous)
       applyColorScheme(previous)
       throw error
     }

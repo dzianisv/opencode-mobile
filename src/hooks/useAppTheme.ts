@@ -1,9 +1,9 @@
 import { useColorScheme } from "react-native"
 import { getThemePalette, resolveThemeMode } from "../lib/appearance"
-import { useSettings } from "../stores/settings"
+import { useAppearance } from "../stores/appearance"
 
 export function useAppTheme() {
-  const preference = useSettings((state) => state.appearance)
+  const preference = useAppearance((state) => state.preference)
   const systemColorScheme = useColorScheme()
   const mode = resolveThemeMode(preference, systemColorScheme)
   const colors = getThemePalette(mode)
