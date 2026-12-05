@@ -26,10 +26,11 @@ on:
   # protection (#309).
   workflow_dispatch: {}
 
-# Cancel superseded runs for the same ref (e.g. new push to an open PR).
+# Keep active macOS builds alive when a new update arrives on the same ref.
+# This prevents a later commit from cancelling a required build mid-flight.
 concurrency:
   group: ios-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

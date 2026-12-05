@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import type { AppearancePreference } from "../lib/appearance"
 import { Appearance } from "react-native"
 import * as SecureStore from "expo-secure-store"
 import { type Category, defaultPreferences } from "../lib/notifications"
@@ -7,8 +8,6 @@ import { setAppLocale } from "../lib/i18n/config"
 import type { LocalePreference } from "../lib/i18n/locale-resolve"
 
 const SETTINGS_KEY = "opencode_settings"
-
-type AppearancePreference = "system" | "light" | "dark" | "amoled"
 
 interface Settings {
   appearance: AppearancePreference
@@ -33,6 +32,10 @@ interface SettingsState extends Settings {
   setLocale: (locale: LocalePreference) => Promise<void>
 }
 
+function applyColorScheme(appearance: AppearancePreference) {
+  Appearance.setColorScheme(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
+}
+
 function snapshot(get: () => SettingsState): Settings {
   return { appearance: get().appearance, pageSize: get().pageSize, notifications: get().notifications, locale: get().locale }
 }
@@ -52,18 +55,25 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
       set({ ...merged, loaded: true })
-      Appearance.setColorScheme(merged.appearance === "system" ? null : merged.appearance === "light" ? "light" : "dark")
+      applyColorScheme(merged.appearance)
       setAppLocale(merged.locale)
       return
     }
-    Appearance.setColorScheme(null)
+    applyColorScheme("system")
     set({ loaded: true })
   },
 
   setAppearance: async (appearance) => {
+    const previous = get().appearance
     set({ appearance })
-    Appearance.setColorScheme(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
-    await persist({ ...snapshot(get), appearance })
+    applyColorScheme(appearance)
+    try {
+      await persist(snapshot(get))
+    } catch (error) {
+      set({ appearance: previous })
+      applyColorScheme(previous)
+      throw error
+    }
   },
 
   setPageSize: async (size) => {

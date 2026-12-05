@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, useRef, useEffect } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import { useSettings } from "../../src/stores/settings"
 import {
   View,
@@ -7,7 +8,6 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  useColorScheme,
   RefreshControl,
   ActivityIndicator,
   Modal,
@@ -152,10 +152,7 @@ function getShortPath(
 }
 
 export default function SessionsScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
-  const appearance = useSettings((state) => state.appearance)
-  const isAmoled = appearance === "amoled"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
   const [showNewSession, setShowNewSession] = useState(false)
   const [customDir, setCustomDir] = useState("")

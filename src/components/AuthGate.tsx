@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react"
-import { useSettings } from "../stores/settings"
-import { View, Text, TouchableOpacity, StyleSheet, useColorScheme } from "react-native"
+import { useAppTheme } from "../hooks/useAppTheme"
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "../stores/auth"
@@ -10,10 +10,7 @@ interface Props {
 }
 
 export function AuthGate({ children }: Props) {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
-  const appearance = useSettings((state) => state.appearance)
-  const isAmoled = appearance === "amoled"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { isAuthenticated, settings, hasBiometrics, biometricType, authenticate, error } = useAuth()
