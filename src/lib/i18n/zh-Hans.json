@@ -73,7 +73,9 @@
       "privacyNotSavedTitle": "隐私设置未保存",
       "privacyNotSavedMessage": "本次会话已关闭崩溃报告，但您的选择未能保存。请重试。",
       "notificationsDisabledTitle": "通知已关闭",
-      "notificationsDisabledMessage": "请在设备设置中为 OpenCode 启用通知以接收提醒。"
+      "notificationsDisabledMessage": "请在设备设置中为 OpenCode 启用通知以接收提醒。",
+      "appearanceNotSavedTitle": "外观未保存",
+      "appearanceNotSavedMessage": "无法保存外观偏好设置，请重试。"
     },
     "appearance": {
       "light": "浅色",

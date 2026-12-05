@@ -73,7 +73,9 @@
       "privacyNotSavedTitle": "プライバシー設定を保存できませんでした",
       "privacyNotSavedMessage": "このセッションではクラッシュレポートはオフですが、選択内容を保存できませんでした。もう一度お試しください。",
       "notificationsDisabledTitle": "通知がオフです",
-      "notificationsDisabledMessage": "アラートを受け取るには、端末の設定でOpenCodeの通知をオンにしてください。"
+      "notificationsDisabledMessage": "アラートを受け取るには、端末の設定でOpenCodeの通知をオンにしてください。",
+      "appearanceNotSavedTitle": "外観を保存できませんでした",
+      "appearanceNotSavedMessage": "外観の設定を保存できませんでした。もう一度お試しください。"
     },
     "appearance": {
       "light": "ライト",
