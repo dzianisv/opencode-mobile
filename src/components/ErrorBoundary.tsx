@@ -1,6 +1,4 @@
 // App-level React error boundary. Catches render-time exceptions anywhere in
-import { useSettings } from "../stores/settings"
-import { getThemePalette, resolveThemeMode } from "../lib/appearance"
 // the component tree, reports them to Sentry with the React component stack,
 // and presents a recovery UI that lets the user share a diagnostic report
 // (logs + device info + stack) before retrying. The retry path remounts the
@@ -16,6 +14,8 @@ import { log } from "../lib/logbuffer"
 // via the shared i18next instance directly (already initialized by the time
 // this can render, since app/_layout.tsx imports it before mounting).
 import i18n from "../lib/i18n/config"
+import { getThemePalette, resolveThemeMode } from "../lib/appearance"
+import { useSettings } from "../stores/settings"
 
 interface Props {
   children: React.ReactNode
