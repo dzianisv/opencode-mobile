@@ -216,32 +216,47 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     id: "code-block-expand"
 # Expanding grows the message row by ~1,900 lines; the inverted list
 # anchors to its end, so the viewport lands on the tail (line 2,000)
-# rather than staying at the expand button. Assert the tail first, then
-# work UP through the long line (line 120) to the mid marker (line 105).
+# rather than staying at the expand button. Assert the tail first.
 - extendedWaitUntil:
     visible:
       text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
     timeout: 15000
 - takeScreenshot: diffscroll-S7_large_tail_after_expand
-# Speed 60, not 100: Maestro maps speed to swipe duration (100 -> 1ms),
-# and a 1ms swipe never engages the list's drag handling — the viewport
-# stays parked on the tail no matter how long the scroll runs. At speed
-# 60 (401ms swipes) each swipe moves roughly a viewport and a half.
+# The mid (line 105) and long-line (line 120) markers sit ~1,880 lines
+# above the tail. Scrolling that distance swipe-by-swipe takes ~10
+# minutes on this emulator (each swipe+check cycle is ~6s), so jump back
+# to message 1 with nav-previous and approach them from above instead:
+# a few thousand pixels of downward scroll. The nav strip renders once
+# the list is scrolled away from the bottom, so scroll up to reveal it.
+# Speed 60 throughout: Maestro maps speed to swipe duration (100 ->
+# 1ms), and a 1ms swipe never engages the list's drag handling.
 - scrollUntilVisible:
     element:
-      text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+      id: "nav-previous"
     direction: UP
-    timeout: 300000
+    timeout: 60000
     speed: 60
-    centerElement: true
-- takeScreenshot: diffscroll-S8_large_long_line_chunked
+- tapOn:
+    id: "nav-previous"
+- extendedWaitUntil:
+    visible:
+      text: ".*Here is a wide code sample.*"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_LARGE_MID_ZZZ.*"
-    direction: UP
-    timeout: 120000
+    direction: DOWN
+    timeout: 180000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S8_large_mid_after_expand
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+    direction: DOWN
+    timeout: 180000
     speed: 60
     centerElement: true
 - assertVisible:
-    text: ".*ZZZ_LARGE_MID_ZZZ.*"
-- takeScreenshot: diffscroll-S9_large_mid_after_expand
+    text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+- takeScreenshot: diffscroll-S9_large_long_line_chunked
