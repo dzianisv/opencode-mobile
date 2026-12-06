@@ -9,7 +9,7 @@
 set -u
 PKG=cc.agentlabs.opencode
 APK=android/app/build/outputs/apk/release/app-release.apk
-APK_FALLBACK=android/app/build/outputs/apk/fallback/app-fallback.apk
+APK_FALLBACK=fallback-apk/app-fallback.apk
 mkdir -p artifacts/screenshots artifacts/diag
 DIAG=artifacts/diag
 : > "$DIAG/legs.jsonl"

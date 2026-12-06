@@ -80,15 +80,15 @@ jobs:
           # the streaming path).
           rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
           EXPO_PUBLIC_FORCE_CAPPED_FALLBACK=1 ./android/gradlew -p android assembleRelease
-          mkdir -p android/app/build/outputs/apk/fallback
-          cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/fallback/app-fallback.apk
+          mkdir -p fallback-apk
+          cp android/app/build/outputs/apk/release/app-release.apk fallback-apk/app-fallback.apk
           # Rebuild the normal APK (env unset) so the release path holds it.
           rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
           ./android/gradlew -p android assembleRelease
 
       - name: Record APK identity
         run: |
-          for APK in android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/fallback/app-fallback.apk; do
+          for APK in android/app/build/outputs/apk/release/app-release.apk fallback-apk/app-fallback.apk; do
             sha256sum "$APK"
             AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}" -path '*/build-tools/*/aapt2' -type f 2>/dev/null | sort -V | tail -1)
             "$AAPT2" dump badging "$APK" | head -3
