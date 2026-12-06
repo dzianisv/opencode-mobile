@@ -127,13 +127,20 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 # --- DiffView: lives inside the collapsible tool card's detail section, so
 # expand it first. The wide diff line wraps inside its row; its marker is
 # visible with no swipe.
+# centerElement matters here: without it the title can stop at the bottom
+# edge, underneath the nav strip / composer overlay, where Maestro still
+# reports it visible (its bounds are on-screen) but a tap lands on the
+# overlay instead of the card and nothing expands.
 - scrollUntilVisible:
     element:
       text: "Edit wide_diff_target.ts"
     direction: DOWN
     timeout: 30000
+    centerElement: true
 - tapOn:
     text: "Edit wide_diff_target.ts"
+    retryTapIfNoChange: true
+- takeScreenshot: diffscroll-S4a_after_tool_tap
 # Expanding the card grows the row and shifts the inverted list, so the
 # detail (file path + DiffView) lands below the fold: scroll to it instead
 # of asserting in place. The file-path pattern is anchored to the full
@@ -143,16 +150,19 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
       id: "diff-view"
     direction: DOWN
     timeout: 30000
+    centerElement: true
 - scrollUntilVisible:
     element:
       text: "src/wide_diff_target\\.ts"
     direction: UP
     timeout: 30000
+    centerElement: true
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_DIFF_SCROLL_TARGET_ZZZ.*"
     direction: DOWN
     timeout: 30000
+    centerElement: true
 - takeScreenshot: diffscroll-S4_diffview_marker_wrapped
 
 # --- Large content (message 2, issue #335): bounded initial render, then
@@ -170,13 +180,17 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     direction: DOWN
     timeout: 60000
     speed: 80
+    centerElement: true
 - takeScreenshot: diffscroll-S5_large_paragraph_chunked
+# centerElement again: the expand button must not stop underneath the
+# composer overlay, or the tap below lands on the composer.
 - scrollUntilVisible:
     element:
       id: "code-block-expand"
     direction: DOWN
     timeout: 120000
     speed: 80
+    centerElement: true
 - assertVisible:
     text: "Show all .* lines"
 - assertNotVisible:
@@ -187,6 +201,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 
 - tapOn:
     id: "code-block-expand"
+    retryTapIfNoChange: true
 - assertNotVisible:
     id: "code-block-expand"
 - scrollUntilVisible:
@@ -195,6 +210,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     direction: DOWN
     timeout: 60000
     speed: 80
+    centerElement: true
 - takeScreenshot: diffscroll-S7_large_mid_after_expand
 - scrollUntilVisible:
     element:
@@ -202,6 +218,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     direction: DOWN
     timeout: 120000
     speed: 80
+    centerElement: true
 - takeScreenshot: diffscroll-S8_large_long_line_chunked
 - scrollUntilVisible:
     element:
@@ -209,6 +226,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     direction: DOWN
     timeout: 240000
     speed: 100
+    centerElement: true
 - assertVisible:
     text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
 - takeScreenshot: diffscroll-S9_large_tail_after_expand
