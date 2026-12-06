@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -6,7 +7,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  useColorScheme,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -126,8 +126,7 @@ const MESSAGE_LIST_TOP_PADDING = 16
 export default function SessionScreen() {
   const { id, directory } = useLocalSearchParams<{ id: string; directory?: string }>()
   const router = useRouter()
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
 
@@ -1353,6 +1352,7 @@ export default function SessionScreen() {
         style={[
           s.container,
           isDark && s.containerDark,
+          isAmoled && { backgroundColor: "#000000" },
           Platform.OS === "android" && { paddingBottom: jsKeyboardPadding },
         ]}
         // iOS keeps behavior="padding" with its established offset (90).
@@ -1730,7 +1730,7 @@ export default function SessionScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
-  containerDark: { backgroundColor: "#0a0a0a" },
+  containerDark: { backgroundColor: "#111111" },
   loading: { flex: 1, justifyContent: "center", alignItems: "center" },
   listWrap: { flex: 1, position: "relative" },
 

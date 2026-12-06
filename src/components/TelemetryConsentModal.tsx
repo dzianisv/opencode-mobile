@@ -9,10 +9,11 @@
  * Matches the app's existing Settings screen visual conventions.
  */
 
-import { View, Text, TouchableOpacity, StyleSheet, useColorScheme, Modal, Linking } from "react-native"
+import { View, Text, TouchableOpacity, StyleSheet, Modal, Linking } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { PRIVACY_POLICY_URL } from "../lib/links"
+import { useAppTheme } from "../hooks/useAppTheme"
 
 interface Props {
   visible: boolean
@@ -21,16 +22,15 @@ interface Props {
 }
 
 export function TelemetryConsentModal({ visible, onAllow, onDecline }: Props) {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onDecline}>
       <View style={styles.overlay}>
-        <View style={[styles.card, isDark && styles.cardDark]} testID="telemetry-consent-card">
+        <View style={[styles.card, isDark && styles.cardDark, isAmoled && styles.cardAmoled]} testID="telemetry-consent-card">
           {/* Icon */}
-          <View style={[styles.iconWrap, isDark && styles.iconWrapDark]}>
+          <View style={[styles.iconWrap, isDark && styles.iconWrapDark, isAmoled && styles.iconWrapAmoled]}>
             <Ionicons name="bug-outline" size={40} color="#3b82f6" />
           </View>
 
@@ -77,7 +77,7 @@ export function TelemetryConsentModal({ visible, onAllow, onDecline }: Props) {
           {/* Actions */}
           <View style={styles.actions}>
             <TouchableOpacity
-              style={[styles.btn, styles.btnDecline, isDark && styles.btnDeclineDark]}
+              style={[styles.btn, styles.btnDecline, isDark && styles.btnDeclineDark, isAmoled && styles.btnDeclineAmoled]}
               onPress={onDecline}
               accessibilityLabel={t("telemetryConsent.declineA11yLabel")}
               testID="telemetry-decline-button"
@@ -150,6 +150,7 @@ const styles = StyleSheet.create({
   cardDark: {
     backgroundColor: "#1a1a1a",
   },
+  cardAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a", borderWidth: 1 },
   iconWrap: {
     width: 72,
     height: 72,
@@ -163,6 +164,7 @@ const styles = StyleSheet.create({
   iconWrapDark: {
     backgroundColor: "#1e293b",
   },
+  iconWrapAmoled: { backgroundColor: "#0a0a0a" },
   title: {
     fontSize: 22,
     fontWeight: "700",
@@ -227,6 +229,7 @@ const styles = StyleSheet.create({
   btnDeclineDark: {
     backgroundColor: "#2a2a2a",
   },
+  btnDeclineAmoled: { backgroundColor: "#0a0a0a" },
   btnDeclineText: {
     color: "#374151",
     fontWeight: "600",

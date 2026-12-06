@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from "react-native"
+import { useAppTheme } from "../../hooks/useAppTheme"
+import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useTranslation } from "react-i18next"
 
@@ -20,7 +21,7 @@ interface Props {
 // "copy all" fallback for whole-message copying.
 export function MessageTextSheet({ visible, text, onClose }: Props) {
   const { t } = useTranslation()
-  const isDark = useColorScheme() === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const [copied, setCopied] = useState(false)
 
   const copyAll = async () => {
@@ -31,10 +32,10 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[s.container, isDark && s.containerDark]}>
-        <View style={[s.header, isDark && s.headerDark]}>
+      <View style={[s.container, isDark && s.containerDark, isAmoled && s.containerAmoled]}>
+        <View style={[s.header, isDark && s.headerDark, isAmoled && s.headerAmoled]}>
           <Text style={[s.title, isDark && s.textWhite]}>{t("session.actions.selectText")}</Text>
-          <TouchableOpacity onPress={copyAll} style={[s.copyBtn, isDark && s.copyBtnDark]} testID="text-sheet-copy">
+          <TouchableOpacity onPress={copyAll} style={[s.copyBtn, isDark && s.copyBtnDark, isAmoled && s.copyBtnAmoled]} testID="text-sheet-copy">
             <Text style={[s.copyText, isDark && s.copyTextDark]}>{copied ? t("session.actions.copied") : t("session.actions.copyAll")}</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={onClose} style={s.closeBtn} testID="text-sheet-close">
@@ -54,6 +55,7 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fafafa" },
   containerDark: { backgroundColor: "#111111" },
+  containerAmoled: { backgroundColor: "#000000" },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -65,10 +67,12 @@ const s = StyleSheet.create({
     borderBottomColor: "#e5e5e5",
   },
   headerDark: { borderBottomColor: "#2a2a2a" },
+  headerAmoled: { borderBottomColor: "#1a1a1a" },
   title: { flex: 1, fontSize: 16, fontWeight: "600", color: "#0a0a0a" },
   textWhite: { color: "#ffffff" },
   copyBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#e8e5f0", borderRadius: 8 },
   copyBtnDark: { backgroundColor: "#2a2040" },
+  copyBtnAmoled: { backgroundColor: "#0a0a0a" },
   copyText: { color: "#6d28d9", fontSize: 13, fontWeight: "600" },
   copyTextDark: { color: "#c4b5fd" },
   closeBtn: { paddingHorizontal: 10, paddingVertical: 6 },

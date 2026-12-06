@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { View, Text, TouchableOpacity, StyleSheet, useColorScheme, Platform } from "react-native"
+import { useAppTheme } from "../../hooks/useAppTheme"
+import { View, Text, TouchableOpacity, StyleSheet, Platform } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { wideTextSelection } from "../../lib/scroll-config"
 
@@ -9,7 +10,7 @@ interface Props {
 }
 
 export function CodeBlock({ code, language }: Props) {
-  const isDark = useColorScheme() === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const [copied, setCopied] = useState(false)
   const sel = wideTextSelection(Platform.OS)
 
@@ -30,8 +31,8 @@ export function CodeBlock({ code, language }: Props) {
   }
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
-      <View style={[styles.header, isDark && styles.headerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]}>
+      <View style={[styles.header, isDark && styles.headerDark, isAmoled && styles.headerAmoled]}>
         <Text style={[styles.language, isDark && styles.languageDark]}>{language || "code"}</Text>
         <TouchableOpacity onPress={copy} hitSlop={8}>
           <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{copied ? "Copied!" : "Copy"}</Text>
@@ -60,6 +61,7 @@ const styles = StyleSheet.create({
   containerDark: {
     backgroundColor: "#1a1a1a",
   },
+  containerAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a", borderWidth: 1 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -71,6 +73,7 @@ const styles = StyleSheet.create({
   headerDark: {
     backgroundColor: "#2a2a2a",
   },
+  headerAmoled: { backgroundColor: "#0a0a0a" },
   language: {
     fontSize: 11,
     fontWeight: "600",

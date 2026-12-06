@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState, useRef, useEffect } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
+import { useSettings } from "../../src/stores/settings"
 import {
   View,
   Text,
@@ -6,7 +8,6 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  useColorScheme,
   RefreshControl,
   ActivityIndicator,
   Modal,
@@ -151,8 +152,7 @@ function getShortPath(
 }
 
 export default function SessionsScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
   const [showNewSession, setShowNewSession] = useState(false)
   const [customDir, setCustomDir] = useState("")
@@ -458,7 +458,7 @@ export default function SessionsScreen() {
 
   if (!activeConnection) {
     return (
-      <View style={[styles.emptyContainer, isDark && styles.containerDark]}>
+      <View style={[styles.emptyContainer, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
         <Ionicons name="server-outline" size={64} color={isDark ? "#444444" : "#cccccc"} />
         <Text style={[styles.emptyTitle, isDark && styles.textDark]}>{t("sessionsList.empty.noConnectionTitle")}</Text>
         <Text style={[styles.emptySubtitle, isDark && styles.metaDark]}>
@@ -502,7 +502,7 @@ export default function SessionsScreen() {
   // resolves (issue #76).
   if (authError) {
     return (
-      <View style={[styles.emptyContainer, isDark && styles.containerDark]}>
+      <View style={[styles.emptyContainer, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
         <Ionicons name="lock-closed-outline" size={64} color={isDark ? "#444444" : "#cccccc"} />
         <Text style={[styles.emptyTitle, isDark && styles.textDark]}>{t("sessionsList.empty.authFailedTitle")}</Text>
         <Text style={[styles.emptySubtitle, isDark && styles.metaDark]}>
@@ -538,7 +538,7 @@ export default function SessionsScreen() {
   const shortPath = getShortPath(currentProject)
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       {/* Connection indicator — tap to switch project */}
       <TouchableOpacity
         style={[styles.connectionBar, isDark && styles.connectionBarDark]}
@@ -932,7 +932,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   connectionBar: {
     flexDirection: "row",

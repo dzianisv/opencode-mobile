@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react"
-import { View, Text, TouchableOpacity, StyleSheet, useColorScheme } from "react-native"
+import { useAppTheme } from "../hooks/useAppTheme"
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "../stores/auth"
@@ -9,8 +10,7 @@ interface Props {
 }
 
 export function AuthGate({ children }: Props) {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { isAuthenticated, settings, hasBiometrics, biometricType, authenticate, error } = useAuth()
@@ -44,7 +44,7 @@ export function AuthGate({ children }: Props) {
         : "lock-closed"
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       <View style={styles.content}>
         <Ionicons name={iconName} size={64} color={isDark ? "#ffffff" : "#0a0a0a"} />
         <Text style={[styles.title, isDark && styles.textDark]}>{t("authGate.title")}</Text>
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   content: {
     alignItems: "center",

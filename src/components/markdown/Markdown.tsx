@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react"
-import { View, Text, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
+import { useAppTheme } from "../../hooks/useAppTheme"
+import { View, Text, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
 import { useMarkdown, Renderer } from "react-native-marked"
 import { CodeBlock } from "./CodeBlock"
 import { MarkdownImage } from "./MarkdownImage"
@@ -206,13 +207,21 @@ export const darkTheme = {
   hr: { ...lightTheme.hr, backgroundColor: "#2a2a2a" },
 }
 
+export const amoledTheme = {
+  ...darkTheme,
+  blockquote: { ...darkTheme.blockquote, borderLeftColor: "#1a1a1a" },
+  code: { ...darkTheme.code, backgroundColor: "#0a0a0a" },
+  codespan: { ...darkTheme.codespan, backgroundColor: "#0a0a0a" },
+  hr: { ...darkTheme.hr, backgroundColor: "#1a1a1a" },
+}
+
 interface Props {
   children: string
 }
 
 export function Markdown({ children }: Props) {
-  const isDark = useColorScheme() === "dark"
-  const theme = isDark ? darkTheme : lightTheme
+  const { isDark, isAmoled } = useAppTheme()
+  const theme = isAmoled ? amoledTheme : isDark ? darkTheme : lightTheme
 
   // A module-scope singleton renderer would share one CustomRenderer across
   // every Markdown instance and every streamed token forever, so the emitted

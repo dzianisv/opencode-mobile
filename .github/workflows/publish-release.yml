@@ -1,0 +1,133 @@
+name: Publish Android Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app.json"
+      - "package.json"
+      - "android/app/build.gradle"
+      - "distribution/changelogs/**"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: "startsWith(github.event.head_commit.message, 'release: v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SENTRY_DISABLE_AUTO_UPLOAD: ${{ secrets.SENTRY_AUTH_TOKEN == '' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-release-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-release-gradle-
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check version metadata
+        run: npm run check:versions
+
+      - name: Typecheck and unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Read release version
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          VERSION_CODE=$(node -p "require('./app.json').expo.android.versionCode")
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APK_NAME=opencode-mobile-v$VERSION.apk" >> "$GITHUB_ENV"
+
+      - name: Set up signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            {
+              echo "RELEASE_STORE_FILE=release.keystore"
+              echo "RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Using the configured release keystore."
+          else
+            keytool -genkey -v -keystore android/app/debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=OpenCode Mobile Debug,O=OpenCode,C=US"
+            echo "Release keystore not configured; APK will be debug-signed."
+          fi
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+
+      - name: Verify microphone permission in APK
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}" -path '*/build-tools/*/aapt2' -type f 2>/dev/null | sort -V | tail -1)
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 not found; cannot validate the built APK manifest."
+            exit 1
+          fi
+          BADGING=$(mktemp)
+          "$AAPT2" dump badging "$APK" > "$BADGING"
+          if ! grep -q "uses-permission: name='android.permission.RECORD_AUDIO'" "$BADGING"; then
+            echo "::error::RECORD_AUDIO is missing from the APK manifest."
+            grep "uses-permission:" "$BADGING" || true
+            exit 1
+          fi
+
+      - name: Name release APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+
+      - name: Upload downloadable APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: opencode-mobile-v${{ env.RELEASE_VERSION }}
+          path: opencode-mobile-v${{ env.RELEASE_VERSION }}.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.RELEASE_VERSION }}
+          name: OpenCode Mobile v${{ env.RELEASE_VERSION }}
+          target_commitish: main
+          body_path: distribution/changelogs/${{ env.VERSION_CODE }}.txt
+          files: opencode-mobile-v${{ env.RELEASE_VERSION }}.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -14,7 +14,8 @@
       "security": "セキュリティ",
       "notifications": "通知",
       "privacy": "プライバシー",
-      "about": "このアプリについて"
+      "about": "このアプリについて",
+      "appearance": "外観"
     },
     "security": {
       "biometricOpen": {
@@ -72,7 +73,17 @@
       "privacyNotSavedTitle": "プライバシー設定を保存できませんでした",
       "privacyNotSavedMessage": "このセッションではクラッシュレポートはオフですが、選択内容を保存できませんでした。もう一度お試しください。",
       "notificationsDisabledTitle": "通知がオフです",
-      "notificationsDisabledMessage": "アラートを受け取るには、端末の設定でOpenCodeの通知をオンにしてください。"
+      "notificationsDisabledMessage": "アラートを受け取るには、端末の設定でOpenCodeの通知をオンにしてください。",
+      "appearanceNotSavedTitle": "外観を保存できませんでした",
+      "appearanceNotSavedMessage": "外観の設定を保存できませんでした。もう一度お試しください。"
+    },
+    "appearance": {
+      "light": "ライト",
+      "lightDescription": "明るい背景",
+      "dark": "ダーク",
+      "darkDescription": "ダーク背景 · #111111",
+      "amoled": "AMOLED",
+      "amoledDescription": "完全な黒 · #000000"
     }
   },
   "session": {

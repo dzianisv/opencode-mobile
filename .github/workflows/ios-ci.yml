@@ -26,11 +26,6 @@ on:
   # protection (#309).
   workflow_dispatch: {}
 
-# Cancel superseded runs for the same ref (e.g. new push to an open PR).
-concurrency:
-  group: ios-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 

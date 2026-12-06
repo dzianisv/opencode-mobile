@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -6,7 +7,6 @@ import {
   TouchableOpacity,
   Switch,
   StyleSheet,
-  useColorScheme,
   Linking,
   Alert,
 } from "react-native"
@@ -41,9 +41,10 @@ function SettingRow({
   right?: React.ReactNode
   onPress?: () => void
 }) {
+  const { isAmoled } = useAppTheme()
   const content = (
-    <View style={[styles.settingRow, isDark && styles.settingRowDark]}>
-      <View style={[styles.settingIcon, isDark && styles.settingIconDark]}>
+    <View style={[styles.settingRow, isDark && styles.settingRowDark, isAmoled && styles.settingRowAmoled]}>
+      <View style={[styles.settingIcon, isDark && styles.settingIconDark, isAmoled && styles.settingIconAmoled]}>
         <Ionicons name={icon} size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
       </View>
       <View style={styles.settingContent}>
@@ -62,21 +63,33 @@ function SettingRow({
 }
 
 function SettingSection({ title, children, isDark }: { title: string; children: React.ReactNode; isDark: boolean }) {
+  const { isAmoled } = useAppTheme()
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, isDark && styles.sectionTitleDark]}>{title}</Text>
-      <View style={[styles.sectionContent, isDark && styles.sectionContentDark]}>{children}</View>
+      <View style={[styles.sectionContent, isDark && styles.sectionContentDark, isAmoled && styles.sectionContentAmoled]}>{children}</View>
     </View>
   )
 }
 
 export default function SettingsScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { settings, hasBiometrics, updateSettings, lock } = useAuth()
-  const { notifications, setNotification, locale, setLocale } = useSettings()
+  const { notifications, setNotification, locale, setLocale, appearance, setAppearance } = useSettings()
+  const selectedAppearance = appearance === "system" ? (isDark ? "dark" : "light") : appearance
+  const handleAppearancePress = useCallback(
+    async (value: "light" | "dark" | "amoled") => {
+      try {
+        await setAppearance(value)
+      } catch {
+        Alert.alert(t("settings.alerts.appearanceNotSavedTitle"), t("settings.alerts.appearanceNotSavedMessage"))
+      }
+    },
+    [setAppearance, t],
+  )
+
   const [osGranted, setOsGranted] = useState<boolean | null>(null)
   const [telemetryUpdating, setTelemetryUpdating] = useState(false)
 
@@ -160,7 +173,29 @@ export default function SettingsScreen() {
   }, [t, setLocale, localeLabels])
 
   return (
-    <ScrollView style={[styles.container, isDark && styles.containerDark]} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]} contentContainerStyle={styles.content}>
+      <SettingSection title={t("settings.sections.appearance")} isDark={isDark}>
+        {([
+          { value: "light", label: t("settings.appearance.light"), description: t("settings.appearance.lightDescription") },
+          { value: "dark", label: t("settings.appearance.dark"), description: t("settings.appearance.darkDescription") },
+          { value: "amoled", label: t("settings.appearance.amoled"), description: t("settings.appearance.amoledDescription") },
+        ] as const).map((option) => (
+          <SettingRow
+            key={option.value}
+            icon={option.value === "light" ? "sunny-outline" : option.value === "dark" ? "moon-outline" : "contrast-outline"}
+            label={option.label}
+            description={option.description}
+            isDark={isDark}
+            onPress={() => void handleAppearancePress(option.value)}
+            right={
+              selectedAppearance === option.value
+                ? <Ionicons name="checkmark-circle" size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
+                : <View style={{ width: 22 }} />
+            }
+          />
+        ))}
+      </SettingSection>
+
       <SettingSection title={t("settings.sections.security")} isDark={isDark}>
         <SettingRow
           icon="finger-print"
@@ -320,7 +355,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#f5f5f5",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
+  },
+  containerAmoled: {
+    backgroundColor: "#000000",
   },
   content: {
     paddingBottom: 32,
@@ -349,6 +387,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1a1a1a",
     borderColor: "#2a2a2a",
   },
+  sectionContentAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a" },
   settingRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -360,6 +399,7 @@ const styles = StyleSheet.create({
   settingRowDark: {
     borderBottomColor: "#2a2a2a",
   },
+  settingRowAmoled: { borderBottomColor: "#1a1a1a" },
   settingIcon: {
     width: 36,
     height: 36,
@@ -372,6 +412,7 @@ const styles = StyleSheet.create({
   settingIconDark: {
     backgroundColor: "#2a2a2a",
   },
+  settingIconAmoled: { backgroundColor: "#0a0a0a" },
   settingContent: {
     flex: 1,
   },

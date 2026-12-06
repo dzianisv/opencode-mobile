@@ -14,7 +14,8 @@
       "security": "安全",
       "notifications": "通知",
       "privacy": "隐私",
-      "about": "关于"
+      "about": "关于",
+      "appearance": "外观"
     },
     "security": {
       "biometricOpen": {
@@ -72,7 +73,17 @@
       "privacyNotSavedTitle": "隐私设置未保存",
       "privacyNotSavedMessage": "本次会话已关闭崩溃报告，但您的选择未能保存。请重试。",
       "notificationsDisabledTitle": "通知已关闭",
-      "notificationsDisabledMessage": "请在设备设置中为 OpenCode 启用通知以接收提醒。"
+      "notificationsDisabledMessage": "请在设备设置中为 OpenCode 启用通知以接收提醒。",
+      "appearanceNotSavedTitle": "外观未保存",
+      "appearanceNotSavedMessage": "无法保存外观偏好设置，请重试。"
+    },
+    "appearance": {
+      "light": "浅色",
+      "lightDescription": "明亮界面",
+      "dark": "深色",
+      "darkDescription": "深色界面 · #111111",
+      "amoled": "AMOLED",
+      "amoledDescription": "纯黑背景 · #000000"
     }
   },
   "session": {
