@@ -6,6 +6,7 @@ import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
+import { boundForDisplay, chunkText } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
 
@@ -58,8 +59,16 @@ export const MessageBubble = memo(
             color={isUser ? (isDark ? "#ffffff" : "#0a0a0a") : "#8b5cf6"}
           />
           <Text style={[s.role, isUser && s.roleUser, isDark && s.textWhite]}>{isUser ? "You" : "Assistant"}</Text>
-          {message.model && <Text style={[s.modelTag, isDark && s.modelTagDark]}>{message.model.modelID}</Text>}
-          {!isUser && message.modelID && <Text style={[s.modelTag, isDark && s.modelTagDark]}>{message.modelID}</Text>}
+          {message.model && (
+            <Text style={[s.modelTag, isDark && s.modelTagDark]} numberOfLines={1}>
+              {boundForDisplay(message.model.modelID, 200)}
+            </Text>
+          )}
+          {!isUser && message.modelID && (
+            <Text style={[s.modelTag, isDark && s.modelTagDark]} numberOfLines={1}>
+              {boundForDisplay(message.modelID, 200)}
+            </Text>
+          )}
           {/* Message actions are taps in a right-aligned group at the end of the
               header row — "Select text" sits immediately left of "Edit". Nothing
               here is a bubble-wide gesture: a long-press on the bubble competed
@@ -108,7 +117,7 @@ export const MessageBubble = memo(
                 <Image source={{ uri: fp.url }} style={s.attachedImage} resizeMode="cover" />
                 {fp.filename && (
                   <Text style={[s.imageLabel, isDark && s.imageLabelDark]} numberOfLines={1}>
-                    {fp.filename}
+                    {boundForDisplay(fp.filename, 500)}
                   </Text>
                 )}
               </View>
@@ -145,9 +154,14 @@ export const MessageBubble = memo(
             history; the live case is covered by the session error banner. */}
         {message.error?.message && (
           <View style={[s.errorBlock, isDark && s.errorBlockDark]}>
-            <Text style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
-              {message.error.message}
-            </Text>
+            {/* Bounded split rendering (issue #335): provider error strings
+                can be arbitrarily long; chunks keep each measure bounded
+                while the full error stays visible. */}
+            {chunkText(message.error.message).map((chunk, index) => (
+              <Text key={index} style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
+                {chunk}
+              </Text>
+            ))}
           </View>
         )}
 

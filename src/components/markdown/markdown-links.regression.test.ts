@@ -273,3 +273,165 @@ test("user messages render through LinkifiedText, not a bare Text", () => {
   assert.match(src, /<LinkifiedText text=\{text\}/, "user messages render through LinkifiedText")
   assert.doesNotMatch(src, /<Text style=\{\[s\.messageText/, "user messages no longer render as a bare Text")
 })
+
+// --- Issue #335: bounded per-Text measure for large content ---
+//
+// The ANR stacks (Sentry OPENCODE-MOBILE-16/-14) block in
+// ReactTextView.onMeasure -> DynamicLayout -> LineBreaker: measure cost
+// scales with the characters in ONE <Text> (nested spans measure together
+// in the outer TextView, so the bound has to split into sibling Texts).
+// These tests drive large fixtures through the same real pipeline above
+// and assert the bound on the rendered tree: every Text node's total
+// visible text fits MAX_TEXT_CHARS, no Text is selectable (the base
+// Renderer's selectable leaves must not leak back), and split rendering
+// is lossless (the tree's strings concatenate to the input — issue #21's
+// no-permanent-truncation guarantee).
+
+interface TextBounds {
+  MAX_TEXT_CHARS: number
+  MAX_INITIAL_LINES: number
+  MAX_INITIAL_CHUNKS: number
+  chunkText: (text: string, max?: number) => string[]
+  boundForDisplay: (text: string, max?: number) => string
+}
+// repoRoot resolves to the src/ directory (here is src/components/markdown).
+const bounds = loadTsModule(path.join(repoRoot, "lib/text-bounds.ts")) as TextBounds
+
+interface BoundedRenderer {
+  escape: (text: string, styles?: unknown) => unknown
+  html: (text: string, styles?: unknown) => unknown
+  br: () => unknown
+}
+
+function visibleTextLength(node: unknown): number {
+  if (typeof node === "string") return node.length
+  if (typeof node === "number") return String(node).length
+  if (Array.isArray(node)) return node.reduce((sum, child) => sum + visibleTextLength(child), 0)
+  if (React.isValidElement(node)) return visibleTextLength((node.props as { children?: unknown }).children)
+  return 0
+}
+
+function collectStrings(node: unknown): string[] {
+  if (typeof node === "string") return [node]
+  if (Array.isArray(node)) return node.flatMap((child) => collectStrings(child))
+  if (React.isValidElement(node)) return collectStrings((node.props as { children?: unknown }).children)
+  return []
+}
+
+function textNodes(tree: unknown) {
+  return collectElements(tree).filter((el) => (el as { type?: unknown }).type === RN.Text)
+}
+
+function assertBounded(tree: unknown, label: string) {
+  const nodes = textNodes(tree)
+  assert.ok(nodes.length > 0, `${label}: expected rendered Text nodes`)
+  for (const node of nodes) {
+    const length = visibleTextLength(node)
+    assert.ok(
+      length <= bounds.MAX_TEXT_CHARS,
+      `${label}: Text node carries ${length} chars, over MAX_TEXT_CHARS=${bounds.MAX_TEXT_CHARS}`,
+    )
+    assert.notEqual(
+      (node as { props: { selectable?: unknown } }).props.selectable,
+      true,
+      `${label}: bounded rendering must not reintroduce selectable Text (RN#46999)`,
+    )
+  }
+  return nodes
+}
+
+test("chunkText (loaded from the real module) is lossless and bounded", () => {
+  const fixtures = ["", "short", "word ".repeat(3000), "A".repeat(100_000), "😀".repeat(5000)]
+  for (const input of fixtures) {
+    const chunks = bounds.chunkText(input)
+    assert.equal(chunks.join(""), input, "chunks must concatenate to the input exactly")
+    assert.ok(chunks.every((c) => c.length <= bounds.MAX_TEXT_CHARS), "every chunk fits the cap")
+  }
+})
+
+test("long paragraph renders as bounded sibling Texts with no content lost", () => {
+  const para = "alpha bravo charlie delta echo foxtrot golf hotel ".repeat(1000) + "ZZZ_PARA_END_ZZZ"
+  const { elements } = renderMarkdown(para)
+  const nodes = assertBounded(elements, "long paragraph")
+  assert.ok(nodes.length >= Math.ceil(para.length / bounds.MAX_TEXT_CHARS), "paragraph must split across multiple Texts")
+  assert.equal(collectStrings(elements).join(""), para, "split rendering must preserve the paragraph byte-for-byte")
+})
+
+test("single 100k-char line renders bounded with no content lost", () => {
+  const line = "A".repeat(100_000)
+  const { elements } = renderMarkdown(line)
+  assertBounded(elements, "100k line")
+  assert.equal(collectStrings(elements).join(""), line, "hard-split rendering must preserve the line byte-for-byte")
+})
+
+test("long codespan, strong, and heading render bounded", () => {
+  const codespan = renderMarkdown("Run `" + "x".repeat(5000) + "` now")
+  assertBounded(codespan.elements, "long codespan")
+  assert.ok(collectStrings(codespan.elements).join("").includes("x".repeat(5000)), "codespan content preserved")
+  assert.equal(findLinks(codespan.elements).length, 0, "long non-URL codespan stays inert")
+
+  const strong = renderMarkdown("**" + "z".repeat(5000) + "**")
+  assertBounded(strong.elements, "long strong")
+  assert.ok(collectStrings(strong.elements).join("").includes("z".repeat(5000)), "strong content preserved")
+
+  const heading = renderMarkdown("# " + "h".repeat(3000))
+  assertBounded(heading.elements, "long heading")
+  assert.ok(collectStrings(heading.elements).join("").includes("h".repeat(3000)), "heading content preserved")
+})
+
+test("long link text splits into bounded link Texts that each open the full URL", async () => {
+  const linkText = "y".repeat(5000)
+  const { elements } = renderMarkdown(`[${linkText}](https://example.com/path)`)
+  assertBounded(elements, "long link")
+  const links = findLinks(elements)
+  assert.ok(links.length >= 3, `5000-char link text must split, got ${links.length} link node(s)`)
+  assert.equal(collectStrings(links).join(""), linkText, "link chunks must preserve the link text byte-for-byte")
+  assert.deepEqual(await pressAndGetOpened(links[0]), ["https://example.com/path"], "first chunk opens the full URL")
+  assert.deepEqual(await pressAndGetOpened(links[links.length - 1]), ["https://example.com/path"], "last chunk opens the full URL")
+})
+
+test("escape/html/br leaves route through the bounded path, not the base selectable Text", () => {
+  const { renderer } = renderMarkdown("x")
+  const bounded = renderer as unknown as BoundedRenderer
+  const long = "e".repeat(5000)
+  for (const [name, node] of [
+    ["escape", bounded.escape(long, lightTheme.text)],
+    ["html", bounded.html(long, lightTheme.text)],
+  ] as const) {
+    assertBounded(node, name)
+    assert.equal(collectStrings(node).join(""), long, `${name} must preserve its text byte-for-byte`)
+  }
+  assertBounded(bounded.br(), "br")
+})
+
+test("multi-thousand-line fenced block: raw code preserved, initial mount bounded", () => {
+  const code = Array.from({ length: 5000 }, (_, i) => `const line${i} = ${i}`).join("\n")
+  const { elements } = renderMarkdown("```\n" + code + "\n```")
+  // The renderer hands CodeBlock the raw string untouched — the premise of
+  // Copy fidelity (wide-content-wrap.regression.test.ts proves Copy writes
+  // exactly this string, once).
+  const codeBlock = collectElements(elements).find(
+    (el) => (el as { props: { code?: unknown } }).props.code === code,
+  )
+  assert.ok(codeBlock, "fenced block must reach CodeBlock byte-identical")
+  assert.equal(findLinks(elements).length, 0, "fenced block stays inert at any size")
+
+  // CodeBlock itself cannot render in this harness: it is a hooks
+  // component (useState/useColorScheme) and node --test has no RN renderer
+  // to run hooks in. The initial-mount bound is therefore asserted two
+  // ways that do not need the component: arithmetic over the real
+  // chunkText/MAX_INITIAL_LINES (the initial window mounts at most
+  // MAX_INITIAL_LINES lines' worth of bounded chunks), and source markers
+  // pinning the window + expand affordance in CodeBlock.tsx. Device proof
+  // of the mounted result is the activation-e2e large-content fixture.
+  const lines = code.split("\n")
+  assert.equal(lines.length, 5000)
+  const initialTexts = lines
+    .slice(0, bounds.MAX_INITIAL_LINES)
+    .reduce((sum, line) => sum + bounds.chunkText(line).length, 0)
+  assert.ok(initialTexts <= bounds.MAX_INITIAL_LINES, `initial mount is ${initialTexts} Texts, over the line window`)
+  const src = read("CodeBlock.tsx")
+  assert.ok(src.includes("lines.slice(0, MAX_INITIAL_LINES)"), "CodeBlock mounts only the initial window")
+  assert.ok(src.includes('testID="code-block-expand"'), "CodeBlock offers the expand affordance")
+  assert.ok(src.includes("chunkText(line)"), "CodeBlock chunks long lines")
+})

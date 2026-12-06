@@ -13,6 +13,9 @@ import path from "node:path"
 //   (a) no numberOfLines / ellipsizeMode truncation in either component
 //   (b) no horizontal scroll container reintroduced — that is the gesture bug
 //   (c) CodeBlock copies the raw `code`, never the wrapped rendering
+//   (d) since issue #335: the initial measure is bounded (line window +
+//       per-line chunking) with an expand affordance rendering every line —
+//       #21 read as "no permanent truncation", not "mount everything"
 //
 // This repo's runtime is React Native, so these components can't be rendered with
 // node:test (no react-test-renderer / RN jest preset — package.json's "test" script
@@ -51,15 +54,61 @@ test("wide content wraps instead of scrolling sideways", () => {
   }
 })
 
-test("every logical line is rendered, so indentation and blank lines survive", () => {
+test("initial render is bounded and expand renders every logical line (issue #21 as no permanent truncation)", () => {
+  // Issue #335 bounds the initial measure: CodeBlock mounts at most
+  // MAX_INITIAL_LINES lines and chunks long lines, DiffView chunks long
+  // diff lines. Issue #21's guarantee survives as "no PERMANENT
+  // truncation": the expand affordance must exist and render every line,
+  // and chunking must be lossless split rendering (proven for chunkText in
+  // src/lib/scroll-config.test.ts), never a silent drop.
   const codeBlock = readComponent("markdown/CodeBlock.tsx")
-  assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must render one Text per logical line")
-  assert.ok(codeBlock.includes('line.length > 0 ? line : " "'), "CodeBlock must keep blank lines visible")
+  assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must still split code into logical lines")
+  assert.ok(codeBlock.includes("MAX_INITIAL_LINES"), "CodeBlock initial window must use the shared line bound")
+  assert.ok(codeBlock.includes("lines.slice(0, MAX_INITIAL_LINES)"), "CodeBlock must mount only the initial line window")
+  assert.ok(codeBlock.includes('testID="code-block-expand"'), "CodeBlock must offer an expand affordance past the initial window")
+  assert.ok(codeBlock.includes("Show all ${lines.length} lines"), "expand affordance must name the full line count")
+  assert.ok(codeBlock.includes("setExpanded(true)"), "expand must mount every line, not a larger window")
+  assert.ok(codeBlock.includes("chunkText(line)"), "CodeBlock must chunk lines longer than the per-Text cap")
+  assert.ok(codeBlock.includes('chunk.length > 0 ? chunk : " "'), "CodeBlock must keep blank lines visible")
 
   const diffView = readComponent("chat/DiffView.tsx")
-  assert.ok(diffView.includes('line.text.length > 0 ? line.text : " "'), "DiffView must keep blank diff lines visible")
+  assert.ok(diffView.includes("chunkText(line.text)"), "DiffView must chunk diff lines longer than the per-Text cap")
+  assert.ok(diffView.includes('chunk.length > 0 ? chunk : " "'), "DiffView must keep blank diff lines visible")
+  assert.ok(diffView.includes("chunkIdx === 0"), "DiffView must keep the +/- prefix on the first chunk row only")
   const textStyle = diffView.slice(diffView.indexOf("  text: {"))
   assert.ok(textStyle.slice(0, 240).includes("flex: 1"), "DiffView text must be flex:1 so the fold happens inside the row")
+})
+
+test("chat text surfaces route server strings through the shared bound (issue #335)", () => {
+  // The ANR invariant is app-wide, not just wide content: every surface
+  // that renders server/model/tool strings must import the bound helper.
+  // Source markers are the proof available without an RN renderer; the
+  // rendered-tree proof for markdown lives in
+  // markdown/markdown-links.regression.test.ts.
+  const surfaces: Array<[string, string[]]> = [
+    ["markdown/Markdown.tsx", ["chunkText", "MAX_TEXT_CHARS", "escape(", "html("]],
+    ["markdown/LinkifiedText.tsx", ["chunkText", "MAX_TEXT_CHARS"]],
+    ["chat/ReasoningBlock.tsx", ["chunkText", "MAX_INITIAL_CHUNKS", 'testID="reasoning-show-more"']],
+    ["chat/MessageTextSheet.tsx", ["chunkText", "MAX_INITIAL_CHUNKS", 'testID="text-sheet-show-more"', "Clipboard.setStringAsync(text)"]],
+    ["chat/ToolCallCard.tsx", ["boundForDisplay", "chunkText", "MAX_INITIAL_CHUNKS"]],
+    ["chat/MessageBubble.tsx", ["chunkText(message.error.message)", "boundForDisplay"]],
+    ["chat/QuestionPrompt.tsx", ["chunkText(q.question)", "boundForDisplay"]],
+    ["chat/PermissionPrompt.tsx", ["chunkText("]],
+    ["chat/StatusIndicator.tsx", ["boundForDisplay(label"]],
+    ["chat/DirectoryBrowserSheet.tsx", ["chunkText(error)", "boundForDisplay"]],
+  ]
+  for (const [rel, markers] of surfaces) {
+    const src = readComponent(rel)
+    assert.ok(src.includes('from "../../lib/text-bounds"'), `${rel} must import the shared text bound`)
+    for (const marker of markers) {
+      assert.ok(src.includes(marker), `${rel} must contain ${JSON.stringify(marker)}`)
+    }
+  }
+  // Copy-all in the selection sheet copies the raw text exactly once,
+  // never a chunked rendering.
+  const sheet = readComponent("chat/MessageTextSheet.tsx")
+  const writes = codeOnly(sheet).match(/setStringAsync\([^)]*\)/g) || []
+  assert.deepEqual(writes, ["setStringAsync(text)"], "selection sheet Copy-all must hand the clipboard the untouched text")
 })
 
 test("copying a code block copies the raw string, not the wrapped rendering", () => {

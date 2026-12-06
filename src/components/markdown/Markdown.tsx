@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from "react"
+import { cloneElement, isValidElement, useMemo, type ReactElement, type ReactNode } from "react"
 import { View, Text, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
 import { useMarkdown, Renderer } from "react-native-marked"
 import { CodeBlock } from "./CodeBlock"
 import { MarkdownImage } from "./MarkdownImage"
 import { extractSingleUrl, openLink, splitTextWithUrls } from "./links"
+import { chunkText, MAX_TEXT_CHARS } from "../../lib/text-bounds"
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
 // text node it produces (text/strong/em/del/heading/codespan). On Android,
@@ -46,12 +47,111 @@ export class CustomRenderer extends Renderer {
     return `markdown-key-${this.keyCounter++}`
   }
 
+  // Bounded rendering (issue #335): no string reaches a <Text> longer than
+  // MAX_TEXT_CHARS, and no <Text> wraps more than MAX_TEXT_CHARS of visible
+  // text in total. Nested <Text> spans do NOT bound Android measure cost —
+  // the outer ReactTextView still line-breaks every span together — so
+  // bounding has to happen by splitting into sibling <Text> views, each
+  // measured on its own. Split rendering is lossless (chunkText), so prose
+  // needs no expand tap: every chunk renders, only the measure is split.
+  // Content at or under the cap renders exactly as before (one <Text>),
+  // so ordinary messages are unchanged.
   private plainText(children: string | ReactNode[], styles?: StyleProp<TextStyle>): ReactNode {
-    return (
+    if (typeof children === "string") {
+      if (children.length <= MAX_TEXT_CHARS) {
+        return (
+          <Text key={this.getKey()} style={styles}>
+            {children}
+          </Text>
+        )
+      }
+      return chunkText(children).map((chunk) => (
+        <Text key={this.getKey()} style={styles}>
+          {chunk}
+        </Text>
+      ))
+    }
+    return this.boundedText(children, styles)
+  }
+
+  // Wrap already-rendered inline children (the Parser's paragraph wrapper
+  // calls text() with an array) in one <Text> when their total visible text
+  // fits the cap; otherwise split them into sibling <Text> bins of at most
+  // MAX_TEXT_CHARS each. Elements that straddle a bin boundary are cloned
+  // per bin, so inline styling and link press handlers survive the split.
+  private boundedText(children: ReactNode[], styles?: StyleProp<TextStyle>): ReactNode {
+    const bins = this.binLeaves(children.flatMap((child) => this.splitNode(child)))
+    if (bins.length <= 1) {
+      return (
+        <Text key={this.getKey()} style={styles}>
+          {children}
+        </Text>
+      )
+    }
+    return bins.map((bin) => (
       <Text key={this.getKey()} style={styles}>
-        {children}
+        {bin}
       </Text>
-    )
+    ))
+  }
+
+  // Split a rendered node into pieces whose visible text is each at most
+  // MAX_TEXT_CHARS. Strings chunk directly; elements clone per piece with
+  // their props (style, onPress, accessibility) preserved. Non-text leaves
+  // (images) pass through with zero text length.
+  private splitNode(node: ReactNode): ReactNode[] {
+    if (typeof node === "string") {
+      return node.length <= MAX_TEXT_CHARS ? [node] : chunkText(node)
+    }
+    if (Array.isArray(node)) {
+      return node.flatMap((child) => this.splitNode(child))
+    }
+    if (isValidElement(node)) {
+      const element = node as ReactElement<{ children?: ReactNode }>
+      const kids = element.props.children
+      if (typeof kids === "string") {
+        if (kids.length <= MAX_TEXT_CHARS) return [node]
+        return chunkText(kids).map((chunk) => cloneElement(element, { key: this.getKey() }, chunk))
+      }
+      if (Array.isArray(kids)) {
+        const bins = this.binLeaves(kids.flatMap((kid) => this.splitNode(kid)))
+        if (bins.length <= 1) return [node]
+        return bins.map((bin) => cloneElement(element, { key: this.getKey() }, bin))
+      }
+      return [node]
+    }
+    return [node]
+  }
+
+  // Group split leaves into bins of at most MAX_TEXT_CHARS visible chars.
+  // Every leaf is already within the cap (splitNode guarantees it), so a
+  // bin never overflows: a leaf that would cross the cap starts a new bin.
+  private binLeaves(leaves: ReactNode[]): ReactNode[][] {
+    const bins: ReactNode[][] = []
+    let bin: ReactNode[] = []
+    let binLength = 0
+    for (const leaf of leaves) {
+      const length = this.visibleTextLength(leaf)
+      if (binLength > 0 && binLength + length > MAX_TEXT_CHARS) {
+        bins.push(bin)
+        bin = []
+        binLength = 0
+      }
+      bin.push(leaf)
+      binLength += length
+    }
+    if (bin.length > 0) bins.push(bin)
+    return bins
+  }
+
+  private visibleTextLength(node: ReactNode): number {
+    if (typeof node === "string") return node.length
+    if (typeof node === "number") return String(node).length
+    if (Array.isArray(node)) return node.reduce((sum, child) => sum + this.visibleTextLength(child), 0)
+    if (isValidElement(node)) {
+      return this.visibleTextLength((node as ReactElement<{ children?: ReactNode }>).props.children)
+    }
+    return 0
   }
 
   code(text: string, language?: string, containerStyle?: ViewStyle, _textStyle?: TextStyle) {
@@ -71,9 +171,12 @@ export class CustomRenderer extends Renderer {
     if (typeof text !== "string") return this.plainText(text, styles)
     const segments = splitTextWithUrls(text)
     if (!segments.some((segment) => segment.url)) return this.plainText(text, styles)
-    return segments.map((segment) =>
-      segment.url ? this.link(segment.text, segment.url, this.linkStyle) : this.plainText(segment.text, styles),
-    )
+    // Plain and URL segments both route through the bounded paths, so a
+    // long segment on either side of a URL is chunked like any other text.
+    return segments.flatMap((segment) => {
+      const node = segment.url ? this.link(segment.text, segment.url, this.linkStyle) : this.plainText(segment.text, styles)
+      return Array.isArray(node) ? node : [node]
+    })
   }
 
   // Own link handling instead of inheriting the library default (issue
@@ -83,11 +186,39 @@ export class CustomRenderer extends Renderer {
   // unreliable on Android (RN#46999, see the header comment), and a link
   // that only selects is a link that never opens.
   link(children: string | ReactNode[], href: string, styles?: TextStyle, _title?: string): ReactNode {
-    return (
+    const makeLink = (kids: ReactNode): ReactNode => (
       <Text key={this.getKey()} style={styles} accessibilityRole="link" accessibilityHint="Opens in a new window" onPress={() => openLink(href)}>
-        {children}
+        {kids}
       </Text>
     )
+    // Bounded like plain text (issue #335): long link text splits into
+    // sibling link <Text>s, each carrying the full href and the same press
+    // handler, so every chunk stays tappable and opens the whole URL.
+    if (typeof children === "string") {
+      if (children.length <= MAX_TEXT_CHARS) return makeLink(children)
+      return chunkText(children).map((chunk) => makeLink(chunk))
+    }
+    const bins = this.binLeaves(children.flatMap((child) => this.splitNode(child)))
+    if (bins.length <= 1) return makeLink(children)
+    return bins.map((bin) => makeLink(bin))
+  }
+
+  // The base Renderer routes escape/html through its selectable getTextNode
+  // (verified in react-native-marked 8.0.0's Renderer.tsx: both delegate to
+  // getTextNode), which would leave two unbounded, selectable leaf sites
+  // outside the bound above. Route them through plainText like every other
+  // leaf. br() gets the same treatment so its "\n" node is not selectable
+  // either; it is one character, so the bound itself is not at stake there.
+  escape(text: string, styles?: TextStyle): ReactNode {
+    return this.plainText(text, styles)
+  }
+
+  html(text: string | ReactNode[], styles?: TextStyle): ReactNode {
+    return this.plainText(text, styles)
+  }
+
+  br(): ReactNode {
+    return this.plainText("\n", {})
   }
 
   strong(children: string | ReactNode[], styles?: TextStyle): ReactNode {
