@@ -50,7 +50,7 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
       text: ".*HP-TOOL25-BEGIN.*"
     timeout: 120000
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

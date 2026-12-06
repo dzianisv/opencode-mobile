@@ -3,8 +3,10 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 ---
 - launchApp:
     clearState: true
-- assertVisible:
-    id: "telemetry-consent-card"
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
@@ -40,7 +42,7 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 - scrollUntilVisible:
     element:
       text: ".*HP hp-history user 0.*"
-    direction: UP
+    direction: DOWN
     speed: 100
     waitToSettleTimeoutMs: 300
     timeout: 900000
@@ -49,7 +51,7 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 - scrollUntilVisible:
     element:
       text: ".*HP hp-history user 2998.*"
-    direction: DOWN
+    direction: UP
     speed: 100
     waitToSettleTimeoutMs: 300
     timeout: 900000
@@ -58,7 +60,7 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 - scrollUntilVisible:
     element:
       id: "part-stub-hp-history-t2000"
-    direction: UP
+    direction: DOWN
     speed: 100
     waitToSettleTimeoutMs: 300
     timeout: 600000
@@ -71,7 +73,7 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 - tapOn:
     text: ".*hp bulk 2000.*"
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

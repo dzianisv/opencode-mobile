@@ -3,8 +3,10 @@ name: HP7 - v1 fallback window refusal surfaces history-limited
 ---
 - launchApp:
     clearState: true
-- assertVisible:
-    id: "telemetry-consent-card"
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
@@ -40,7 +42,7 @@ name: HP7 - v1 fallback window refusal surfaces history-limited
 - scrollUntilVisible:
     element:
       id: "history-limited"
-    direction: UP
+    direction: DOWN
     timeout: 900000
 - takeScreenshot: hp7-history-limited
 - assertVisible:

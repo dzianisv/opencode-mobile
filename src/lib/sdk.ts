@@ -333,6 +333,24 @@ async function request<T>(
   })
 }
 
+// Capped-parse variant for payloads that can carry hostile bulk strings
+// (permission/question lists with multi-MiB metadata blobs, #331 §5):
+// the tokenizer windows content strings instead of retaining them whole.
+async function requestCapped<T>(config: ClientConfig, path: string, options: RequestInit = {}): Promise<T> {
+  const url = `${config.baseUrl}${path}`
+  const headers = { ...createHeaders(config), ...options.headers }
+  return withGuardedFetch(url, { ...options, headers }, REQUEST_TIMEOUT_MS, async (response) => {
+    if (!response.ok) {
+      const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+      const message = `API Error: ${response.status} - ${error}`
+      throw isAuthStatus(response.status) ? apiErrorFor(response.status, message) : new ApiError(response.status, message)
+    }
+    const body = await readTextCapped(response)
+    if (!body) return undefined as T
+    return parseCappedString(body).value as T
+  })
+}
+
 // Minimal shape of a stream reader we need for the idle watchdog (expo/fetch
 // returns its own ReadableStream reader type; structural typing avoids fighting
 // with it).
@@ -677,7 +695,9 @@ function createV2Client(config: ClientConfig) {
             // decode+push in 256 KiB pieces so transients stay bounded.
             const pushed: { payloads: string[]; oversizeDropped: boolean } = { payloads: [], oversizeDropped: false }
             for (let off = 0; value && off < value.byteLength; off += 256 * 1024) {
-              const piece = parser.push(decoder.decode(value.subarray(off, off + 256 * 1024), { stream: true }))
+              const piece = parser.pushBytes(value.subarray(off, off + 256 * 1024), (b) =>
+                decoder.decode(b, { stream: true }),
+              )
               pushed.payloads.push(...piece.payloads)
               pushed.oversizeDropped = pushed.oversizeDropped || piece.oversizeDropped
             }
@@ -967,7 +987,7 @@ function createV2Client(config: ClientConfig) {
       // hit the location-global one as a fallback.
       list: async (sessionID?: string) => {
         const path = sessionID ? `/api/session/${sessionID}/permission` : appendQuery("/api/permission/request", loc())
-        const body = await request<{ data: V2PermissionRequest[] }>(config, path)
+        const body = await requestCapped<{ data: V2PermissionRequest[] }>(config, path)
         const out = (body.data || []).map((p) => {
           rememberPermissionRequest(p)
           return toPermissionRequest(p)
@@ -990,7 +1010,7 @@ function createV2Client(config: ClientConfig) {
       // v2 calls these "forms"; they map 1:1 onto the app's question prompts.
       list: async (sessionID?: string) => {
         const path = sessionID ? `/api/session/${sessionID}/form` : appendQuery("/api/form", loc())
-        const body = await request<{ data: V2FormInfo[] }>(config, path)
+        const body = await requestCapped<{ data: V2FormInfo[] }>(config, path)
         const out = (body.data || []).map((f) => {
           rememberForm(f)
           return toQuestionRequest(f)

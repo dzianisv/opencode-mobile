@@ -24,19 +24,20 @@ name: HP4 - 50MiB SSE event oversize drop reconciles via resync
     timeout: 120000
 - tapOn:
     text: ".*HP sse bash.*"
-- scrollUntilVisible:
-    element:
+- extendedWaitUntil:
+    visible:
       text: ".*HP-TOOL-BEGIN.*"
     timeout: 120000
 # The mock swaps the part server-side and emits a 50 MiB event 3 s after
 # the first message GET. The event exceeds the 4 Mi parser cap, so the
-# new head can only arrive via the oversize resync GET.
-- scrollUntilVisible:
-    element:
+# new head can only arrive via the oversize resync GET. Wait without
+# scrolling: the resync re-renders the detail head in place.
+- extendedWaitUntil:
+    visible:
       text: ".*HP-SSE-EVENT-BEGIN.*"
     timeout: 180000
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

@@ -299,6 +299,22 @@ async function request<T>(
   })
 }
 
+// Capped-parse variant for payloads that can carry hostile bulk strings
+// (permission/question lists with multi-MiB metadata blobs, #331 §5).
+async function requestCapped<T>(config: ClientConfig, path: string, options: RequestInit = {}): Promise<T> {
+  const url = `${config.baseUrl}${path}`
+  const headers = { ...createHeaders(config), ...options.headers }
+  return withGuardedFetch(url, { ...options, headers }, REQUEST_TIMEOUT_MS, async (response) => {
+    if (!response.ok) {
+      const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+      throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+    }
+    const body = await readTextCapped(response)
+    if (!body) return undefined as T
+    return parseCappedString(body).value as T
+  })
+}
+
 // --- capped message-row fetching (#331 §1.1) ---------------------------------
 
 function partTruncFromIndex(
@@ -501,7 +517,9 @@ export function createV1Client(config: ClientConfig) {
             // decode+push in 256 KiB pieces so transients stay bounded.
             const pushed: { payloads: string[]; oversizeDropped: boolean } = { payloads: [], oversizeDropped: false }
             for (let off = 0; value && off < value.byteLength; off += 256 * 1024) {
-              const piece = parser.push(decoder.decode(value.subarray(off, off + 256 * 1024), { stream: true }))
+              const piece = parser.pushBytes(value.subarray(off, off + 256 * 1024), (b) =>
+                decoder.decode(b, { stream: true }),
+              )
               pushed.payloads.push(...piece.payloads)
               pushed.oversizeDropped = pushed.oversizeDropped || piece.oversizeDropped
             }
@@ -818,7 +836,7 @@ export function createV1Client(config: ClientConfig) {
 
     permission: {
       list: () =>
-        request<Array<{ id: string; sessionID: string; tool: string; input: unknown }>>(config, "/permission"),
+        requestCapped<Array<{ id: string; sessionID: string; tool: string; input: unknown }>>(config, "/permission"),
 
       reply: (requestID: string, reply: "once" | "always" | "reject") =>
         request<boolean>(config, `/permission/${requestID}/reply`, {
@@ -828,7 +846,7 @@ export function createV1Client(config: ClientConfig) {
     },
 
     question: {
-      list: () => request<Array<{ id: string; sessionID: string; questions: unknown[] }>>(config, "/question"),
+      list: () => requestCapped<Array<{ id: string; sessionID: string; questions: unknown[] }>>(config, "/question"),
 
       reply: (requestID: string, answers: string[][]) =>
         request<boolean>(config, `/question/${requestID}/reply`, {

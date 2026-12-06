@@ -161,31 +161,47 @@ export async function withGuardedFetch<T>(
   timeoutMs: number,
   consume: (response: Response) => Promise<T>,
 ): Promise<T> {
-  const parentSignal = init.signal
-  if (parentSignal?.aborted) throw new Error("Request aborted")
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const onParentAbort = () => controller.abort()
-  parentSignal?.addEventListener("abort", onParentAbort)
+  const attempt = async (): Promise<T> => {
+    const parentSignal = init.signal
+    if (parentSignal?.aborted) throw new Error("Request aborted")
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+    const onParentAbort = () => controller.abort()
+    parentSignal?.addEventListener("abort", onParentAbort)
+    try {
+      const response = await fetchImpl(url, { ...init, signal: controller.signal })
+      // Race the body consumption against abort so the timeout fires even
+      // when a consume path ignores the signal (a real streaming reader
+      // rejects on abort; the race makes the bound unconditional).
+      const aborted = new Promise<never>((_resolve, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason ?? new Error("Request aborted")), { once: true })
+      })
+      return await Promise.race([consume(response), aborted])
+    } catch (error) {
+      if (timedOut) throw new Error(`Request timed out after ${timeoutMs}ms`)
+      throw error
+    } finally {
+      clearTimeout(timer)
+      parentSignal?.removeEventListener("abort", onParentAbort)
+    }
+  }
   try {
-    const response = await fetchImpl(url, { ...init, signal: controller.signal })
-    // Race the body consumption against abort so the timeout fires even
-    // when a consume path ignores the signal (a real streaming reader
-    // rejects on abort; the race makes the bound unconditional).
-    const aborted = new Promise<never>((_resolve, reject) => {
-      controller.signal.addEventListener("abort", () => reject(controller.signal.reason ?? new Error("Request aborted")), { once: true })
-    })
-    return await Promise.race([consume(response), aborted])
+    return await attempt()
   } catch (error) {
-    if (timedOut) throw new Error(`Request timed out after ${timeoutMs}ms`)
+    // expo/fetch native streaming can reject with a BufferOverflow in
+    // NativeResponse.startStreaming when the JS consumer momentarily
+    // lags the native producer (observed on multi-MiB bodies). One
+    // retry for idempotent GETs; the retry re-dials from scratch.
+    const method = (init.method ?? "GET").toUpperCase()
+    const message = error instanceof Error ? error.message : String(error)
+    if (method === "GET" && /startStreaming|BufferOverflow/.test(message)) {
+      return attempt()
+    }
     throw error
-  } finally {
-    clearTimeout(timer)
-    parentSignal?.removeEventListener("abort", onParentAbort)
   }
 }
 

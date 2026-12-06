@@ -3,8 +3,10 @@ name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
 ---
 - launchApp:
     clearState: true
-- assertVisible:
-    id: "telemetry-consent-card"
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
@@ -41,7 +43,7 @@ name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
       text: ".*HP-TOOL7-BEGIN.*"
     timeout: 120000
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

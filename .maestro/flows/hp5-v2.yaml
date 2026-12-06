@@ -4,8 +4,10 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 # Fresh connect so server detection re-runs against the v2 mock.
 - launchApp:
     clearState: true
-- assertVisible:
-    id: "telemetry-consent-card"
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
@@ -39,7 +41,7 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-v2-mHUGE-tool-hp-v2-cHUGE"
-    direction: UP
+    direction: DOWN
     speed: 100
     waitToSettleTimeoutMs: 300
     timeout: 1500000
@@ -57,7 +59,7 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
       text: ".*HP-V2-TOOL-BEGIN.*"
     timeout: 180000
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

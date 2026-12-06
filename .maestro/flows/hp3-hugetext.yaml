@@ -18,31 +18,37 @@ name: HP3 - 30MiB text part (chunked render <=30s + Show more)
     timeout: 60000
 - tapOn:
     text: "HP Huge Text Session"
-# Render bound: the chunked render (Show-more affordance of chunk 1)
-# must appear within 30 s of the tap. BEGIN sits at the top of the
-# tall bubble, above the inverted list's initial viewport.
+# Render bound: the retained tail's end (bubble bottom, initial
+# viewport) must appear within 30 s of the tap.
 - extendedWaitUntil:
     visible:
-      id: "markdown-show-more-hp-hugetext-pHUGE"
+      text: ".*HP-TEXT-END.*"
     timeout: 30000
 - takeScreenshot: hp3-hugetext-open
+# BEGIN sits at the top of the tall bubble: scroll toward older (DOWN).
 - scrollUntilVisible:
     element:
       text: ".*HP-TEXT-BEGIN.*"
+    direction: DOWN
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      id: "markdown-show-more-hp-hugetext-pHUGE"
     direction: UP
-    timeout: 180000
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
 - tapOn:
     id: "markdown-show-more-hp-hugetext-pHUGE"
-- swipe:
-    direction: UP
-    duration: 400
-- swipe:
-    direction: UP
-    duration: 400
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-hugetext-pHUGE"
-    timeout: 180000
+    direction: UP
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
 - takeScreenshot: hp3-hugetext-scrolled
 - assertVisible:
     id: "chat-message-input"

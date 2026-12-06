@@ -7,7 +7,8 @@
 // crash-frame logcat lines in the leg window (FATAL EXCEPTION /
 // OutOfMemoryError / Failed to allocate — crash frames only, #325
 // lesson), flow exit 0, plus per-leg request-log assertions.
-import { readFileSync, existsSync } from "node:fs"
+import { readFileSync, existsSync, createReadStream } from "node:fs"
+import { createInterface } from "node:readline"
 
 const D = "artifacts/diag"
 const read = (f) => (existsSync(`${D}/${f}`) ? readFileSync(`${D}/${f}`, "utf8") : "")
@@ -59,11 +60,15 @@ for (const line of read("meminfo-samples.txt").split("\n")) {
 if (samples.length === 0) fail("no meminfo samples parsed")
 
 // --- logcat crash frames (epoch timestamps) ---------------------------------
+// Streamed: a multi-hour logcat stream exceeds Node's max string length.
 const crashLines = []
-for (const line of read("logcat.txt").split("\n")) {
-  if (!/FATAL EXCEPTION|OutOfMemoryError|Failed to allocate/.test(line)) continue
-  const m = line.match(/^(\d+\.\d+)/)
-  crashLines.push({ ts: m ? Math.floor(Number(m[1]) * 1000) : 0, line: line.slice(0, 220) })
+if (existsSync(`${D}/logcat.txt`)) {
+  const rl = createInterface({ input: createReadStream(`${D}/logcat.txt`), crlfDelay: Infinity })
+  for await (const line of rl) {
+    if (!/FATAL EXCEPTION|OutOfMemoryError|Failed to allocate/.test(line)) continue
+    const m = line.match(/^(\d+\.\d+)/)
+    crashLines.push({ ts: m ? Math.floor(Number(m[1]) * 1000) : 0, line: line.slice(0, 220) })
+  }
 }
 
 // --- per-leg bounds -----------------------------------------------------------

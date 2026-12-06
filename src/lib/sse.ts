@@ -129,6 +129,40 @@ export class SSEParser {
 
     return { payloads: out, oversizeDropped }
   }
+
+  /** Whether the parser is discarding an oversize event. */
+  get discardingOversize(): boolean {
+    return this.discarding
+  }
+
+  /**
+   * Feed raw transport bytes. While discarding an oversize event, scan
+   * bytes for the blank-line boundary WITHOUT decoding (UTF-8 never
+   * embeds 0x0A/0x0D inside multibyte sequences, so byte-level line
+   * detection is exact) — decoding 50 MiB of discard-bound text is
+   * what lets the native stream buffer balloon behind a slow JS
+   * consumer. Callers pass bounded slices (256 KiB).
+   */
+  pushBytes(bytes: Uint8Array, decode: (b: Uint8Array) => string): SSEPushResult {
+    if (!this.discarding) return this.push(decode(bytes))
+    let pos = 0
+    while (pos < bytes.length) {
+      const b = bytes[pos]
+      if (b === 10) {
+        // End of a line: blank line ends the discarded event.
+        if (this.discardLineBlank) {
+          this.discarding = false
+          this.discardLineBlank = true
+          return this.push(decode(bytes.subarray(pos + 1)))
+        }
+        this.discardLineBlank = true
+      } else if (b !== 13) {
+        this.discardLineBlank = false
+      }
+      pos++
+    }
+    return { payloads: [], oversizeDropped: false }
+  }
 }
 
 /**

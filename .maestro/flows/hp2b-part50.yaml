@@ -32,7 +32,7 @@ name: HP2b - 50MiB single tool part (truncation affordance + END)
       text: ".*HP-TOOL50-BEGIN.*"
     timeout: 120000
 - repeat:
-    times: 14
+    times: 24
     commands:
       - swipe:
           from:

@@ -64,8 +64,8 @@ function LineBlock({ lines, isDark }: { lines: string[]; isDark: boolean }) {
 
 function SlicedText({ text, isDark }: { text: string; isDark: boolean }) {
   const { t } = useTranslation()
-  const [headLines, setHeadLines] = useState(40)
-  const [tailLines, setTailLines] = useState(LINE_STEP)
+  const [headLines, setHeadLines] = useState(20)
+  const [tailLines, setTailLines] = useState(40)
   const marker = t("session.toolOutputTruncated", { size: formatSize(text.length) })
   const parts = displaySliceParts(text, marker)
   const showMore = (onPress: () => void) => (

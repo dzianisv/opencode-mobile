@@ -95,6 +95,34 @@ test("A6: a payload exactly at the cap is delivered", () => {
   assert.equal(r.payloads[0].length, SSE_MAX_BUFFER_CHARS)
 })
 
+test("A6: pushBytes discards oversize frames at byte level and recovers at the blank line", () => {
+  const p = new SSEParser()
+  const enc = new TextEncoder()
+  const dec = new TextDecoder()
+  const decode = (b: Uint8Array) => dec.decode(b, { stream: true })
+  const big = enc.encode("data: " + "x".repeat(SSE_MAX_BUFFER_CHARS + 100) + "\n\n")
+  let dropped = false
+  for (let off = 0; off < big.length; off += 256 * 1024) {
+    const r = p.pushBytes(big.subarray(off, off + 256 * 1024), decode)
+    dropped = dropped || r.oversizeDropped
+    assert.deepEqual(r.payloads, [])
+  }
+  assert.equal(dropped, true)
+  assert.equal(p.discardingOversize, false)
+  const next = p.pushBytes(enc.encode('data: {"ok":1}\n'), decode)
+  assert.deepEqual(next.payloads, ['{"ok":1}'])
+  // Multibyte content across the discard boundary: \n bytes inside
+  // UTF-8 sequences must not fake a line boundary (0x0A never appears
+  // inside a multibyte sequence, and the scan proves it).
+  const p2 = new SSEParser()
+  const frame = enc.encode("data: " + "漢".repeat(SSE_MAX_BUFFER_CHARS + 1) + "\n\ndata: {\"after\":true}\n")
+  const payloads: string[] = []
+  for (let off = 0; off < frame.length; off += 100 * 1024) {
+    payloads.push(...p2.pushBytes(frame.subarray(off, off + 100 * 1024), decode).payloads)
+  }
+  assert.deepEqual(payloads, ['{"after":true}'])
+})
+
 test("A6: oversize resync runs the full set and coalesces drops during a run", async () => {
   const calls: string[] = []
   let release: () => void = () => {}

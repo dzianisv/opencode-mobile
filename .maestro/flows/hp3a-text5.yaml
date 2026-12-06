@@ -18,27 +18,35 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     timeout: 60000
 - tapOn:
     text: "HP Text5 Session"
-- scrollUntilVisible:
-    element:
-      id: "part-truncated-hp-text5-pHUGE"
-    direction: UP
-    timeout: 180000
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-TEXT-END.*"
+    timeout: 60000
 - takeScreenshot: hp3a-text5-open
+# BEGIN at bubble top (DOWN = toward older), marker/END below it (UP).
 - scrollUntilVisible:
     element:
       text: ".*HP-TEXT-BEGIN.*"
-    direction: UP
-    timeout: 180000
+    direction: DOWN
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-text5-pHUGE"
-    timeout: 180000
+    direction: UP
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
 - assertVisible:
     text: ".*Truncated.*"
 - scrollUntilVisible:
     element:
       text: ".*HP-TEXT-END.*"
-    timeout: 180000
+    direction: UP
+    speed: 100
+    waitToSettleTimeoutMs: 300
+    timeout: 300000
 - takeScreenshot: hp3a-text5-end
 - assertVisible:
     id: "chat-message-input"
