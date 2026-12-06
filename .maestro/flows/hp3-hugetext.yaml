@@ -21,7 +21,6 @@ name: HP3 - 30MiB text part (chunked render <=30s + Show more)
     element:
       text: ".*HP-TEXT-BEGIN.*"
     direction: UP
-    visibilityPercentage: 1
     timeout: 180000
 - tapOn:
     id: "markdown-show-more-hp-hugetext-pHUGE"
@@ -34,7 +33,6 @@ name: HP3 - 30MiB text part (chunked render <=30s + Show more)
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-hugetext-pHUGE"
-    visibilityPercentage: 1
     timeout: 180000
 - takeScreenshot: hp3-hugetext-scrolled
 - assertVisible:

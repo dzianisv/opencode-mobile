@@ -14,7 +14,6 @@ name: HP8b - A15b capped fallback rejects 9MiB body with error surface
 - extendedWaitUntil:
     visible:
       text: ".*Failed to load session.*"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp8b-fallback9-error
 - assertVisible:

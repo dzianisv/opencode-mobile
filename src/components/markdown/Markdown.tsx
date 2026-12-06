@@ -255,6 +255,37 @@ function MarkdownChunk({
 }
 
 const CHUNK_CAP = 128 * 1024
+const TAIL_LINE_STEP = 100
+
+// Retained tail as bounded line blocks (#331 §3): last 100 lines first
+// (+100 per tap revealing earlier lines), so the tail's end is
+// reachable without mounting thousands of lines at once.
+function TailText({ text, theme, partID }: { text: string; theme: typeof lightTheme; partID?: string }) {
+  const { t } = useTranslation()
+  const [visibleLines, setVisibleLines] = useState(TAIL_LINE_STEP)
+  const lines = text.split("\n")
+  const shown = lines.slice(lines.length - visibleLines)
+  return (
+    <View>
+      {lines.length > visibleLines && (
+        <TouchableOpacity
+          onPress={() => setVisibleLines((n) => n + TAIL_LINE_STEP)}
+          hitSlop={8}
+          testID={partID ? `markdown-tail-more-${partID}` : undefined}
+        >
+          <Text style={{ color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingVertical: 6 }}>
+            {t("session.showMore")}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {shown.map((line, idx) => (
+        <Text key={idx} style={theme.text} selectable={Platform.OS === "ios"}>
+          {line.length > 0 ? line : " "}
+        </Text>
+      ))}
+    </View>
+  )
+}
 
 export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
   const { t } = useTranslation()
@@ -342,11 +373,7 @@ export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
           )}
         </View>
       )}
-      {tail.length > 0 && (
-        <Text style={theme.text} selectable={Platform.OS === "ios"}>
-          {tail}
-        </Text>
-      )}
+      {tail.length > 0 && <TailText text={tail} theme={theme} partID={partID} />}
     </View>
   )
 }

@@ -12,7 +12,6 @@ name: HP2 - 100MiB tool part + Load full target hydration
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-hugepart-tHUGE"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2-hugepart-open
 - assertVisible:
@@ -22,12 +21,10 @@ name: HP2 - 100MiB tool part + Load full target hydration
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL-BEGIN.*"
-    visibilityPercentage: 1
     timeout: 120000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL-END.*"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2-hugepart-expanded
 # Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
@@ -36,19 +33,16 @@ name: HP2 - 100MiB tool part + Load full target hydration
     element:
       id: "part-load-full-hp-hugepart-tHUGE"
     direction: UP
-    visibilityPercentage: 1
     timeout: 120000
 - tapOn:
     id: "part-load-full-hp-hugepart-tHUGE"
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-hugepart-tHUGE"
-    visibilityPercentage: 1
     timeout: 180000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL-END.*"
-    visibilityPercentage: 1
     timeout: 180000
 - takeScreenshot: hp2-hugepart-loaded
 - assertVisible:

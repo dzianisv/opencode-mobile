@@ -12,7 +12,6 @@ name: HP2a - 25MiB single tool part (truncation affordance + END)
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-part25-tHUGE"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2a-part25-open
 - assertVisible:
@@ -22,12 +21,10 @@ name: HP2a - 25MiB single tool part (truncation affordance + END)
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-BEGIN.*"
-    visibilityPercentage: 1
     timeout: 120000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-END.*"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2a-part25-expanded
 - assertVisible:

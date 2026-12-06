@@ -14,7 +14,6 @@ name: HP8c - A15c gzip fallback body over cap errors (decompressed count)
 - extendedWaitUntil:
     visible:
       text: ".*Failed to load session.*"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp8c-gzip-error
 - assertVisible:

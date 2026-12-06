@@ -18,7 +18,6 @@ name: HP6 - oversize permission event + 5MiB permission list reconcile
 - extendedWaitUntil:
     visible:
       text: "Permission Required"
-    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp6-permission-prompt
 - tapOn:
