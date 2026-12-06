@@ -9,10 +9,13 @@
 // it this client; the internal shapes this file returns are the same ones
 // v2-shape.ts converts v2 responses into, so stores and screens are unchanged.
 //
-// expo/fetch provides WinterCG-compliant fetch with ReadableStream support for SSE
-import { fetch as expoFetch } from "expo/fetch"
+// The SSE stream uses XHR progressive streaming (sse-xhr.ts): the previous
+// fetch-based transport emitted per chunk through Expo's SharedObject JNI
+// path, whose unbounded queue aborted the process under memory pressure
+// (#336). Regular requests use RN's global fetch.
 import { buildRequestHeaders } from "./headers"
-import { SSEParser, SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { streamSseText } from "./sse-xhr"
 import { apiErrorFor } from "./api-error"
 import { loadSessionList } from "./session-list"
 import type { FileRoot } from "./file-roots"
@@ -205,32 +208,6 @@ export interface HealthResponse {
 
 const REQUEST_TIMEOUT_MS = 30_000
 
-// Minimal shape of a stream reader we need for the idle watchdog (expo/fetch
-// returns its own ReadableStream reader type; structural typing avoids fighting
-// with it). Mirrors src/lib/sdk.ts — the v1/v2 clients are deliberately kept
-// as separate modules, so the wrapper is duplicated rather than shared.
-// The v1 server's heartbeat interval is unknown, but any stream silent for
-// 45s is dead either way: without this the read parks forever on a half-open
-// socket (#186), exactly the failure the v2 wrapper already guards.
-const SSE_IDLE_TIMEOUT_MS = 45_000
-
-type ReaderLike = {
-  read: () => Promise<{ done?: boolean; value?: Uint8Array }>
-  cancel?: () => Promise<void>
-}
-
-async function readWithIdleTimeout(reader: ReaderLike, ms: number): Promise<{ done?: boolean; value?: Uint8Array } | "idle"> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Swallow the read rejection: if the fetch is aborted while this race is
-  // settling, the losing read promise must not become an unhandled rejection.
-  const read = reader.read().catch(() => ({ done: true, value: undefined }))
-  try {
-    return await Promise.race([read, new Promise<"idle">((resolve) => { timer = setTimeout(() => resolve("idle"), ms) })])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 // Thrown by request() on a non-2xx response. Carries the HTTP status so
 // callers can distinguish e.g. 404 (older server, endpoint missing) from
 // other failures without parsing the message string.
@@ -354,78 +331,41 @@ export function createV1Client(config: ClientConfig) {
         // Remove Content-Type for SSE (it's text/event-stream)
         delete (headers as Record<string, string>)["Content-Type"]
 
-        // Bound the dial — same shape as the v2 client (see sdk.ts): the
-        // 45s idle watchdog only wraps reader.read() AFTER headers arrive,
-        // so a black-holed dial would park the reconnect loop forever
-        // (Finding 2).
-        const dialController = new AbortController()
-        const dialTimer = setTimeout(() => dialController.abort(), SSE_DIAL_TIMEOUT_MS)
-        const onParentAbort = () => dialController.abort()
-        signal?.addEventListener("abort", onParentAbort)
-        let response: Response
-        try {
-          // Must use expo/fetch for ReadableStream support on native
-          response = await expoFetch(url, { headers, signal: dialController.signal })
-        } catch (err) {
-          if (dialController.signal.aborted && !signal?.aborted) {
-            throw new Error(`SSE dial timed out after ${SSE_DIAL_TIMEOUT_MS / 1000}s — server not responding`)
-          }
-          throw err
-        } finally {
-          clearTimeout(dialTimer)
-          signal?.removeEventListener("abort", onParentAbort)
-        }
-        if (!response.ok || !response.body) {
-          throw apiErrorFor(response.status, `Failed to connect to event stream: ${response.status}`)
-        }
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
+        // XHR progressive streaming (sse-xhr.ts) — same transport as
+        // the v2 client (see sdk.ts): bounded dial, idle watchdog,
+        // and buffer-limit reconnect live in the transport; a clean
+        // transport end returns normally so the events store's
+        // reconnect loop redials and resyncs.
         const parser = new SSEParser()
 
         let receivedFirstByte = false
-        try {
-          while (true) {
-            const chunk = await readWithIdleTimeout(reader as ReaderLike, SSE_IDLE_TIMEOUT_MS)
-            if (chunk === "idle") {
-              console.warn(`[SSE] no data for ${SSE_IDLE_TIMEOUT_MS / 1000}s — dropping dead stream`)
-              void reader.cancel?.().catch(() => {})
-              throw new Error("Event stream idle — no heartbeat received")
-            }
-            const { done, value } = chunk
-            if (done) {
-              console.log("[SSE] stream ended")
-              break
-            }
+        for await (const text of streamSseText({ url, headers: headers as Record<string, string>, signal })) {
+          if (!receivedFirstByte) {
+            receivedFirstByte = true
+            console.log(`[SSE] first byte received (${text.length} chars)`)
+          }
 
-            if (!receivedFirstByte) {
-              receivedFirstByte = true
-              console.log(`[SSE] first byte received (${value?.byteLength ?? 0} bytes)`)
-            }
-
-            // Liveness-only yield for heartbeat-only chunks — same shape as
-            // v2 (see sdk.ts): the v1 subscribe frame is a `: connected`
-            // comment and heartbeats are comments, so a quiet v1 server
-            // would otherwise never yield anything either (Finding 1).
-            let yielded = 0
-            for (const data of parser.push(decoder.decode(value, { stream: true }))) {
-              try {
-                yield JSON.parse(data)
-                yielded++
-              } catch (err) {
-                console.warn("[SSE] Failed to parse event", {
-                  length: data.length,
-                  error: err instanceof Error ? err.message : String(err),
-                })
-              }
-            }
-            if (yielded === 0) {
-              yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+          // Liveness-only yield for heartbeat-only chunks — same shape as
+          // v2 (see sdk.ts): the v1 subscribe frame is a `: connected`
+          // comment and heartbeats are comments, so a quiet v1 server
+          // would otherwise never yield anything either (Finding 1).
+          let yielded = 0
+          for (const data of parser.push(text)) {
+            try {
+              yield JSON.parse(data)
+              yielded++
+            } catch (err) {
+              console.warn("[SSE] Failed to parse event", {
+                length: data.length,
+                error: err instanceof Error ? err.message : String(err),
+              })
             }
           }
-        } finally {
-          reader.releaseLock()
+          if (yielded === 0) {
+            yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+          }
         }
+        console.log("[SSE] stream ended")
       },
     },
 

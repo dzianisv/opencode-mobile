@@ -1,5 +1,6 @@
 // Pure classification of HTTP auth failures, extracted so it's unit-testable
-// under plain `node --test` without pulling in expo/fetch (sdk.ts is RN-only)
+// under plain `node --test` without pulling in sdk.ts (which wires the RN
+// transport)
 // — same pattern as analytics-classify.ts / diagnostics-classify.ts.
 //
 // Why this exists: sdk.ts's request()/events() used to throw a generic Error
