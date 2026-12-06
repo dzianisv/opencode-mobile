@@ -255,6 +255,7 @@ export const SEED_CODE_LINE_MARKER = "ZZZ_CODE_SCROLL_TARGET_ZZZ"
 // on these markers (Maestro text selectors are full-match regexes, so the
 // flow wraps each marker in .*...*).
 export const SEED_LARGE_PARA_MARKER = "ZZZ_LARGE_PARA_END_ZZZ"
+export const SEED_LARGE_MID_MARKER = "ZZZ_LARGE_MID_ZZZ"
 export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
 export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
 export const SEED_LARGE_CODE_LINES = 2000
@@ -353,12 +354,15 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     }
 
     // Large-content message (issue #335): a long paragraph (bounded split
-    // rendering), then a fenced code block whose first line is a single
-    // 5,000-char line (per-line chunking) followed by 2,000 ordinary lines
-    // (initial line window + expand). The tail marker sits on the last
-    // line, so it is absent from the accessibility tree until the expand
-    // tap mounts it — the flow asserts exactly that transition, and the
-    // run's logcat verdict asserts no ANR fired while mounting it.
+    // rendering), then a fenced code block of 2,000 lines (initial line
+    // window + expand). Line 105 carries the mid marker and line 120 is a
+    // single 5,000-char line (per-line chunking); both sit just past the
+    // 100-line initial window so the flow can reach them with a short
+    // scroll after expanding, while the tail marker on line 2,000 proves
+    // the full block mounted. All three markers are absent from the
+    // accessibility tree until the expand tap mounts them — the flow
+    // asserts exactly that transition, and the run's logcat verdict
+    // asserts no ANR fired while mounting the expanded block.
     const largeMessageID = "seed-diff-large-msg"
     const largeInfo: StoredMessageInfo = {
       id: largeMessageID,
@@ -369,10 +373,13 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       providerID: "mock",
     }
     const largeParagraph =
-      "Large paragraph sentence for bounded measure proof. ".repeat(90) + SEED_LARGE_PARA_MARKER
-    const largeCodeLines: string[] = [`const longLine = "${"x".repeat(5000)}${SEED_LARGE_LONG_LINE_MARKER}"`]
+      "Large paragraph sentence for bounded measure proof. ".repeat(50) + SEED_LARGE_PARA_MARKER
+    const largeCodeLines: string[] = []
     for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
-      largeCodeLines.push(i === SEED_LARGE_CODE_LINES ? `const tail = "${SEED_LARGE_TAIL_MARKER}"` : `const largeLine${i} = ${i}`)
+      if (i === 105) largeCodeLines.push(`const mid = "${SEED_LARGE_MID_MARKER}"`)
+      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(5000)}${SEED_LARGE_LONG_LINE_MARKER}"`)
+      else if (i === SEED_LARGE_CODE_LINES) largeCodeLines.push(`const tail = "${SEED_LARGE_TAIL_MARKER}"`)
+      else largeCodeLines.push(`const largeLine${i} = ${i}`)
     }
     const largeTextPart: StoredPart = {
       id: "seed-diff-large-text",

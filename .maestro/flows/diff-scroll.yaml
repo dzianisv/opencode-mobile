@@ -25,14 +25,21 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 #     with a wide fenced code block (Markdown -> CodeBlock). Both wide
 #     lines are ~220 filler characters followed by a marker token; wrapped
 #     rendering keeps the markers visible with no swipe.
-#   - Message 2 (the #335 fixture): a ~4,600-char paragraph ending in
-#     ZZZ_LARGE_PARA_END_ZZZ, then a fenced block whose first line is a
-#     single 5,000-char line ending in ZZZ_LARGE_LONG_LINE_END_ZZZ followed
-#     by 2,000 lines, the last carrying ZZZ_LARGE_TAIL_ZZZ. The tail marker
-#     must be ABSENT before the expand tap (initial window mounts 100
-#     lines) and PRESENT after it. scripts/run-e2e-flows.sh greps logcat
-#     for ANR/crash strings after this flow — mounting the fixture must not
-#     block the main thread into an ANR.
+#   - Message 2 (the #335 fixture): a ~2,600-char paragraph ending in
+#     ZZZ_LARGE_PARA_END_ZZZ, then a fenced block of 2,000 lines: line 105
+#     carries ZZZ_LARGE_MID_ZZZ, line 120 is a single 5,000-char line
+#     ending in ZZZ_LARGE_LONG_LINE_END_ZZZ, and line 2,000 carries
+#     ZZZ_LARGE_TAIL_ZZZ. The mid/long-line/tail markers must be ABSENT
+#     before the expand tap (initial window mounts 100 lines) and PRESENT
+#     after it. scripts/run-e2e-flows.sh greps logcat for ANR/crash strings
+#     after this flow — mounting the fixture must not block the main
+#     thread into an ANR.
+#
+# Navigation: the message list is inverted and opens on the newest message
+# (message 2), and message 2's bounded window is many viewports tall on
+# this 320px-wide emulator, so the flow jumps between messages with the
+# session screen's own nav-previous / nav-latest buttons instead of
+# scrolling the whole distance, and scrolls only within a message.
 #
 # Selector semantics: Maestro text selectors are regexes that must match
 # the WHOLE element text, so every substring assertion below wraps its
@@ -81,28 +88,21 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     timeout: 15000
 
 # History loaded via GET /session/seed-diff/message (not SSE) must already
-# render both the tool card and the markdown code block. The message list
-# is inverted (newest at the bottom), so on open the viewport shows the
-# large-content message (message 2); message 1 sits above it and is found
-# by scrolling UP. Message 1 is asserted BEFORE the large block is
-# expanded, while the scroll distance is still its bounded initial window.
-- scrollUntilVisible:
-    element:
-      text: "Edit wide_diff_target.ts"
-    direction: UP
-    timeout: 60000
-# Diagnostic screenshot (issue #104): the tool-card title above renders via
-# plain Text, while the paragraph below renders via react-native-marked's
-# nested FlatList inside this screen's own *inverted* FlatList. If this ever
-# regresses again, check whether this frame shows blank space between the
-# message header and the tool card (nested-FlatList-in-inverted-list content
-# not laying out) vs. genuinely missing/incorrect text.
-- takeScreenshot: diffscroll-S1b_before_markdown_text_check
-- scrollUntilVisible:
-    element:
+# render both the tool card and the markdown code block. The session opens
+# on message 2 (newest); jump to message 1 with the nav-previous button.
+# Message 1 is asserted BEFORE the large block is expanded.
+- tapOn:
+    id: "nav-previous"
+- extendedWaitUntil:
+    visible:
       text: ".*Here is a wide code sample.*"
-    direction: UP
-    timeout: 30000
+    timeout: 20000
+# Diagnostic screenshot (issue #104): the tool-card title renders via plain
+# Text, while the paragraph renders via react-native-marked inside this
+# screen's own *inverted* FlatList. If this ever regresses again, check
+# whether this frame shows blank space between the message header and the
+# tool card (nested-FlatList-in-inverted-list content not laying out) vs.
+# genuinely missing/incorrect text.
 - takeScreenshot: diffscroll-S2_history_loaded
 
 # --- CodeBlock (message 1): the wide line wraps inside the block, so its
@@ -112,7 +112,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_CODE_SCROLL_TARGET_ZZZ.*"
-    direction: UP
+    direction: DOWN
     timeout: 30000
 - takeScreenshot: diffscroll-S3_codeblock_marker_wrapped
 
@@ -138,47 +138,55 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 - takeScreenshot: diffscroll-S4_diffview_marker_wrapped
 
 # --- Large content (message 2, issue #335): bounded initial render, then
-# expand mounts the tail. The message list is inverted (newest at the
-# bottom), so the expand affordance is found scrolling DOWN, the paragraph
-# and long-line markers scrolling back UP, and the tail scrolling DOWN
-# again after the expand tap.
-- scrollUntilVisible:
-    element:
-      id: "code-block-expand"
-    direction: DOWN
-    timeout: 30000
-- assertVisible:
-    text: "Show all .* lines"
-- assertNotVisible:
-    text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
-- takeScreenshot: diffscroll-S5_large_bounded_initial
-
-- scrollUntilVisible:
-    element:
-      text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
-    direction: UP
-    timeout: 30000
-- takeScreenshot: diffscroll-S6_large_long_line_chunked
-
+# expand mounts the rest. Jump back to message 2 with nav-latest; the
+# expand affordance sits below the paragraph and the 100-line window.
+- tapOn:
+    id: "nav-latest"
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_LARGE_PARA_END_ZZZ.*"
-    direction: UP
-    timeout: 30000
-- takeScreenshot: diffscroll-S7_large_paragraph_chunked
-
+    direction: DOWN
+    timeout: 60000
+    speed: 80
+- takeScreenshot: diffscroll-S5_large_paragraph_chunked
 - scrollUntilVisible:
     element:
       id: "code-block-expand"
     direction: DOWN
-    timeout: 30000
+    timeout: 120000
+    speed: 80
+- assertVisible:
+    text: "Show all .* lines"
+- assertNotVisible:
+    text: ".*ZZZ_LARGE_MID_ZZZ.*"
+- assertNotVisible:
+    text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
+- takeScreenshot: diffscroll-S6_large_bounded_initial
+
 - tapOn:
     id: "code-block-expand"
+- assertNotVisible:
+    id: "code-block-expand"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_MID_ZZZ.*"
+    direction: DOWN
+    timeout: 60000
+    speed: 80
+- takeScreenshot: diffscroll-S7_large_mid_after_expand
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+    direction: DOWN
+    timeout: 120000
+    speed: 80
+- takeScreenshot: diffscroll-S8_large_long_line_chunked
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
     direction: DOWN
-    timeout: 90000
+    timeout: 240000
+    speed: 100
 - assertVisible:
     text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
-- takeScreenshot: diffscroll-S8_large_tail_after_expand
+- takeScreenshot: diffscroll-S9_large_tail_after_expand
