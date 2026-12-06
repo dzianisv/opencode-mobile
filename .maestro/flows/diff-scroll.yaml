@@ -214,29 +214,30 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     retryTapIfNoChange: true
 - assertNotVisible:
     id: "code-block-expand"
-- scrollUntilVisible:
-    element:
-      text: ".*ZZZ_LARGE_MID_ZZZ.*"
-    direction: DOWN
-    timeout: 60000
-    speed: 80
-    centerElement: true
-- takeScreenshot: diffscroll-S7_large_mid_after_expand
+# Expanding grows the message row by ~1,900 lines; the inverted list
+# anchors to its end, so the viewport lands on the tail (line 2,000)
+# rather than staying at the expand button. Assert the tail first, then
+# work UP through the long line (line 120) to the mid marker (line 105).
+- extendedWaitUntil:
+    visible:
+      text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
+    timeout: 15000
+- takeScreenshot: diffscroll-S7_large_tail_after_expand
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
-    direction: DOWN
-    timeout: 120000
-    speed: 80
+    direction: UP
+    timeout: 240000
+    speed: 100
     centerElement: true
 - takeScreenshot: diffscroll-S8_large_long_line_chunked
 - scrollUntilVisible:
     element:
-      text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
-    direction: DOWN
-    timeout: 240000
-    speed: 100
+      text: ".*ZZZ_LARGE_MID_ZZZ.*"
+    direction: UP
+    timeout: 120000
+    speed: 80
     centerElement: true
 - assertVisible:
-    text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
-- takeScreenshot: diffscroll-S9_large_tail_after_expand
+    text: ".*ZZZ_LARGE_MID_ZZZ.*"
+- takeScreenshot: diffscroll-S9_large_mid_after_expand
