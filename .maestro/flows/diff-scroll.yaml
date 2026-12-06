@@ -81,9 +81,16 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     timeout: 15000
 
 # History loaded via GET /session/seed-diff/message (not SSE) must already
-# render both the tool card and the markdown code block.
-- assertVisible:
-    text: "Edit wide_diff_target.ts"
+# render both the tool card and the markdown code block. The message list
+# is inverted (newest at the bottom), so on open the viewport shows the
+# large-content message (message 2); message 1 sits above it and is found
+# by scrolling UP. Message 1 is asserted BEFORE the large block is
+# expanded, while the scroll distance is still its bounded initial window.
+- scrollUntilVisible:
+    element:
+      text: "Edit wide_diff_target.ts"
+    direction: UP
+    timeout: 60000
 # Diagnostic screenshot (issue #104): the tool-card title above renders via
 # plain Text, while the paragraph below renders via react-native-marked's
 # nested FlatList inside this screen's own *inverted* FlatList. If this ever
@@ -91,31 +98,43 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 # message header and the tool card (nested-FlatList-in-inverted-list content
 # not laying out) vs. genuinely missing/incorrect text.
 - takeScreenshot: diffscroll-S1b_before_markdown_text_check
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: ".*Here is a wide code sample.*"
-    timeout: 20000
+    direction: UP
+    timeout: 30000
 - takeScreenshot: diffscroll-S2_history_loaded
 
 # --- CodeBlock (message 1): the wide line wraps inside the block, so its
 # marker is visible with no swipe and no horizontal container.
 - assertVisible:
     id: "code-block-body"
-- assertVisible:
-    text: ".*ZZZ_CODE_SCROLL_TARGET_ZZZ.*"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_CODE_SCROLL_TARGET_ZZZ.*"
+    direction: UP
+    timeout: 30000
 - takeScreenshot: diffscroll-S3_codeblock_marker_wrapped
 
 # --- DiffView: lives inside the collapsible tool card's detail section, so
 # expand it first. The wide diff line wraps inside its row; its marker is
 # visible with no swipe.
+- scrollUntilVisible:
+    element:
+      text: "Edit wide_diff_target.ts"
+    direction: DOWN
+    timeout: 30000
 - tapOn:
     text: "Edit wide_diff_target.ts"
 - assertVisible:
     text: ".*wide_diff_target.*"
 - assertVisible:
     id: "diff-view"
-- assertVisible:
-    text: ".*ZZZ_DIFF_SCROLL_TARGET_ZZZ.*"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_DIFF_SCROLL_TARGET_ZZZ.*"
+    direction: DOWN
+    timeout: 30000
 - takeScreenshot: diffscroll-S4_diffview_marker_wrapped
 
 # --- Large content (message 2, issue #335): bounded initial render, then
