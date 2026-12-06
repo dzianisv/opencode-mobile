@@ -80,6 +80,7 @@ jobs:
           # the streaming path).
           rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
           EXPO_PUBLIC_FORCE_CAPPED_FALLBACK=1 ./android/gradlew -p android assembleRelease
+          mkdir -p android/app/build/outputs/apk/fallback
           cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/fallback/app-fallback.apk
           # Rebuild the normal APK (env unset) so the release path holds it.
           rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
