@@ -99,11 +99,13 @@ export interface MockServerOptions {
   seedSessions?: boolean
   /**
    * Pre-populate a session (id "seed-diff", in DEFAULT_DIRECTORY so it shows
-   * up on the normal home-tab session list) with ONE assistant message that
-   * already contains a wide `edit` tool part (renders via DiffView) and a
+   * up on the normal home-tab session list) with TWO assistant messages:
+   * the first contains a wide `edit` tool part (renders via DiffView) and a
    * wide fenced code block in its text (renders via CodeBlock) — used by
-   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove both
-   * components' horizontal ScrollView actually scrolls on-device.
+   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove wide lines
+   * wrap on-device instead of truncating; the second is the issue #335
+   * large-content fixture (long paragraph + 5,000-char line + 2,000-line
+   * code block) proving bounded per-Text measure with expand.
    *
    * Deliberately seeded as pre-existing history, fetched via GET
    * /session/:id/message, NOT delivered over SSE — the positive-flow SSE
@@ -246,6 +248,16 @@ export const SEED_DIFF_TITLE = "Wide Diff Session"
 export const SEED_DIFF_TOOL_TITLE = "Edit wide_diff_target.ts"
 export const SEED_DIFF_LINE_MARKER = "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
 export const SEED_CODE_LINE_MARKER = "ZZZ_CODE_SCROLL_TARGET_ZZZ"
+// Large-content fixture markers (issue #335): the second seeded message in
+// the seed-diff session carries a long paragraph, a single very long code
+// line, and a multi-thousand-line code block whose tail line only mounts
+// after the CodeBlock expand tap. .maestro/flows/diff-scroll.yaml asserts
+// on these markers (Maestro text selectors are full-match regexes, so the
+// flow wraps each marker in .*...*).
+export const SEED_LARGE_PARA_MARKER = "ZZZ_LARGE_PARA_END_ZZZ"
+export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
+export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
+export const SEED_LARGE_CODE_LINES = 2000
 
 // Exported so .maestro/flows/subagents.yaml's assertions, the subagents block
 // of src/lib/session-list.integration.test.ts, and this file's own seeding
@@ -340,7 +352,40 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         "```\n",
     }
 
-    messagesBySession.set(session.id, [{ info, parts: [toolPart, textPart] }])
+    // Large-content message (issue #335): a long paragraph (bounded split
+    // rendering), then a fenced code block whose first line is a single
+    // 5,000-char line (per-line chunking) followed by 2,000 ordinary lines
+    // (initial line window + expand). The tail marker sits on the last
+    // line, so it is absent from the accessibility tree until the expand
+    // tap mounts it — the flow asserts exactly that transition, and the
+    // run's logcat verdict asserts no ANR fired while mounting it.
+    const largeMessageID = "seed-diff-large-msg"
+    const largeInfo: StoredMessageInfo = {
+      id: largeMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 15_000, completed: now - 10_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const largeParagraph =
+      "Large paragraph sentence for bounded measure proof. ".repeat(90) + SEED_LARGE_PARA_MARKER
+    const largeCodeLines: string[] = [`const longLine = "${"x".repeat(5000)}${SEED_LARGE_LONG_LINE_MARKER}"`]
+    for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
+      largeCodeLines.push(i === SEED_LARGE_CODE_LINES ? `const tail = "${SEED_LARGE_TAIL_MARKER}"` : `const largeLine${i} = ${i}`)
+    }
+    const largeTextPart: StoredPart = {
+      id: "seed-diff-large-text",
+      sessionID: session.id,
+      messageID: largeMessageID,
+      type: "text",
+      text: `${largeParagraph}\n\n\`\`\`typescript\n${largeCodeLines.join("\n")}\n\`\`\`\n`,
+    }
+
+    messagesBySession.set(session.id, [
+      { info, parts: [toolPart, textPart] },
+      { info: largeInfo, parts: [largeTextPart] },
+    ])
   }
 
   if (seedSessions) {

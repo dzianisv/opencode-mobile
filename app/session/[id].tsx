@@ -49,6 +49,7 @@ import { useAuth } from "../../src/stores/auth"
 import { useCatalog } from "../../src/stores/catalog"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
+import { boundForDisplay, chunkText } from "../../src/lib/text-bounds"
 import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
@@ -1395,7 +1396,14 @@ export default function SessionScreen() {
             cleared by the next send. */}
         {error && (
           <View style={[s.banner, s.bannerError]}>
-            <Text style={s.bannerText}>{error}</Text>
+            {/* Bounded split rendering (issue #335): the session error
+                string is server-controlled and unbounded; chunks keep each
+                measure bounded. Copy still copies the full raw error. */}
+            {chunkText(error).map((chunk, index) => (
+              <Text key={index} style={s.bannerText}>
+                {chunk}
+              </Text>
+            ))}
             <View style={s.bannerErrorRow}>
               <Text style={[s.bannerText, s.bannerErrorNext]}>{t("session.banners.errorNextAction")}</Text>
               <View style={s.bannerErrorActions}>
@@ -1417,7 +1425,7 @@ export default function SessionScreen() {
               <Text style={s.bannerText}>{t("session.banners.reconnecting", { attempt: reconnectAttempts })}</Text>
               {lastDisconnectReason && (
                 <Text style={[s.bannerText, s.bannerSubText]} numberOfLines={2}>
-                  {t("session.banners.lastError", { error: lastDisconnectReason })}
+                  {t("session.banners.lastError", { error: boundForDisplay(lastDisconnectReason, 1000) })}
                 </Text>
               )}
             </View>
@@ -1614,7 +1622,9 @@ export default function SessionScreen() {
             onLongPress={() => cycleAgent(-1)}
           >
             <View style={[s.agentDot, { backgroundColor: agentColor }]} />
-            <Text style={[s.agentLabel, isDark && s.textWhite]}>{agent || "build"}</Text>
+            <Text style={[s.agentLabel, isDark && s.textWhite]} numberOfLines={1}>
+              {boundForDisplay(agent || "build", 200)}
+            </Text>
             <Ionicons name="swap-horizontal-outline" size={12} color={isDark ? "#888888" : "#666666"} />
           </TouchableOpacity>
 
@@ -1625,7 +1635,7 @@ export default function SessionScreen() {
           >
             <Ionicons name="hardware-chip-outline" size={14} color={isDark ? "#888888" : "#666666"} />
             <Text style={[s.modelLabel, isDark && s.metaDark]} numberOfLines={1}>
-              {modelLabel}
+              {boundForDisplay(modelLabel, 200)}
             </Text>
           </TouchableOpacity>
 
@@ -1637,7 +1647,7 @@ export default function SessionScreen() {
             >
               <Ionicons name="flash-outline" size={14} color={variant ? "#8b5cf6" : isDark ? "#888888" : "#666666"} />
               <Text style={[s.variantLabel, isDark && s.metaDark, variant && s.variantLabelActive]} numberOfLines={1}>
-                {variant ? variant.charAt(0).toUpperCase() + variant.slice(1) : t("session.toolbar.auto")}
+                {variant ? boundForDisplay(variant.charAt(0).toUpperCase() + variant.slice(1), 200) : t("session.toolbar.auto")}
               </Text>
             </TouchableOpacity>
           )}
