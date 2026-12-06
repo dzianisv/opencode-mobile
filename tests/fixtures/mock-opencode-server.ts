@@ -356,13 +356,18 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     // Large-content message (issue #335): a long paragraph (bounded split
     // rendering), then a fenced code block of 2,000 lines (initial line
     // window + expand). Line 105 carries the mid marker and line 120 is a
-    // single 5,000-char line (per-line chunking); both sit just past the
+    // single ~4,100-char line (per-line chunking); both sit just past the
     // 100-line initial window so the flow can reach them with a short
     // scroll after expanding, while the tail marker on line 2,000 proves
     // the full block mounted. All three markers are absent from the
     // accessibility tree until the expand tap mounts them — the flow
     // asserts exactly that transition, and the run's logcat verdict
     // asserts no ANR fired while mounting the expanded block.
+    // The paragraph and long-line lengths are chosen so the chunk that
+    // carries each end marker is short (a few wrapped lines): Maestro's
+    // 100%-visibility scroll can never be satisfied by a chunk taller
+    // than the emulator viewport, so a marker buried in a tall final
+    // chunk would be unreachable even though it rendered.
     const largeMessageID = "seed-diff-large-msg"
     const largeInfo: StoredMessageInfo = {
       id: largeMessageID,
@@ -373,11 +378,11 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       providerID: "mock",
     }
     const largeParagraph =
-      "Large paragraph sentence for bounded measure proof. ".repeat(50) + SEED_LARGE_PARA_MARKER
+      "Large paragraph sentence for bounded measure proof. ".repeat(45) + SEED_LARGE_PARA_MARKER
     const largeCodeLines: string[] = []
     for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
       if (i === 105) largeCodeLines.push(`const mid = "${SEED_LARGE_MID_MARKER}"`)
-      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(5000)}${SEED_LARGE_LONG_LINE_MARKER}"`)
+      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(4050)}${SEED_LARGE_LONG_LINE_MARKER}"`)
       else if (i === SEED_LARGE_CODE_LINES) largeCodeLines.push(`const tail = "${SEED_LARGE_TAIL_MARKER}"`)
       else largeCodeLines.push(`const largeLine${i} = ${i}`)
     }

@@ -25,9 +25,9 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 #     with a wide fenced code block (Markdown -> CodeBlock). Both wide
 #     lines are ~220 filler characters followed by a marker token; wrapped
 #     rendering keeps the markers visible with no swipe.
-#   - Message 2 (the #335 fixture): a ~2,600-char paragraph ending in
+#   - Message 2 (the #335 fixture): a ~2,300-char paragraph ending in
 #     ZZZ_LARGE_PARA_END_ZZZ, then a fenced block of 2,000 lines: line 105
-#     carries ZZZ_LARGE_MID_ZZZ, line 120 is a single 5,000-char line
+#     carries ZZZ_LARGE_MID_ZZZ, line 120 is a single ~4,100-char line
 #     ending in ZZZ_LARGE_LONG_LINE_END_ZZZ, and line 2,000 carries
 #     ZZZ_LARGE_TAIL_ZZZ. The mid/long-line/tail markers must be ABSENT
 #     before the expand tap (initial window mounts 100 lines) and PRESENT
@@ -166,29 +166,23 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 - takeScreenshot: diffscroll-S4_diffview_marker_wrapped
 
 # --- Large content (message 2, issue #335): bounded initial render, then
-# expand mounts the rest. Jump back to message 2 with nav-latest; the
-# expand affordance sits below the paragraph and the 100-line window.
+# expand mounts the rest. Jump back to message 2 with nav-latest, which
+# lands at the END of the message (the expand affordance is already on
+# screen there); the paragraph sits above the code block, so it is
+# asserted scrolling UP, then the flow returns DOWN to expand.
 - extendedWaitUntil:
     visible:
       id: "nav-latest"
     timeout: 15000
 - tapOn:
     id: "nav-latest"
-- scrollUntilVisible:
-    element:
-      text: ".*ZZZ_LARGE_PARA_END_ZZZ.*"
-    direction: DOWN
-    timeout: 60000
-    speed: 80
-    centerElement: true
-- takeScreenshot: diffscroll-S5_large_paragraph_chunked
-# centerElement again: the expand button must not stop underneath the
-# composer overlay, or the tap below lands on the composer.
+# centerElement: the expand button must not stop underneath the composer
+# overlay, or the tap below lands on the composer.
 - scrollUntilVisible:
     element:
       id: "code-block-expand"
     direction: DOWN
-    timeout: 120000
+    timeout: 60000
     speed: 80
     centerElement: true
 - assertVisible:
@@ -197,8 +191,24 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     text: ".*ZZZ_LARGE_MID_ZZZ.*"
 - assertNotVisible:
     text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
-- takeScreenshot: diffscroll-S6_large_bounded_initial
+- takeScreenshot: diffscroll-S5_large_bounded_initial
 
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_PARA_END_ZZZ.*"
+    direction: UP
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S6_large_paragraph_chunked
+
+- scrollUntilVisible:
+    element:
+      id: "code-block-expand"
+    direction: DOWN
+    timeout: 120000
+    speed: 80
+    centerElement: true
 - tapOn:
     id: "code-block-expand"
     retryTapIfNoChange: true
