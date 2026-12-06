@@ -64,7 +64,7 @@ function LineBlock({ lines, isDark }: { lines: string[]; isDark: boolean }) {
 
 function SlicedText({ text, isDark }: { text: string; isDark: boolean }) {
   const { t } = useTranslation()
-  const [headLines, setHeadLines] = useState(LINE_STEP)
+  const [headLines, setHeadLines] = useState(40)
   const [tailLines, setTailLines] = useState(LINE_STEP)
   const marker = t("session.toolOutputTruncated", { size: formatSize(text.length) })
   const parts = displaySliceParts(text, marker)
@@ -458,7 +458,7 @@ export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
 
       {/* Expanded detail */}
       {expanded && (
-        <ScrollView style={s.detailScroll} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+        <ScrollView style={s.detailScroll} nestedScrollEnabled showsVerticalScrollIndicator={false} testID={`tool-detail-${tool.id}`}>
           {error && <ErrorBanner message={error} isDark={isDark} />}
           <ToolDetail tool={tool} isDark={isDark} />
         </ScrollView>

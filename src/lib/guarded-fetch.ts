@@ -226,7 +226,13 @@ export async function* cappedBodyChunks(
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      if (value) yield value
+      // Slice transport chunks (#331 §1.1): one 50 MiB read must never
+      // reach the decoder/parser as a single giant unit.
+      if (value) {
+        for (let off = 0; off < value.byteLength; off += 256 * 1024) {
+          yield value.subarray(off, off + 256 * 1024)
+        }
+      }
     }
   } finally {
     reader.releaseLock?.()

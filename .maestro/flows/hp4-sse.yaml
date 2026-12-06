@@ -2,6 +2,15 @@ appId: cc.agentlabs.opencode
 name: HP4 - 50MiB SSE event oversize drop reconciles via resync
 ---
 - launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
 - scrollUntilVisible:
     element:
       text: "HP SSE Session"
@@ -26,10 +35,16 @@ name: HP4 - 50MiB SSE event oversize drop reconciles via resync
     element:
       text: ".*HP-SSE-EVENT-BEGIN.*"
     timeout: 180000
-- scrollUntilVisible:
-    element:
-      text: ".*HP-SSE-EVENT-END.*"
-    timeout: 180000
+- repeat:
+    times: 14
+    commands:
+      - swipe:
+          from:
+            id: "tool-detail-hp-sse-tHUGE"
+          direction: UP
+          duration: 300
+- assertVisible:
+    text: ".*HP-SSE-EVENT-END.*"
 - takeScreenshot: hp4-sse-resynced
 - assertVisible:
     id: "chat-message-input"

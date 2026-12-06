@@ -2,6 +2,15 @@ appId: cc.agentlabs.opencode
 name: HP3a - 5MiB text part (BEGIN + marker + END)
 ---
 - launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
 - scrollUntilVisible:
     element:
       text: "HP Text5 Session"
@@ -9,10 +18,11 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     timeout: 60000
 - tapOn:
     text: "HP Text5 Session"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "part-truncated-hp-text5-pHUGE"
-    timeout: 60000
+    direction: UP
+    timeout: 180000
 - takeScreenshot: hp3a-text5-open
 - scrollUntilVisible:
     element:

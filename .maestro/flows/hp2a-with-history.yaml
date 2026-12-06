@@ -2,6 +2,15 @@ appId: cc.agentlabs.opencode
 name: HP2a-with-history - history retention loaded, then 25MiB part
 ---
 - launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
 - scrollUntilVisible:
     element:
       text: "HP History Session"
@@ -40,10 +49,16 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
     element:
       text: ".*HP-TOOL25-BEGIN.*"
     timeout: 120000
-- scrollUntilVisible:
-    element:
-      text: ".*HP-TOOL25-END.*"
-    timeout: 120000
+- repeat:
+    times: 14
+    commands:
+      - swipe:
+          from:
+            id: "tool-detail-hp-part25-tHUGE"
+          direction: UP
+          duration: 300
+- assertVisible:
+    text: ".*HP-TOOL25-END.*"
 - takeScreenshot: hp2a-with-history-expanded
 - assertVisible:
     id: "chat-message-input"

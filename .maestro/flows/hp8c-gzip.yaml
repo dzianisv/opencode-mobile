@@ -2,6 +2,15 @@ appId: cc.agentlabs.opencode
 name: HP8c - A15c gzip fallback body over cap errors (decompressed count)
 ---
 - launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
 - scrollUntilVisible:
     element:
       text: "HP Part9 Session"

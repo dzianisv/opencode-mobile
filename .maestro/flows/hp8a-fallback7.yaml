@@ -1,7 +1,28 @@
 appId: cc.agentlabs.opencode
 name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
 ---
-- launchApp
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
 - scrollUntilVisible:
     element:
       text: "HP Part7 Session"
@@ -19,10 +40,16 @@ name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
     element:
       text: ".*HP-TOOL7-BEGIN.*"
     timeout: 120000
-- scrollUntilVisible:
-    element:
-      text: ".*HP-TOOL7-END.*"
-    timeout: 120000
+- repeat:
+    times: 14
+    commands:
+      - swipe:
+          from:
+            id: "tool-detail-hp-part7-tHUGE"
+          direction: UP
+          duration: 300
+- assertVisible:
+    text: ".*HP-TOOL7-END.*"
 - takeScreenshot: hp8a-fallback7
 - assertVisible:
     id: "chat-message-input"

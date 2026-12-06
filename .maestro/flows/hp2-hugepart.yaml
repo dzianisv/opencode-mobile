@@ -2,6 +2,15 @@ appId: cc.agentlabs.opencode
 name: HP2 - 100MiB tool part + Load full target hydration
 ---
 - launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
 - scrollUntilVisible:
     element:
       text: "HP Huge Part Session"
@@ -22,10 +31,16 @@ name: HP2 - 100MiB tool part + Load full target hydration
     element:
       text: ".*HP-TOOL-BEGIN.*"
     timeout: 120000
-- scrollUntilVisible:
-    element:
-      text: ".*HP-TOOL-END.*"
-    timeout: 120000
+- repeat:
+    times: 14
+    commands:
+      - swipe:
+          from:
+            id: "tool-detail-hp-hugepart-tHUGE"
+          direction: UP
+          duration: 300
+- assertVisible:
+    text: ".*HP-TOOL-END.*"
 - takeScreenshot: hp2-hugepart-expanded
 # Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
 # stays truncated at 100 MiB, BEGIN/END must remain reachable.
@@ -40,10 +55,16 @@ name: HP2 - 100MiB tool part + Load full target hydration
     visible:
       id: "part-truncated-hp-hugepart-tHUGE"
     timeout: 180000
-- scrollUntilVisible:
-    element:
-      text: ".*HP-TOOL-END.*"
-    timeout: 180000
+- repeat:
+    times: 14
+    commands:
+      - swipe:
+          from:
+            id: "tool-detail-hp-hugepart-tHUGE"
+          direction: UP
+          duration: 300
+- assertVisible:
+    text: ".*HP-TOOL-END.*"
 - takeScreenshot: hp2-hugepart-loaded
 - assertVisible:
     id: "chat-message-input"

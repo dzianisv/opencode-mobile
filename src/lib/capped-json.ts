@@ -1494,7 +1494,11 @@ export async function parseCappedStream(
     if (bytesRead > READ_ABORT_BYTES) {
       throw new CappedParseError("read-abort", `read abort at ${bytesRead} bytes`)
     }
-    parser.feed(decoder.decode(chunk, { stream: true }))
+    // Decode+feed in bounded pieces: a single huge transport chunk
+    // must not materialize as one giant string + buffer copy.
+    for (let off = 0; off < chunk.byteLength; off += 256 * 1024) {
+      parser.feed(decoder.decode(chunk.subarray(off, off + 256 * 1024), { stream: true }))
+    }
   }
   parser.feed(decoder.decode())
   const result = parser.finish()
