@@ -1,0 +1,27 @@
+appId: cc.agentlabs.opencode
+name: HP2 - single 100MiB tool part in latest page (byte-bound discriminator)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Huge Part Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Huge Part Session"
+- extendedWaitUntil:
+    visible:
+      text: "HP-HUGEPART-BEGIN the tool output below is 100 MiB"
+    timeout: 180000
+- takeScreenshot: hp2-hugepart-open
+- assertVisible:
+    id: "chat-message-input"
+- tapOn:
+    text: "HP huge bash output"
+- extendedWaitUntil:
+    visible:
+      text: "HP-TOOL-BEGIN"
+    timeout: 60000
+- takeScreenshot: hp2-hugepart-expanded
+- assertVisible:
+    id: "chat-message-input"
+- back

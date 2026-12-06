@@ -1,0 +1,116 @@
+name: Validate 331 huge-part (continuation discriminator)
+
+# #331 continuation: does v0.4.29 (7e97b15) survive a single huge part inside
+# one bounded page? Seeds a 172 MiB history (bound re-proof), a 100 MiB
+# single tool part, and a 30 MiB single text part against
+# tests/fixtures/mock-331-hugepart-server.mjs. App code is main 7e97b15
+# unchanged; only validation files differ. Evidence (request log, meminfo
+# samples, logcat) grades OPENCODE-MOBILE-13 hypothesis (a) vs (b).
+
+on:
+  push:
+    branches: [validate/331-hugepart-20261206]
+  workflow_dispatch: {}
+
+jobs:
+  validate-331-hugepart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Add emulator to PATH
+        run: echo "$ANDROID_HOME/emulator" >> $GITHUB_PATH
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Purge stale generated sources
+        run: rm -rf android/app/build/generated android/build/generated android/app/build/intermediates
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies & build APK
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          npm install --legacy-peer-deps
+          npx expo prebuild --platform android --no-install
+          keytool -genkey -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cd android && ./gradlew assembleRelease
+
+      - name: Record APK identity
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          sha256sum "$APK"
+          AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}" -path '*/build-tools/*/aapt2' -type f 2>/dev/null | sort -V | tail -1)
+          "$AAPT2" dump badging "$APK" | head -3
+          "$AAPT2" dump badging "$APK" | grep -q "package: name='cc.agentlabs.opencode'"
+
+      - name: Start huge-part mock server
+        run: |
+          nohup node tests/fixtures/mock-331-hugepart-server.mjs --port 4105 > /tmp/mock-hp.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -s http://127.0.0.1:4105/__hp/stats > /dev/null; then echo "mock up"; break; fi
+            sleep 3
+          done
+          curl -s http://127.0.0.1:4105/__hp/stats
+          cat /tmp/mock-hp.log | head -5
+
+      - name: Run huge-part flows on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: bash scripts/run-hugepart.sh
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hugepart-331-screenshots-${{ github.run_number }}
+          path: artifacts/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Upload diagnostics (flows + logcat + meminfo + requests)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hugepart-331-diag-${{ github.run_number }}
+          path: artifacts/diag/
+          if-no-files-found: warn

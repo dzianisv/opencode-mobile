@@ -1,0 +1,27 @@
+appId: cc.agentlabs.opencode
+name: HP3 - single 30MiB text part (markdown render stress)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Huge Text Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Huge Text Session"
+- extendedWaitUntil:
+    visible:
+      text: "HP-TEXT-BEGIN"
+    timeout: 180000
+- takeScreenshot: hp3-hugetext-open
+- assertVisible:
+    id: "chat-message-input"
+- swipe:
+    direction: UP
+    duration: 400
+- swipe:
+    direction: UP
+    duration: 400
+- takeScreenshot: hp3-hugetext-scrolled
+- assertVisible:
+    id: "chat-message-input"
+- back
