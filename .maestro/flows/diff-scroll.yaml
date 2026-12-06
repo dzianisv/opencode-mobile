@@ -223,12 +223,16 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
       text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
     timeout: 15000
 - takeScreenshot: diffscroll-S7_large_tail_after_expand
+# Speed 60, not 100: Maestro maps speed to swipe duration (100 -> 1ms),
+# and a 1ms swipe never engages the list's drag handling — the viewport
+# stays parked on the tail no matter how long the scroll runs. At speed
+# 60 (401ms swipes) each swipe moves roughly a viewport and a half.
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
     direction: UP
-    timeout: 240000
-    speed: 100
+    timeout: 300000
+    speed: 60
     centerElement: true
 - takeScreenshot: diffscroll-S8_large_long_line_chunked
 - scrollUntilVisible:
@@ -236,7 +240,7 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
       text: ".*ZZZ_LARGE_MID_ZZZ.*"
     direction: UP
     timeout: 120000
-    speed: 80
+    speed: 60
     centerElement: true
 - assertVisible:
     text: ".*ZZZ_LARGE_MID_ZZZ.*"
