@@ -12,12 +12,27 @@
 // expo/fetch provides WinterCG-compliant fetch with ReadableStream support for SSE
 import { fetch as expoFetch } from "expo/fetch"
 import { buildRequestHeaders } from "./headers"
-import { SSEParser, SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { SSEParser, SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE, SSE_OVERSIZE_DROPPED_EVENT_TYPE } from "./sse"
 import { apiErrorFor } from "./api-error"
 import { loadSessionList } from "./session-list"
 import type { FileRoot } from "./file-roots"
+import { CappedParseError, parseCappedStream, parseCappedString, type TargetScope, type TruncationIndex } from "./capped-json"
+import {
+  ERROR_TEXT_SLICE,
+  ResponseTooLargeError,
+  cappedBodyChunks,
+  readTextCapped,
+  readTextPrefix,
+  setGuardedFetchImpl,
+  withGuardedFetch,
+} from "./guarded-fetch"
+import { capMessageInfo, capMessageWithParts, capPart, type PartTruncationInfo } from "./part-caps"
+import { enforcePageBudget, toCarrier } from "./message-merge"
 
 export { ApiAuthError, isAuthError } from "./api-error"
+
+// Guarded transport (#331 §1.6): every API body rides expo/fetch streaming.
+setGuardedFetchImpl(expoFetch as unknown as (url: string, init?: RequestInit) => Promise<Response>)
 
 export interface ClientConfig {
   baseUrl: string
@@ -87,6 +102,8 @@ export interface Message {
 export interface MessageWithParts {
   info: Message
   parts: Part[]
+  /** Parts dropped by the 256-parts cap / page ladder at shaping (#331). */
+  droppedPartCount?: number
 }
 
 // Bounded message paging (#331) — same contract as sdk.ts (v2). `limit`
@@ -99,6 +116,9 @@ export interface MessagesPageParams {
   cursor?: string
   anchorID?: string
   loadedChatCount?: number
+  // Fallback load-older only (#331 §4): fetched copies of these ids shape
+  // to id+time carriers inside the `win:` branch.
+  loadedIDs?: ReadonlySet<string>
 }
 
 export interface MessagesPageResult {
@@ -147,6 +167,14 @@ export interface Part {
   mime?: string
   url?: string
   filename?: string
+  // Byte-bound truncation marker (#331), same shape as sdk.ts Part.
+  truncated?: {
+    originalBytes: number
+    headChars?: number
+    stub?: boolean
+    inputTruncated?: boolean
+    droppedNodes?: number
+  }
 }
 
 export interface Agent {
@@ -258,38 +286,124 @@ async function request<T>(
 ): Promise<T> {
   const url = `${config.baseUrl}${path}`
   const headers = { ...createHeaders(config), ...options.headers }
-  const response = await fetchWithTimeout(
-    url,
-    {
-      ...options,
-      headers,
-    },
-    timeoutMs,
-  )
-
-  if (!response.ok) {
-    const error = await response.text()
-    throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
-  }
-
-  return response.json()
+  // Guarded read (#331 §1.5/§1.6): body-spanning timer, 16 MiB capped
+  // success body, 64 KiB error prefix (8 Ki retained in the message).
+  return withGuardedFetch(url, { ...options, headers }, timeoutMs ?? REQUEST_TIMEOUT_MS, async (response) => {
+    if (!response.ok) {
+      const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+      throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+    }
+    const body = await readTextCapped(response)
+    if (!body) return undefined as T
+    return JSON.parse(body) as T
+  })
 }
 
-// Header-aware variant of request(): message paging reads the
-// X-Next-Cursor response header, which request() discards.
-async function requestWithHeaders<T>(
+// --- capped message-row fetching (#331 §1.1) ---------------------------------
+
+function partTruncFromIndex(
+  trunc: TruncationIndex | undefined,
+  prefix: Array<string | number>,
+  part: Part,
+): PartTruncationInfo | undefined {
+  if (!trunc) return undefined
+  const at = (path: Array<string | number>) => trunc.get(JSON.stringify(path))
+  let originalBytes = 0
+  let inputTruncated = false
+  let primaryMeta = at([...prefix, "text"])
+  if (part.type === "tool" && typeof part.state?.output === "string") {
+    primaryMeta = at([...prefix, "state", "output"]) ?? primaryMeta
+  }
+  let filePlaceholder = false
+  for (const [key, meta] of trunc) {
+    const path = JSON.parse(key) as Array<string | number>
+    if (!prefix.every((seg, i) => path[i] === seg)) continue
+    originalBytes += meta.originalBytes
+    const rest = path.slice(prefix.length)
+    if (rest[0] === "state" && rest[1] === "input") inputTruncated = true
+    if (part.type === "file" && rest.length === 1 && rest[0] === "url") filePlaceholder = true
+  }
+  if (originalBytes === 0 && !primaryMeta) return undefined
+  return { primaryMeta, originalBytes, inputTruncated: inputTruncated || undefined, filePlaceholder: filePlaceholder || undefined }
+}
+
+function shapeV1Row(
+  row: MessageWithParts,
+  trunc?: TruncationIndex,
+  opts?: { targetPartID?: string; targetMessage?: boolean },
+): MessageWithParts {
+  const partTrunc = new Map<string, PartTruncationInfo>()
+  ;(row.parts ?? []).forEach((part, i) => {
+    const info = partTruncFromIndex(trunc, ["parts", i], part)
+    if (info) partTrunc.set(part.id, info)
+  })
+  const capped = capMessageWithParts(row.info as never, (row.parts ?? []) as never, {
+    partTrunc,
+    targetPartID: opts?.targetPartID,
+    targetMessage: opts?.targetMessage,
+  })
+  return { info: capped.info as never, parts: capped.parts as never, droppedPartCount: capped.droppedPartCount }
+}
+
+interface V1RowsResult {
+  rows: MessageWithParts[]
+  headers: Headers
+  rowCount: number
+  bytesRead: number
+  newest: { time: number; id: string } | null
+  oldest: { time: number; id: string } | null
+}
+
+async function fetchMessageRows(
   config: ClientConfig,
   path: string,
-  options: RequestInit = {},
-): Promise<{ data: T; headers: Headers }> {
+  opts?: { target?: TargetScope; loadedIDs?: ReadonlySet<string>; sessionID?: string },
+): Promise<V1RowsResult> {
   const url = `${config.baseUrl}${path}`
-  const headers = { ...createHeaders(config), ...options.headers }
-  const response = await fetchWithTimeout(url, { ...options, headers })
-  if (!response.ok) {
-    const error = await response.text()
-    throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+  const headers = createHeaders(config)
+  try {
+    return await withGuardedFetch(url, { headers }, REQUEST_TIMEOUT_MS, async (response) => {
+      if (!response.ok) {
+        const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+        throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+      }
+      const rows: MessageWithParts[] = []
+      const shapedRows: MessageWithParts[] = []
+      let newest: V1RowsResult["newest"] = null
+      let oldest: V1RowsResult["oldest"] = null
+      const result = await parseCappedStream(cappedBodyChunks(response), {
+        target: opts?.target,
+        onMessageRow: (row, trunc) => {
+          const raw = row as MessageWithParts
+          const key = { time: raw.info?.time?.created ?? 0, id: raw.info?.id ?? "" }
+          if (!newest || key.time > newest.time || (key.time === newest.time && key.id > newest.id)) newest = key
+          if (!oldest || key.time < oldest.time || (key.time === oldest.time && key.id < oldest.id)) oldest = key
+          // Fallback carriers (#331 §4): loaded ids shape to id+time only.
+          if (opts?.loadedIDs?.has(raw.info.id)) {
+            rows.push(toCarrier(raw as never, opts.sessionID ?? raw.info.sessionID) as never)
+            return
+          }
+          const isTarget = opts?.target?.messageID === raw.info.id
+          const shaped = shapeV1Row(raw, trunc, {
+            targetMessage: isTarget,
+            targetPartID: isTarget ? opts?.target?.partID : undefined,
+          })
+          shapedRows.push(shaped)
+          const capped = enforcePageBudget(shapedRows as never, opts?.target?.messageID) as unknown as MessageWithParts[]
+          shapedRows.splice(0, shapedRows.length, ...capped)
+          rows.push(shaped)
+        },
+      })
+      // Fold page-ladder results back into row order (carriers untouched).
+      const cappedById = new Map(shapedRows.map((r) => [r.info.id, r]))
+      const out = rows.map((r) => cappedById.get(r.info.id) ?? r)
+      return { rows: out, headers: response.headers, rowCount: result.rowCount, bytesRead: result.bytesRead, newest, oldest }
+    })
+  } catch (err) {
+    if (err instanceof ResponseTooLargeError) throw new Error("response too large")
+    if (err instanceof CappedParseError) throw new Error(`Failed to parse messages page: ${err.kind}`)
+    throw err
   }
-  return { data: (await response.json()) as T, headers: response.headers }
 }
 
 // Next-page cursor from response headers: X-Next-Cursor first, then a
@@ -304,32 +418,6 @@ function nextCursorFromHeaders(headers: Headers): string | null {
     if (match) return decodeURIComponent(match[1])
   }
   return null
-}
-
-async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Response> {
-  const parentSignal = options.signal
-  if (parentSignal?.aborted) throw new Error("Request aborted")
-
-  const controller = new AbortController()
-  let timedOut = false
-  const timeout = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const onParentAbort = () => controller.abort()
-  parentSignal?.addEventListener("abort", onParentAbort)
-
-  try {
-    return await fetch(url, { ...options, signal: controller.signal })
-  } catch (error) {
-    if (timedOut) {
-      throw new Error(`Request timed out after ${timeoutMs}ms`)
-    }
-    throw error
-  } finally {
-    clearTimeout(timeout)
-    parentSignal?.removeEventListener("abort", onParentAbort)
-  }
 }
 
 export function createV1Client(config: ClientConfig) {
@@ -408,15 +496,39 @@ export function createV1Client(config: ClientConfig) {
             // comment and heartbeats are comments, so a quiet v1 server
             // would otherwise never yield anything either (Finding 1).
             let yielded = 0
-            for (const data of parser.push(decoder.decode(value, { stream: true }))) {
+            const pushed = parser.push(decoder.decode(value, { stream: true }))
+            if (pushed.oversizeDropped) {
+              yield { type: SSE_OVERSIZE_DROPPED_EVENT_TYPE, properties: {} }
+              yielded++
+            }
+            for (const data of pushed.payloads) {
               try {
-                yield JSON.parse(data)
+                // Capped payload parse + yield-side caps (#331 §5):
+                // CappedParseError reconciles via the sentinel.
+                const parsed = parseCappedString(data)
+                const event = parsed.value as Event
+                const props = (event.properties ?? {}) as Record<string, unknown>
+                if (event.type === "message.updated" && props.info) {
+                  props.info = capMessageInfo(props.info as never)
+                }
+                if (event.type === "message.part.updated" && props.part) {
+                  const part = props.part as Part
+                  props.part = capPart(part as never, {
+                    trunc: partTruncFromIndex(parsed.truncations, ["properties", "part"], part),
+                  })
+                }
+                yield event
                 yielded++
               } catch (err) {
-                console.warn("[SSE] Failed to parse event", {
-                  length: data.length,
-                  error: err instanceof Error ? err.message : String(err),
-                })
+                if (err instanceof CappedParseError) {
+                  yield { type: SSE_OVERSIZE_DROPPED_EVENT_TYPE, properties: {} }
+                  yielded++
+                } else {
+                  console.warn("[SSE] Failed to parse event", {
+                    length: data.length,
+                    error: err instanceof Error ? err.message : String(err),
+                  })
+                }
               }
             }
             if (yielded === 0) {
@@ -476,16 +588,24 @@ export function createV1Client(config: ClientConfig) {
         loadSessionList(
           {
             getExperimental: async (): Promise<Session[] | null> => {
-              const response = await fetchWithTimeout(`${config.baseUrl}/experimental/session`, {
-                headers: createHeaders(config),
-              })
-              // Older servers lack this route — signal fallback to legacy /session.
-              if (response.status === 404) return null
-              if (!response.ok) {
-                const body = await response.text()
-                throw apiErrorFor(response.status, `API Error: ${response.status} - ${body}`)
-              }
-              return response.json()
+              return withGuardedFetch(
+                `${config.baseUrl}/experimental/session`,
+                { headers: createHeaders(config) },
+                REQUEST_TIMEOUT_MS,
+                async (response) => {
+                  // Older servers lack this route — signal fallback to legacy /session.
+                  if (response.status === 404) {
+                    await readTextPrefix(response)
+                    return null
+                  }
+                  if (!response.ok) {
+                    const body = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+                    throw apiErrorFor(response.status, `API Error: ${response.status} - ${body}`)
+                  }
+                  const body = await readTextCapped(response)
+                  return body ? (JSON.parse(body) as Session[]) : []
+                },
+              )
             },
             getLegacy: (query) => request<Session[]>(config, `/session${query}`),
           },
@@ -529,42 +649,90 @@ export function createV1Client(config: ClientConfig) {
         if (cursor?.startsWith("win:")) {
           const window = Number.parseInt(cursor.slice(4), 10)
           const fetchLimit = (Number.isFinite(window) && window > 0 ? window : 0) + limit
-          const data = await request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${fetchLimit}`)
-          const messages = data || []
-          const full = messages.length >= fetchLimit
-          return { messages, nextCursor: full ? `win:${messages.length}` : null }
+          const { rows, rowCount } = await fetchMessageRows(config, `/session/${sessionID}/message?limit=${fetchLimit}`, {
+            loadedIDs: params.loadedIDs,
+            sessionID,
+          })
+          const full = rowCount >= fetchLimit
+          return { messages: rows, nextCursor: full ? `win:${rowCount}` : null }
         }
 
         const query = new URLSearchParams()
         query.set("limit", String(limit))
         // `before` requires `limit` upstream — always sent together.
         if (cursor) query.set("before", cursor)
-        const { data, headers } = await requestWithHeaders<MessageWithParts[]>(
-          config,
-          `/session/${sessionID}/message?${query.toString()}`,
-        )
-        const messages = data || []
+        const { rows, headers, rowCount } = await fetchMessageRows(config, `/session/${sessionID}/message?${query.toString()}`)
         const serverCursor = nextCursorFromHeaders(headers)
-        if (serverCursor) return { messages, nextCursor: serverCursor }
+        if (serverCursor) return { messages: rows, nextCursor: serverCursor }
         if (cursor) {
           // Cursor mode was already established by a previous page's
           // header; no header now means the timeline is exhausted.
-          return { messages, nextCursor: null }
+          return { messages: rows, nextCursor: null }
         }
-        if (messages.length >= limit) {
+        if (rowCount >= limit) {
           // Full page, no cursor header, no cursor sent: pre-cursor
           // server. This response is the first fallback window.
-          return { messages, nextCursor: `win:${messages.length}` }
+          return { messages: rows, nextCursor: `win:${rowCount}` }
         }
-        return { messages, nextCursor: null }
+        return { messages: rows, nextCursor: null }
+      },
+
+      // Load-full page location (#331 §2.4): cursor chain from the
+      // latest page with range early-exit; fallback fetches
+      // newerCount + pageSize in one window. 64 MiB cumulative budget.
+      pageContaining: async (
+        sessionID: string,
+        messageID: string,
+        opts: { targetTime: number; targetPartID?: string; loadedChatCount?: number; newerCount?: number },
+      ): Promise<MessagesPageResult & { found: boolean }> => {
+        const pageSize = 25
+        const target: TargetScope = { messageID, partID: opts.targetPartID, headChars: 3 * 1024 * 1024, tailChars: 1024 * 1024 }
+        const cmp = (k: { time: number; id: string } | null) =>
+          !k ? 0 : k.time !== opts.targetTime ? k.time - opts.targetTime : k.id < messageID ? -1 : k.id > messageID ? 1 : 0
+        const first = await fetchMessageRows(config, `/session/${sessionID}/message?limit=${pageSize}`, { target })
+        let bytes = first.bytesRead
+        if (first.rows.some((r) => r.info.id === messageID)) {
+          return { messages: first.rows, nextCursor: nextCursorFromHeaders(first.headers), found: true }
+        }
+        const serverCursor = nextCursorFromHeaders(first.headers)
+        if (!serverCursor) {
+          if (first.rowCount < pageSize) return { messages: [], nextCursor: null, found: false }
+          // Fallback window provably contains the target.
+          const fetchLimit = (opts.newerCount ?? 0) + pageSize
+          const win = await fetchMessageRows(config, `/session/${sessionID}/message?limit=${fetchLimit}`, { target })
+          const found = win.rows.some((r) => r.info.id === messageID)
+          return found
+            ? { messages: win.rows, nextCursor: win.rowCount >= fetchLimit ? `win:${win.rowCount}` : null, found: true }
+            : { messages: [], nextCursor: null, found: false }
+        }
+        if (cmp(first.newest) < 0 || cmp(first.oldest) <= 0) return { messages: [], nextCursor: null, found: false }
+        let cursor: string | null = serverCursor
+        const cap = Math.max(50, Math.ceil((opts.loadedChatCount ?? 0) / pageSize) + 10)
+        for (let page = 0; page < cap && cursor; page++) {
+          const body = await fetchMessageRows(
+            config,
+            `/session/${sessionID}/message?limit=${pageSize}&before=${encodeURIComponent(cursor)}`,
+            { target },
+          )
+          bytes += body.bytesRead
+          if (bytes > 64 * 1024 * 1024) return { messages: [], nextCursor: null, found: false }
+          if (body.rowCount === 0) return { messages: [], nextCursor: null, found: false }
+          if (body.rows.some((r) => r.info.id === messageID)) {
+            return { messages: body.rows, nextCursor: nextCursorFromHeaders(body.headers), found: true }
+          }
+          if (cmp(body.newest) < 0 || cmp(body.oldest) <= 0) return { messages: [], nextCursor: null, found: false }
+          cursor = nextCursorFromHeaders(body.headers)
+        }
+        return { messages: [], nextCursor: null, found: false }
       },
 
       // Latest `limit` chat messages, oldest-first (v1 latest-N is
       // oldest-first server-side). Bounded: limit is required and
       // clamped to 1-200, so 0 ("all" upstream) is never sent.
-      messages: (sessionID: string, params: { limit: number }) => {
+      messages: async (sessionID: string, params: { limit: number }) => {
         const limit = clampPageLimit(params.limit)
-        return request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${limit}`)
+        const { rows } = await fetchMessageRows(config, `/session/${sessionID}/message?limit=${limit}`)
+        return rows
       },
 
       // Sends a message and returns the response
@@ -581,16 +749,13 @@ export function createV1Client(config: ClientConfig) {
         const url = `${config.baseUrl}/session/${sessionID}/prompt_async`
         const headers = createHeaders(config)
         const body = JSON.stringify(params)
-        const response = await fetchWithTimeout(url, {
-          method: "POST",
-          headers,
-          body,
+        await withGuardedFetch(url, { method: "POST", headers, body }, REQUEST_TIMEOUT_MS, async (response) => {
+          if (!response.ok) {
+            const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+            throw new Error(`Failed to send message: ${response.status} - ${error}`)
+          }
+          await readTextPrefix(response)
         })
-
-        if (!response.ok) {
-          const error = await response.text()
-          throw new Error(`Failed to send message: ${response.status} - ${error}`)
-        }
       },
 
       command: async (
@@ -607,16 +772,18 @@ export function createV1Client(config: ClientConfig) {
         const url = `${config.baseUrl}/session/${sessionID}/command`
         const headers = createHeaders(config)
 
-        const response = await fetchWithTimeout(url, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ ...params, sessionID }),
-        })
-
-        if (!response.ok) {
-          const error = await response.text()
-          throw new Error(`Failed to run command: ${response.status} - ${error}`)
-        }
+        await withGuardedFetch(
+          url,
+          { method: "POST", headers, body: JSON.stringify({ ...params, sessionID }) },
+          REQUEST_TIMEOUT_MS,
+          async (response) => {
+            if (!response.ok) {
+              const error = (await readTextPrefix(response)).slice(0, ERROR_TEXT_SLICE)
+              throw new Error(`Failed to run command: ${response.status} - ${error}`)
+            }
+            await readTextPrefix(response)
+          },
+        )
       },
 
       abort: (sessionID: string) => request<boolean>(config, `/session/${sessionID}/abort`, { method: "POST" }),

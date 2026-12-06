@@ -49,6 +49,7 @@ import { useAuth } from "../../src/stores/auth"
 import { useCatalog } from "../../src/stores/catalog"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
+import { COMPOSER_MAX_LENGTH } from "../../src/lib/prompt-from-parts"
 import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
@@ -180,6 +181,9 @@ export default function SessionScreen() {
   const isLoading = useSessions((s) => s.isLoading)
   const loadingMore = useSessions((s) => s.loadingMore)
   const hasMore = useSessions((s) => s.hasMore)
+  const droppedParts = useSessions((s) => s.droppedParts)
+  const historyLimited = useSessions((s) => s.historyLimited)
+  const couldntLoad = useSessions((s) => s.couldntLoad)
   const error = useSessions((s) => s.error)
   const selectSession = useSessions((s) => s.selectSession)
   const sendMessage = useSessions((s) => s.sendMessage)
@@ -526,7 +530,12 @@ export default function SessionScreen() {
 
   const applyRevertResult = useCallback((result: Awaited<ReturnType<typeof revertToMessage>>) => {
     if (!result.ok) {
-      if (result.reason === "unsupported") {
+      if (result.reason === "too-large") {
+        // Byte-bound guard (#331 §2.6): the server-side revert stands,
+        // but the composer is left untouched — prefilling a truncated
+        // prefix would silently lose the unloaded content on resend.
+        Alert.alert(t("session.alerts.editFailedTitle"), t("session.revertTooLarge"))
+      } else if (result.reason === "unsupported") {
         Alert.alert(t("session.alerts.notSupportedTitle"), t("session.alerts.notSupportedMessage"))
       } else if (result.reason === "auth") {
         Alert.alert(t("session.alerts.revertAuthFailedTitle"), t("session.alerts.revertAuthFailedMessage"))
@@ -554,16 +563,26 @@ export default function SessionScreen() {
   // just text parts. Stable so MessageBubble's memo comparator can bail early.
   const openSelectTextSheet = useCallback(
     (messageID: string) => {
-      const messageParts = useSessions.getState().parts[messageID] || []
+      const state = useSessions.getState()
+      const messageParts = state.parts[messageID] || []
       setTextSheet(
-        messagePartsToSelectableText(messageParts, {
-          thinking: t("session.sheet.thinking"),
-          tool: t("session.sheet.tool"),
-          input: t("session.sheet.input"),
-          result: t("session.sheet.result"),
-          error: t("session.sheet.error"),
-          file: t("session.sheet.file"),
-        }),
+        messagePartsToSelectableText(
+          messageParts,
+          {
+            thinking: t("session.sheet.thinking"),
+            tool: t("session.sheet.tool"),
+            input: t("session.sheet.input"),
+            result: t("session.sheet.result"),
+            error: t("session.sheet.error"),
+            file: t("session.sheet.file"),
+            truncated: (size) => t("session.partTruncatedCopy", { size }),
+            stub: (size) => t("session.partStub", { size }),
+            fileTooLarge: (size) => t("session.imageTooLarge", { size }),
+            partsDropped: (count) => t("session.partsDropped", { count }),
+            sheetTruncated: t("session.sheetTruncated"),
+          },
+          state.droppedParts[messageID] ?? 0,
+        ),
       )
     },
     [t],
@@ -986,6 +1005,15 @@ export default function SessionScreen() {
     [],
   )
 
+  // Hydration actions (#331 §2.4): stable so MessageBubble's memo
+  // comparator bails on unchanged rows.
+  const loadFullPart = useCallback((messageID: string, partID: string) => {
+    void useSessions.getState().hydrateMessage(messageID, partID)
+  }, [])
+  const loadWholeMessage = useCallback((messageID: string) => {
+    void useSessions.getState().hydrateMessage(messageID)
+  }, [])
+
   const renderMessage = useCallback(
     ({ item }: { item: Row }) => (
       <MessageBubble
@@ -994,9 +1022,14 @@ export default function SessionScreen() {
         isDark={isDark}
         onSelectText={openSelectTextSheet}
         onEdit={startEditFlow}
+        droppedCount={droppedParts[item.message.id] ?? 0}
+        onLoadFull={loadFullPart}
+        onLoadPart={loadFullPart}
+        onLoadMessage={loadWholeMessage}
+        couldntLoad={couldntLoad}
       />
     ),
-    [isDark, openSelectTextSheet, startEditFlow],
+    [isDark, openSelectTextSheet, startEditFlow, droppedParts, couldntLoad, loadFullPart, loadWholeMessage],
   )
 
   // Stable footer element: identity changes only when the loading state
@@ -1008,8 +1041,17 @@ export default function SessionScreen() {
           <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />
           <Text style={[s.loadingMoreText, isDark && s.metaDark]}>{t("session.loadingOlder")}</Text>
         </View>
+      ) : historyLimited ? (
+        // History-truncation surface (#331 §4): older rows were dropped
+        // by retention or the fallback refused — say so at the top of
+        // the transcript instead of silently ending history.
+        <View style={s.loadingMore}>
+          <Text testID="history-limited" style={[s.loadingMoreText, isDark && s.metaDark]}>
+            {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
+          </Text>
+        </View>
       ) : null,
-    [loadingMore, isDark, t],
+    [loadingMore, historyLimited, isDark, t],
   )
 
   // Detect reconnecting → stable transition for the "Connected ✓" flash.
@@ -1385,6 +1427,7 @@ export default function SessionScreen() {
             flatListRef.current?.scrollToEnd({ animated: true })
           }}
           onClose={() => setShowInfo(false)}
+          historyLimited={historyLimited}
         />
 
         {/* Full-screen selectable text (message action sheet -> "Select text") */}
@@ -1676,7 +1719,7 @@ export default function SessionScreen() {
               editable={!speech.listening}
               multiline
               scrollEnabled
-              maxLength={10000}
+              maxLength={COMPOSER_MAX_LENGTH}
               testID="chat-message-input"
             />
             {/* Stop button: only when busy and no input */}

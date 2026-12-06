@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
+import { boundedStringify, displaySliceToolOutput, formatSize } from "../../lib/part-caps"
 import { DiffView } from "./DiffView"
 
 const TOOL_ICONS: Record<string, string> = {
@@ -34,9 +35,19 @@ function statusColor(status: string): string {
 
 // --- Tool-specific detail renderers ---
 
+// Display slice (#331 §3): every tool string renders at most 64 Ki
+// chars (head 32 + marker + tail 32); the marker names the truncation.
+// The slice replaces the old numberOfLines caps on detail texts: the
+// retained tail must stay reachable by scrolling, not ellipsized away.
+function useDisplaySlice(): (text: string) => string {
+  const { t } = useTranslation()
+  return (text: string) => displaySliceToolOutput(text, t("session.toolOutputTruncated", { size: formatSize(text.length) }))
+}
+
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
+  const slice = useDisplaySlice()
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
-  const out = typeof output === "string" ? output : undefined
+  const out = typeof output === "string" ? slice(output) : undefined
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
@@ -49,7 +60,7 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {out !== undefined && out.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={80}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {out}
           </Text>
         </View>
@@ -76,8 +87,10 @@ function ReadDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const slice = useDisplaySlice()
   const file = typeof input === "object" && input !== null ? (input as Record<string, unknown>).filePath : undefined
-  const content = typeof input === "object" && input !== null ? (input as Record<string, unknown>).content : undefined
+  const rawContent = typeof input === "object" && input !== null ? (input as Record<string, unknown>).content : undefined
+  const content = typeof rawContent === "string" ? slice(rawContent) : undefined
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -87,7 +100,7 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
       )}
       {typeof content === "string" && content.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {content}
           </Text>
         </View>
@@ -97,12 +110,14 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function EditDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
+  const slice = useDisplaySlice()
   const file = typeof input === "object" && input !== null ? (input as Record<string, unknown>).filePath : undefined
   const old = typeof input === "object" && input !== null ? (input as Record<string, unknown>).oldString : undefined
   const replacement =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).newString : undefined
 
-  // If we have old/new strings, show as diff
+  // If we have old/new strings, show as diff (inputs display-sliced,
+  // #331 §3 — the diff computation itself is bounded by the slice).
   if (typeof old === "string" && typeof replacement === "string") {
     return (
       <View style={s.detailSection}>
@@ -111,13 +126,13 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
             {file}
           </Text>
         )}
-        <DiffView before={old} after={replacement} isDark={isDark} />
+        <DiffView before={slice(old)} after={slice(replacement)} isDark={isDark} />
       </View>
     )
   }
 
   // Fallback: show raw output
-  const text = typeof output === "string" ? output : JSON.stringify(output, null, 2)
+  const text = slice(typeof output === "string" ? output : boundedStringify(output))
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -127,7 +142,7 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {text && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {text}
           </Text>
         </View>
@@ -137,12 +152,14 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
 }
 
 function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
-  const patch = typeof input === "object" && input !== null ? (input as Record<string, unknown>).patch : undefined
+  const slice = useDisplaySlice()
+  const rawPatch = typeof input === "object" && input !== null ? (input as Record<string, unknown>).patch : undefined
+  const patch = typeof rawPatch === "string" ? slice(rawPatch) : undefined
   return (
     <View style={s.detailSection}>
       {typeof patch === "string" && patch.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={60}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {patch}
           </Text>
         </View>
@@ -153,9 +170,10 @@ function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 
 function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const { t } = useTranslation()
+  const slice = useDisplaySlice()
   const pattern = typeof input === "object" && input !== null ? (input as Record<string, unknown>).pattern : undefined
   const path = typeof input === "object" && input !== null ? (input as Record<string, unknown>).path : undefined
-  const results = typeof output === "string" ? output : undefined
+  const results = typeof output === "string" ? slice(output) : undefined
   return (
     <View style={s.detailSection}>
       {typeof pattern === "string" && (
@@ -167,7 +185,7 @@ function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unk
       )}
       {results && results.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {results}
           </Text>
         </View>
@@ -190,15 +208,17 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 }
 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const slice = useDisplaySlice()
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
-  const prompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const rawPrompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const prompt = typeof rawPrompt === "string" ? slice(rawPrompt) : undefined
   return (
     <View style={s.detailSection}>
       {typeof description === "string" && <Text style={[s.detailMeta, isDark && s.detailMetaDark]}>{description}</Text>}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={20}>
+          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
             {prompt}
           </Text>
         </View>
@@ -210,9 +230,12 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
   const todos = typeof input === "object" && input !== null ? (input as Record<string, unknown>).todos : undefined
   if (!Array.isArray(todos)) return null
+  // Render cap (#331 §3): node budgets bound the array, but rows are
+  // still capped so a hostile list cannot flood the layout pass.
+  const shown = todos.slice(0, 100)
   return (
     <View style={s.detailSection}>
-      {todos.map((t, i) => {
+      {shown.map((t, i) => {
         const item = t as Record<string, unknown>
         const done = item.status === "completed"
         return (
@@ -233,19 +256,23 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function GenericDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
-  const text =
+  const slice = useDisplaySlice()
+  // Bounded stringify (#331 §3): ≤256 Ki total, per-string/array/object
+  // caps — never JSON.stringify on unbounded retained values.
+  const raw =
     typeof output === "string"
       ? output
       : output !== undefined && output !== null
-        ? JSON.stringify(output, null, 2)
+        ? boundedStringify(output)
         : typeof input === "object" && input !== null
-          ? JSON.stringify(input, null, 2)
+          ? boundedStringify(input)
           : undefined
+  const text = raw !== undefined ? slice(raw) : undefined
   if (!text || text.length === 0) return null
   return (
     <View style={s.detailSection}>
       <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-        <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
+        <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
           {text}
         </Text>
       </View>
@@ -257,6 +284,13 @@ function ToolDetail({ tool, isDark }: { tool: Part; isDark: boolean }) {
   const name = tool.tool || ""
   const input = tool.state?.input
   const output = tool.state?.output
+
+  // Truncated input (#331 §3): the tool-specific renderers read fields
+  // that may have been sliced away — dispatch to the generic bounded
+  // view before the tool-name switch.
+  if (tool.truncated?.inputTruncated) {
+    return <GenericDetail input={input} output={output} isDark={isDark} />
+  }
 
   switch (name) {
     case "bash":
@@ -310,9 +344,11 @@ function duration(start?: number, end?: number): string | null {
 interface Props {
   tool: Part
   isDark: boolean
+  // Load full / Load part (#331 §2.4) for truncated or stubbed tool parts.
+  onLoadFull?: (partID: string) => void
 }
 
-export function ToolCallCard({ tool, isDark }: Props) {
+export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const icon = (tool.tool && TOOL_ICONS[tool.tool]) || "extension-puzzle-outline"
@@ -359,6 +395,30 @@ export function ToolCallCard({ tool, isDark }: Props) {
           )}
         </View>
       </View>
+
+      {/* Truncation / stub affordance (#331 §2.5): always visible so a
+          bounded part never passes as complete. */}
+      {tool.truncated && (
+        <View
+          testID={tool.truncated.stub ? `part-stub-${tool.id}` : `part-truncated-${tool.id}`}
+          style={s.truncFooter}
+        >
+          <Text style={[s.truncText, isDark && s.truncTextDark]}>
+            {tool.truncated.stub
+              ? t("session.partStub", { size: formatSize(tool.truncated.originalBytes) })
+              : t("session.toolOutputTruncated", { size: formatSize(tool.truncated.originalBytes) })}
+          </Text>
+          {onLoadFull && (
+            <TouchableOpacity
+              onPress={() => onLoadFull(tool.id)}
+              hitSlop={8}
+              testID={tool.truncated.stub ? `part-load-${tool.id}` : `part-load-full-${tool.id}`}
+            >
+              <Text style={s.loadText}>{tool.truncated.stub ? t("session.loadPart") : t("session.loadFull")}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* Error banner */}
       {error && !expanded && <ErrorBanner message={error} isDark={isDark} />}
@@ -444,6 +504,12 @@ const s = StyleSheet.create({
   },
   codePteDark: { color: "#e5e5e5" },
   codePrompt: { color: "#8b5cf6", fontWeight: "700" },
+
+  // Truncation footer
+  truncFooter: { marginTop: 8 },
+  truncText: { fontSize: 12, color: "#666666" },
+  truncTextDark: { color: "#888888" },
+  loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 4 },
 
   // Todo
   todoRow: {

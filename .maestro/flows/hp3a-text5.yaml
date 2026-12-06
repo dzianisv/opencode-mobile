@@ -1,0 +1,29 @@
+appId: cc.agentlabs.opencode
+name: HP3a - 5MiB text part (BEGIN + marker + END)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Text5 Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Text5 Session"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-TEXT-BEGIN.*"
+    timeout: 60000
+- takeScreenshot: hp3a-text5-open
+- scrollUntilVisible:
+    element:
+      id: "part-truncated-hp-text5-pHUGE"
+    timeout: 180000
+- assertVisible:
+    text: ".*Truncated.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TEXT-END.*"
+    timeout: 180000
+- takeScreenshot: hp3a-text5-end
+- assertVisible:
+    id: "chat-message-input"
+- back

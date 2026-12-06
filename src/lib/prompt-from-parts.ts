@@ -18,3 +18,30 @@ export function extractPromptFromParts(parts: Part[] | undefined): PromptFromPar
   const files = list.filter((p) => p.type === "file")
   return { text, files }
 }
+
+// Composer length cap (mirrors the session screen's TextInput maxLength).
+export const COMPOSER_MAX_LENGTH = 10000
+
+// Revert prefill guard (#331 §2.6): prefill is skipped when it cannot
+// faithfully reproduce the original prompt — joined text over the
+// composer cap, any text/file part truncated or stubbed, a file
+// placeholder (payload not retained), or parts dropped by the
+// per-message cap. Without this, resending a kept prefix would
+// silently lose the unloaded middle or the dropped parts.
+export function isRevertTooLarge(parts: Part[] | undefined, droppedCount = 0): boolean {
+  if (droppedCount > 0) return true
+  const list = parts || []
+  let joined = 0
+  for (const part of list) {
+    if (part.type === "text") {
+      if (part.truncated) return true
+      joined += part.text?.length ?? 0
+      if (joined > COMPOSER_MAX_LENGTH) return true
+    }
+    if (part.type === "file") {
+      if (part.truncated) return true
+      if (!part.url) return true
+    }
+  }
+  return false
+}

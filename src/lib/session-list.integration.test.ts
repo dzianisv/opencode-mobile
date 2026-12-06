@@ -277,7 +277,7 @@ async function collectSse(
         if (done) break
         const text = decoder.decode(value, { stream: true })
         raw += text
-        for (const data of parser.push(text)) frames.push(JSON.parse(data) as Record<string, unknown>)
+        for (const data of parser.push(text).payloads) frames.push(JSON.parse(data) as Record<string, unknown>)
       }
     } catch {
       // Expected: aborting the fetch below rejects the pending read.

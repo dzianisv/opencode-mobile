@@ -1,34 +1,69 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
+import { formatSize } from "../../lib/part-caps"
+import type { Part } from "../../lib/sdk"
 
 interface Props {
   text: string
   isDark: boolean
+  // Byte-bound truncation affordance (#331 §3): 32 Ki reveal steps; the
+  // marker row appears once the reveal crosses into the retained tail.
+  truncated?: Part["truncated"]
+  partID?: string
+  onLoadFull?: (partID: string) => void
 }
 
-export function ReasoningBlock({ text, isDark }: Props) {
+const STEP = 32 * 1024
+
+export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
+  const [visible, setVisible] = useState(STEP)
+
+  useEffect(() => {
+    setVisible(STEP)
+  }, [partID])
+
+  const headChars = truncated && !truncated.stub ? truncated.headChars : undefined
+  const crossedHead = headChars !== undefined && visible > headChars
+  const shown = text.slice(0, visible)
 
   return (
-    <TouchableOpacity
-      style={[s.block, isDark && s.blockDark]}
-      onPress={() => setExpanded(!expanded)}
-      activeOpacity={0.7}
-    >
-      <View style={s.header}>
-        <Ionicons name="bulb-outline" size={14} color="#f59e0b" />
-        <Text style={[s.label, isDark && s.labelDark]}>{t("chat.reasoningBlock.label")}</Text>
-        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={isDark ? "#666666" : "#999999"} />
-      </View>
+    <View style={[s.block, isDark && s.blockDark]}>
+      <TouchableOpacity onPress={() => setExpanded(!expanded)} activeOpacity={0.7}>
+        <View style={s.header}>
+          <Ionicons name="bulb-outline" size={14} color="#f59e0b" />
+          <Text style={[s.label, isDark && s.labelDark]}>{t("chat.reasoningBlock.label")}</Text>
+          <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={isDark ? "#666666" : "#999999"} />
+        </View>
+      </TouchableOpacity>
       {expanded && (
-        <Text style={[s.text, isDark && s.textDark]} selectable>
-          {text}
-        </Text>
+        <>
+          <Text style={[s.text, isDark && s.textDark]} selectable>
+            {shown}
+          </Text>
+          {truncated && (crossedHead || visible >= text.length) && (
+            <View testID={partID ? `part-truncated-${partID}` : undefined} style={s.marker}>
+              <Text style={[s.markerText, isDark && s.markerTextDark]}>
+                {t("session.partTruncated", { size: formatSize(truncated.originalBytes) })}
+              </Text>
+              {partID && onLoadFull && (
+                <TouchableOpacity onPress={() => onLoadFull(partID)} hitSlop={8} testID={`part-load-full-${partID}`}>
+                  <Text style={s.loadText}>{t("session.loadFull")}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+          {visible < text.length && (
+            <TouchableOpacity onPress={() => setVisible((n) => n + STEP)} hitSlop={8} testID={partID ? `reasoning-show-more-${partID}` : undefined}>
+              <Text style={s.loadText}>{t("session.showMore")}</Text>
+            </TouchableOpacity>
+          )}
+        </>
       )}
-    </TouchableOpacity>
+    </View>
   )
 }
 
@@ -47,4 +82,8 @@ const s = StyleSheet.create({
   labelDark: { color: "#f59e0b" },
   text: { fontSize: 13, lineHeight: 20, color: "#78350f", marginTop: 8 },
   textDark: { color: "#d4a574" },
+  marker: { marginTop: 8 },
+  markerText: { fontSize: 12, color: "#92400e" },
+  markerTextDark: { color: "#d4a574" },
+  loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 6 },
 })

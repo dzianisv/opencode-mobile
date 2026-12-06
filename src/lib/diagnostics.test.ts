@@ -31,6 +31,9 @@ import { register } from "node:module"
 import http from "node:http"
 
 const stubs: Record<string, string> = {
+  // diagnostics.ts probes through expo/fetch (#331 §5) — redirect to the
+  // global fetch, mirroring session-list.integration.test.ts.
+  "expo/fetch": "export const fetch = globalThis.fetch;\n",
   "react-native":
     "export const Platform = { OS: 'android', Version: 34 };\n" +
     "export const Share = { share: async () => ({}) };\n",

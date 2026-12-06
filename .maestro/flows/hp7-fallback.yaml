@@ -1,0 +1,28 @@
+appId: cc.agentlabs.opencode
+name: HP7 - v1 fallback window refusal surfaces history-limited
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP History Session"
+    timeout: 30000
+- tapOn:
+    text: "HP History Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+# Fallback load-older re-downloads growing windows; past the 32 MiB
+# wire estimate the store refuses and surfaces history-limited instead
+# of fetching more.
+- scrollUntilVisible:
+    element:
+      id: "history-limited"
+    direction: DOWN
+    timeout: 900000
+- takeScreenshot: hp7-history-limited
+- assertVisible:
+    text: ".*Older history.*"
+- assertVisible:
+    id: "chat-message-input"
+- back

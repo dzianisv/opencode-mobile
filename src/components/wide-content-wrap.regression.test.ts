@@ -64,11 +64,16 @@ test("every logical line is rendered, so indentation and blank lines survive", (
 
 test("copying a code block copies the raw string, not the wrapped rendering", () => {
   const src = readComponent("markdown/CodeBlock.tsx")
-  assert.ok(src.includes("Clipboard.setStringAsync(code)"), "Copy must hand the clipboard the untouched code")
+  // Byte-bound (#331 §3): an untruncated block copies the untouched code;
+  // a truncated part's block appends the truncation marker line so a
+  // copied prefix can never pass as the full code.
+  assert.ok(
+    src.includes("Clipboard.setStringAsync(copyMarker ? `${code}\\n${copyMarker}` : code)"),
+    "Copy must hand the clipboard the untouched code, plus the truncation marker when truncated",
+  )
   const code = codeOnly(src)
-  const writes = code.match(/setStringAsync\([^)]*\)/g) || []
+  const writes = code.match(/setStringAsync\(/g) || []
   assert.equal(writes.length, 1, "exactly one clipboard write, from the Copy button")
-  assert.equal(writes[0], "setStringAsync(code)", "the clipboard must receive the untouched string")
 })
 
 test("both components gate selection through the shared, unit-tested helper", () => {

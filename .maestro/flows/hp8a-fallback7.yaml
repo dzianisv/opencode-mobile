@@ -1,0 +1,28 @@
+appId: cc.agentlabs.opencode
+name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Part7 Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Part7 Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-part7-tHUGE"
+    timeout: 120000
+- tapOn:
+    text: ".*HP part7 bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL7-BEGIN.*"
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL7-END.*"
+    timeout: 120000
+- takeScreenshot: hp8a-fallback7
+- assertVisible:
+    id: "chat-message-input"
+- back

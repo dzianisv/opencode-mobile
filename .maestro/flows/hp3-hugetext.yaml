@@ -1,0 +1,34 @@
+appId: cc.agentlabs.opencode
+name: HP3 - 30MiB text part (chunked render <=30s + Show more)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Huge Text Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Huge Text Session"
+# Render bound: first chunk (BEGIN) must appear within 30 s of the tap.
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-TEXT-BEGIN.*"
+    timeout: 30000
+- takeScreenshot: hp3-hugetext-open
+- assertVisible:
+    id: "markdown-show-more-hp-hugetext-pHUGE"
+- tapOn:
+    id: "markdown-show-more-hp-hugetext-pHUGE"
+- swipe:
+    direction: UP
+    duration: 400
+- swipe:
+    direction: UP
+    duration: 400
+- scrollUntilVisible:
+    element:
+      id: "part-truncated-hp-hugetext-pHUGE"
+    timeout: 180000
+- takeScreenshot: hp3-hugetext-scrolled
+- assertVisible:
+    id: "chat-message-input"
+- back
