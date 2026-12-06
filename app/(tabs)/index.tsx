@@ -72,9 +72,11 @@ function SessionItem({
     ])
   }
 
-  // Extract short directory name from session
-  const shortDir = session.directory ? session.directory.split("/").filter(Boolean).pop() : null
-
+  // Regular view shows mainly the session name (#294): the title plus one
+  // small recency line. Everything else lives where it already belongs —
+  // Rename/Delete in the long-press menu (#295), the directory in the group
+  // header / connection bar — so the per-row badge, file count and chevron
+  // (the same decoration repeated on every row) are gone.
   return (
     <TouchableOpacity
       style={[styles.sessionItem, isDark && styles.sessionItemDark]}
@@ -83,29 +85,13 @@ function SessionItem({
       testID={`session-item-${session.id}`}
     >
       <View style={styles.sessionContent}>
-        <View style={styles.sessionHeader}>
-          <Text style={[styles.sessionTitle, isDark && styles.textDark]} numberOfLines={1}>
-            {session.title || t("sessionsList.untitledSession")}
-          </Text>
-        </View>
-        <View style={styles.sessionMetaRow}>
-          <Text style={[styles.sessionMeta, isDark && styles.metaDark]}>
-            {formatTime(session.time.updated, t)}
-            {/* summary is always present but files defaults to 0 until the
-                server populates it — only show the count when it's meaningful,
-                matching the SessionInfo panel's `summary.files > 0` guard (#55) */}
-            {session.summary && session.summary.files > 0 &&
-              ` · ${t("sessionsList.filesCount", { count: session.summary.files })}`}
-          </Text>
-          {shortDir && (
-            <View style={styles.sessionDirBadge}>
-              <Ionicons name="folder-outline" size={12} color={isDark ? "#888888" : "#666666"} />
-              <Text style={[styles.sessionDirText, isDark && styles.metaDark]}>{shortDir}</Text>
-            </View>
-          )}
-        </View>
+        <Text style={[styles.sessionTitle, isDark && styles.textDark]} numberOfLines={1}>
+          {session.title || t("sessionsList.untitledSession")}
+        </Text>
+        <Text style={[styles.sessionMeta, isDark && styles.metaDark]}>
+          {formatTime(session.time.updated, t)}
+        </Text>
       </View>
-      <Ionicons name="chevron-forward" size={20} color={isDark ? "#666666" : "#999999"} />
     </TouchableOpacity>
   )
 }
@@ -116,6 +102,13 @@ function SessionItem({
 type ListRow =
   | { type: "header"; directory: string; shortName: string; count: number; collapsed: boolean }
   | { type: "session"; session: Session }
+
+// Module-level keyExtractor (#262): inline list props change identity per
+// render and re-run VirtualizedList's window update; the session list
+// keeps the same stable shape as the transcript list.
+function rowKeyExtractor(row: ListRow): string {
+  return row.type === "header" ? `dir:${row.directory}` : row.session.id
+}
 
 function GroupHeader({
   row,
@@ -163,6 +156,10 @@ export default function SessionsScreen() {
   const { t } = useTranslation()
   const [showNewSession, setShowNewSession] = useState(false)
   const [customDir, setCustomDir] = useState("")
+  // Directory choice is optional/advanced (#291): the modal opens showing
+  // only the server-default create action; the directory sections appear
+  // only when the user expands this toggle.
+  const [showDirectoryOptions, setShowDirectoryOptions] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [renaming, setRenaming] = useState<Session | null>(null)
   const [renameText, setRenameText] = useState("")
@@ -173,18 +170,24 @@ export default function SessionsScreen() {
   const creatingInFlight = useRef(false)
   const [serverProjects, setServerProjects] = useState<Project[]>([])
 
-  const { sessions, isLoading, error, loadSessions, createSession, deleteSession } = useSessions()
-  const {
-    activeConnection,
-    client,
-    currentProject,
-    serverHome,
-    refreshProject,
-    clientForDirectory,
-    switchDirectory,
-    addRecentDirectory,
-    recentDirectories,
-  } = useConnections()
+  // Selector-narrowed (#262 round 2 sibling sweep): whole-store
+  // subscriptions re-render the list on any store set(), including
+  // per-token churn from an open session.
+  const sessions = useSessions((s) => s.sessions)
+  const isLoading = useSessions((s) => s.isLoading)
+  const error = useSessions((s) => s.error)
+  const loadSessions = useSessions((s) => s.loadSessions)
+  const createSession = useSessions((s) => s.createSession)
+  const deleteSession = useSessions((s) => s.deleteSession)
+  const activeConnection = useConnections((s) => s.activeConnection)
+  const client = useConnections((s) => s.client)
+  const currentProject = useConnections((s) => s.currentProject)
+  const serverHome = useConnections((s) => s.serverHome)
+  const refreshProject = useConnections((s) => s.refreshProject)
+  const clientForDirectory = useConnections((s) => s.clientForDirectory)
+  const switchDirectory = useConnections((s) => s.switchDirectory)
+  const addRecentDirectory = useConnections((s) => s.addRecentDirectory)
+  const recentDirectories = useConnections((s) => s.recentDirectories)
   const authError = useEvents((s) => s.authError)
   const transport = useEvents((s) => s.transport)
   const reconnect = useEvents((s) => s.connect)
@@ -321,6 +324,21 @@ export default function SessionsScreen() {
     [deleteSession, t],
   )
 
+  const renderRow = useCallback(
+    ({ item: row }: { item: ListRow }) =>
+      row.type === "header" ? (
+        <GroupHeader row={row} isDark={isDark} onToggle={() => toggleGroup(row.directory)} />
+      ) : (
+        <SessionItem
+          session={row.session}
+          isDark={isDark}
+          onRename={() => handleRename(row.session)}
+          onDelete={() => handleDelete(row.session)}
+        />
+      ),
+    [isDark, toggleGroup, handleRename, handleDelete],
+  )
+
   const onCreateSession = async () => {
     if (creatingInFlight.current) return
     creatingInFlight.current = true
@@ -352,7 +370,7 @@ export default function SessionsScreen() {
         const dirClient = clientForDirectory(dir.trim())
         if (!dirClient) return
         try {
-          const session = await dirClient.session.create({})
+          const session = await dirClient.session.create({ directory: dir.trim() })
           addRecentDirectory(dir.trim())
           setShowNewSession(false)
           setCustomDir("")
@@ -431,8 +449,10 @@ export default function SessionsScreen() {
   }
 
   const onFabLongPress = () => {
-    // Show modal with more options
+    // Show modal with more options — always in the clean default view (#291):
+    // server-default create up front, directory choice collapsed.
     setCustomDir("")
+    setShowDirectoryOptions(false)
     setShowNewSession(true)
   }
 
@@ -558,21 +578,7 @@ export default function SessionsScreen() {
 
       <UpdateBanner isDark={isDark} />
 
-      <FlatList
-        data={rows}
-        keyExtractor={(row) => (row.type === "header" ? `dir:${row.directory}` : row.session.id)}
-        renderItem={({ item: row }) =>
-          row.type === "header" ? (
-            <GroupHeader row={row} isDark={isDark} onToggle={() => toggleGroup(row.directory)} />
-          ) : (
-            <SessionItem
-              session={row.session}
-              isDark={isDark}
-              onRename={() => handleRename(row.session)}
-              onDelete={() => handleDelete(row.session)}
-            />
-          )
-        }
+      <FlatList data={rows} keyExtractor={rowKeyExtractor} renderItem={renderRow}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? "#ffffff" : "#0a0a0a"} />
         }
@@ -630,6 +636,37 @@ export default function SessionsScreen() {
                 <Ionicons name="arrow-forward-circle" size={20} color={isDark ? "#8b5cf6" : "#6d28d9"} />
               </TouchableOpacity>
 
+              {/* Directory choice is optional/advanced (#291) — the modal
+                  defaults to creating in the server default directory; the
+                  sections below only appear when the user asks for a
+                  different directory. */}
+              <TouchableOpacity
+                style={[styles.projectRow, isDark && styles.projectRowDark, { marginTop: 16 }]}
+                onPress={() => {
+                  // Collapsing discards a typed-but-unsubmitted path, so the
+                  // footer button can never silently create in a directory
+                  // the user can no longer see.
+                  if (showDirectoryOptions) setCustomDir("")
+                  setShowDirectoryOptions(!showDirectoryOptions)
+                }}
+                disabled={isCreating}
+                testID="choose-different-directory-button"
+              >
+                <Ionicons name="folder-open-outline" size={18} color={isDark ? "#8b5cf6" : "#6d28d9"} />
+                <View style={styles.projectRowContent}>
+                  <Text style={[styles.projectRowName, isDark && styles.textDark]}>
+                    {t("sessionsList.newSessionModal.chooseDifferentDirectory")}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={showDirectoryOptions ? "chevron-down" : "chevron-forward"}
+                  size={16}
+                  color={isDark ? "#666666" : "#999999"}
+                />
+              </TouchableOpacity>
+
+              {showDirectoryOptions && (
+                <>
               {/* Recent projects */}
               {recentDirectories.length > 0 && (
                 <>
@@ -771,6 +808,8 @@ export default function SessionsScreen() {
                     <Text style={[styles.pathChipText, isDark && styles.pathChipTextDark]}>~/</Text>
                   </TouchableOpacity>
                 </View>
+              )}
+                </>
               )}
             </ScrollView>
 
@@ -978,12 +1017,6 @@ const styles = StyleSheet.create({
   sessionContent: {
     flex: 1,
   },
-  sessionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 2,
-  },
   sessionTitle: {
     fontSize: 16,
     fontWeight: "500",
@@ -995,24 +1028,6 @@ const styles = StyleSheet.create({
   },
   sessionMeta: {
     fontSize: 13,
-    color: "#666666",
-  },
-  sessionMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sessionDirBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#f5f5f5",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  sessionDirText: {
-    fontSize: 11,
     color: "#666666",
   },
   metaDark: {

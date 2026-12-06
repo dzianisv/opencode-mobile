@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next"
 import type { Client, FileEntry } from "../../lib/sdk"
 import { parentOf, nameOf } from "../../lib/path-utils"
 import { normalizeRoots, type FileRoot } from "../../lib/file-roots"
+import { boundForDisplay, chunkText } from "../../lib/text-bounds"
 
 interface Props {
   sheetRef: React.RefObject<BottomSheet | null>
@@ -201,7 +202,7 @@ export function DirectoryBrowserSheet({
             />
           </TouchableOpacity>
           <Text style={[s.path, isDark && s.dimDark]} numberOfLines={1} ellipsizeMode="head">
-            {browseDir || "…"}
+            {boundForDisplay(browseDir || "…", 1000)}
           </Text>
         </View>
       </View>
@@ -228,7 +229,7 @@ export function DirectoryBrowserSheet({
                 ]}
                 numberOfLines={1}
               >
-                {root.label}
+                {boundForDisplay(root.label, 200)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -270,7 +271,7 @@ export function DirectoryBrowserSheet({
               color={item.ignored ? (isDark ? "#555555" : "#bbbbbb") : isDark ? "#888888" : "#666666"}
             />
             <Text style={[s.rowLabel, isDark && s.white, item.ignored && s.rowLabelDim]} numberOfLines={1}>
-              {item.name}
+              {boundForDisplay(item.name, 500)}
             </Text>
             <Ionicons name="chevron-forward" size={16} color={isDark ? "#555555" : "#cccccc"} />
           </TouchableOpacity>
@@ -283,7 +284,13 @@ export function DirectoryBrowserSheet({
             </View>
           ) : error ? (
             <View style={s.centerBox}>
-              <Text style={s.errorText}>{error}</Text>
+              {/* Bounded split rendering (issue #335): server error strings
+                  are unbounded; chunks keep each measure bounded. */}
+              {chunkText(error).map((chunk, index) => (
+                <Text key={index} style={s.errorText}>
+                  {chunk}
+                </Text>
+              ))}
             </View>
           ) : null
         }

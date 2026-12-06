@@ -68,7 +68,8 @@
       "system": "Системный",
       "en": "English",
       "zhHans": "Simplified Chinese",
-      "ru": "Русский"
+      "ru": "Русский",
+      "ja": "Японский"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -88,10 +89,22 @@
     },
     "banners": {
       "reconnecting": "Переподключение… (попытка {{attempt}})",
+      "lastError": "Последняя ошибка: {{error}}",
       "connected": "Подключено ✓",
       "reverted": "Сообщение отменено — отправьте заново для подтверждения",
       "undo": "Отменить",
-      "dismiss": "Скрыть"
+      "dismiss": "Скрыть",
+      "errorNextAction": "Проверьте соединение с сервером и отправьте снова."
+    },
+    "nav": {
+      "previous": "Назад",
+      "next": "Далее",
+      "latest": "Последние",
+      "previousLabel": "Предыдущее сообщение",
+      "nextLabel": "Следующее сообщение",
+      "latestLabel": "Последнее сообщение",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "Сообщение {{current}} из {{total}}"
     },
     "sheet": {
       "thinking": "Размышления",
@@ -116,6 +129,7 @@
       "replace": "Заменить",
       "selectText": "Выделить текст",
       "copyAll": "Копировать всё",
+      "copy": "Копировать",
       "copied": "Скопировано"
     },
     "alerts": {
@@ -272,7 +286,6 @@
       "hoursAgo": "{{count}} ч назад",
       "daysAgo": "{{count}} дн назад"
     },
-    "filesCount": "Файлов: {{count}}",
     "actions": {
       "rename": "Переименовать"
     },
@@ -306,7 +319,8 @@
       "browseFoldersHint": "Просмотр файловой системы сервера",
       "enterPathLabel": "Ввести путь вручную",
       "createInButton": "Создать в {{dir}}",
-      "createSessionButton": "Создать сессию"
+      "createSessionButton": "Создать сессию",
+      "chooseDifferentDirectory": "Выбрать другую папку"
     },
     "renameModal": {
       "title": "Переименовать сессию"
@@ -432,8 +446,8 @@
     "sessionInfo": {
       "noUsageData": "Данных об использовании пока нет",
       "loading": "Загрузка...",
-      "loadAllMessages": "Загрузить все сообщения",
-      "jumpToBeginning": "К началу",
+      "loadOlderMessages": "Загрузить более ранние сообщения",
+      "jumpToBeginning": "К самому раннему загруженному",
       "pills": {
         "in": "Вх",
         "out": "Вых",

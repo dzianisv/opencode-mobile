@@ -68,7 +68,8 @@
       "system": "跟随系统",
       "en": "English",
       "zhHans": "简体中文",
-      "ru": "俄语"
+      "ru": "俄语",
+      "ja": "日语"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -88,10 +89,22 @@
     },
     "banners": {
       "reconnecting": "正在重新连接…（第 {{attempt}} 次尝试）",
+      "lastError": "上次错误：{{error}}",
       "connected": "已连接 ✓",
       "reverted": "消息已撤回 — 重新发送以确认",
       "undo": "撤销",
-      "dismiss": "忽略"
+      "dismiss": "忽略",
+      "errorNextAction": "请检查服务器连接，然后重新发送。"
+    },
+    "nav": {
+      "previous": "上一条",
+      "next": "下一条",
+      "latest": "最新",
+      "previousLabel": "上一条消息",
+      "nextLabel": "下一条消息",
+      "latestLabel": "最新消息",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "第 {{current}} 条，共 {{total}} 条"
     },
     "sheet": {
       "thinking": "思考过程",
@@ -116,6 +129,7 @@
       "replace": "替换",
       "selectText": "选择文本",
       "copyAll": "复制全部",
+      "copy": "复制",
       "copied": "已复制"
     },
     "alerts": {
@@ -272,7 +286,6 @@
       "hoursAgo": "{{count}} 小时前",
       "daysAgo": "{{count}} 天前"
     },
-    "filesCount": "{{count}} 个文件",
     "actions": {
       "rename": "重命名"
     },
@@ -306,7 +319,8 @@
       "browseFoldersHint": "浏览服务器的文件系统",
       "enterPathLabel": "手动输入路径",
       "createInButton": "在 {{dir}} 中创建",
-      "createSessionButton": "创建会话"
+      "createSessionButton": "创建会话",
+      "chooseDifferentDirectory": "选择其他目录"
     },
     "renameModal": {
       "title": "重命名会话"
@@ -432,8 +446,8 @@
     "sessionInfo": {
       "noUsageData": "暂无使用数据",
       "loading": "加载中...",
-      "loadAllMessages": "加载全部消息",
-      "jumpToBeginning": "跳转到开头",
+      "loadOlderMessages": "加载更早的消息",
+      "jumpToBeginning": "跳转到最早加载的消息",
       "pills": {
         "in": "输入",
         "out": "输出",

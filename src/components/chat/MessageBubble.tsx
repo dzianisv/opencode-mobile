@@ -1,12 +1,13 @@
 import { memo } from "react"
 import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
-import { Markdown } from "../markdown"
+import { Markdown, LinkifiedText } from "../markdown"
 import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
 import { formatMessageTimestamp } from "../../lib/message-timestamp"
+import { boundForDisplay, chunkText } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
 
@@ -62,8 +63,16 @@ export const MessageBubble = memo(
             color={isUser ? (isDark ? "#ffffff" : "#0a0a0a") : "#8b5cf6"}
           />
           <Text style={[s.role, isUser && s.roleUser, isDark && s.textWhite]}>{isUser ? "You" : "Assistant"}</Text>
-          {message.model && <Text style={[s.modelTag, isDark && s.modelTagDark]}>{message.model.modelID}</Text>}
-          {!isUser && message.modelID && <Text style={[s.modelTag, isDark && s.modelTagDark]}>{message.modelID}</Text>}
+          {message.model && (
+            <Text style={[s.modelTag, isDark && s.modelTagDark]} numberOfLines={1}>
+              {boundForDisplay(message.model.modelID, 200)}
+            </Text>
+          )}
+          {!isUser && message.modelID && (
+            <Text style={[s.modelTag, isDark && s.modelTagDark]} numberOfLines={1}>
+              {boundForDisplay(message.modelID, 200)}
+            </Text>
+          )}
           {/* Message actions are taps in a right-aligned group at the end of the
               header row — "Select text" sits immediately left of "Edit". Nothing
               here is a bubble-wide gesture: a long-press on the bubble competed
@@ -118,7 +127,7 @@ export const MessageBubble = memo(
                 <Image source={{ uri: fp.url }} style={s.attachedImage} resizeMode="cover" />
                 {fp.filename && (
                   <Text style={[s.imageLabel, isDark && s.imageLabelDark]} numberOfLines={1}>
-                    {fp.filename}
+                    {boundForDisplay(fp.filename, 500)}
                   </Text>
                 )}
               </View>
@@ -135,9 +144,9 @@ export const MessageBubble = memo(
             // Android: inline selection in a list row is unreliable (RN#46999)
             // and competes with the bubble's long-press, so user text selects
             // through the "Select text" sheet. iOS has no such conflict.
-            <Text style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"}>
-              {text}
-            </Text>
+            // Bare URLs in user text linkify through LinkifiedText (issue
+            // #284) — same open/copy treatment as assistant markdown links.
+            <LinkifiedText text={text} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
           ) : (
             <View style={s.markdownWrap}>
               <Markdown>{text}</Markdown>
@@ -155,9 +164,14 @@ export const MessageBubble = memo(
             history; the live case is covered by the session error banner. */}
         {message.error?.message && (
           <View style={[s.errorBlock, isDark && s.errorBlockDark]}>
-            <Text style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
-              {message.error.message}
-            </Text>
+            {/* Bounded split rendering (issue #335): provider error strings
+                can be arbitrarily long; chunks keep each measure bounded
+                while the full error stays visible. */}
+            {chunkText(message.error.message).map((chunk, index) => (
+              <Text key={index} style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
+                {chunk}
+              </Text>
+            ))}
           </View>
         )}
 

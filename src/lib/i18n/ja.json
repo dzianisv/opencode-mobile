@@ -1,0 +1,501 @@
+{
+  "common": {
+    "cancel": "キャンセル",
+    "ok": "OK",
+    "error": "エラー",
+    "delete": "削除",
+    "retry": "再試行",
+    "save": "保存",
+    "close": "閉じる",
+    "shareReport": "レポートを共有"
+  },
+  "settings": {
+    "sections": {
+      "security": "セキュリティ",
+      "notifications": "通知",
+      "display": "表示",
+      "privacy": "プライバシー",
+      "about": "このアプリについて"
+    },
+    "security": {
+      "biometricOpen": {
+        "label": "起動時に生体認証を要求",
+        "descriptionEnabled": "Face IDまたはTouch IDでアプリのロックを解除します",
+        "descriptionUnavailable": "生体認証は利用できません"
+      },
+      "biometricSend": {
+        "label": "送信時に生体認証を要求",
+        "description": "メッセージを送信する前に認証します"
+      },
+      "lockNow": {
+        "label": "今すぐアプリをロック",
+        "description": "再び開くときに認証が必要になります"
+      }
+    },
+    "notifications": {
+      "disabledNotice": "通知がシステム設定でオフになっています。アラートを受け取るには、設定で通知をオンにしてください。"
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "メッセージの日時",
+        "description": "各メッセージの送信日時を表示します"
+      }
+    },
+    "privacy": {
+      "crashReporting": {
+        "label": "クラッシュレポートと利用状況の分析",
+        "description": "OpenCodeの改善のため、匿名のクラッシュレポート（Sentry）と利用状況の分析（PostHog）を共有します。共有された診断レポートは、サポート窓口の受信箱にも届きます。コードやプロンプトは含まれません。"
+      },
+      "privacyPolicy": {
+        "label": "プライバシーポリシー",
+        "description": "収集するデータとその方法"
+      }
+    },
+    "about": {
+      "version": "バージョン",
+      "github": {
+        "label": "GitHub",
+        "description": "ソースコードを見る"
+      },
+      "docs": {
+        "label": "ドキュメント",
+        "description": "OpenCodeの使い方を知る"
+      }
+    },
+    "language": {
+      "label": "言語",
+      "title": "言語を選択",
+      "system": "システム設定に従う",
+      "en": "English",
+      "zhHans": "中国語（簡体字）",
+      "ru": "ロシア語",
+      "ja": "日本語"
+    },
+    "footer": {
+      "appName": "OpenCode Mobile",
+      "tagline": "どこからでもAIコーディングアシスタントに接続"
+    },
+    "alerts": {
+      "privacyNotSavedTitle": "プライバシー設定を保存できませんでした",
+      "privacyNotSavedMessage": "このセッションではクラッシュレポートはオフですが、選択内容を保存できませんでした。もう一度お試しください。",
+      "notificationsDisabledTitle": "通知がオフです",
+      "notificationsDisabledMessage": "アラートを受け取るには、端末の設定でOpenCodeの通知をオンにしてください。"
+    }
+  },
+  "session": {
+    "titleFallback": "セッション",
+    "toolbar": {
+      "auto": "自動"
+    },
+    "banners": {
+      "reconnecting": "再接続中…（{{attempt}}回目）",
+      "lastError": "直前のエラー：{{error}}",
+      "connected": "接続しました ✓",
+      "reverted": "メッセージを元に戻しました。確定するには再送信してください",
+      "undo": "元に戻す",
+      "dismiss": "閉じる",
+      "errorNextAction": "サーバーとの接続を確認して、もう一度送信してください。"
+    },
+    "nav": {
+      "previous": "前へ",
+      "next": "次へ",
+      "latest": "最新",
+      "previousLabel": "前のメッセージ",
+      "nextLabel": "次のメッセージ",
+      "latestLabel": "最新のメッセージ",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "{{total}}件中{{current}}件目のメッセージ"
+    },
+    "sheet": {
+      "thinking": "思考中",
+      "tool": "ツール",
+      "input": "入力",
+      "result": "結果",
+      "error": "エラー",
+      "file": "ファイル"
+    },
+    "empty": {
+      "title": "会話を始めましょう",
+      "hint": "/ を入力するとコマンドを使えます"
+    },
+    "loadingOlder": "以前のメッセージを読み込み中...",
+    "input": {
+      "placeholderListening": "聞き取り中...",
+      "placeholderFollowUp": "続きを送信...",
+      "placeholderDefault": "メッセージを入力..."
+    },
+    "actions": {
+      "editMessage": "メッセージを編集",
+      "replace": "置き換える",
+      "selectText": "テキストを選択",
+      "copyAll": "すべてコピー",
+      "copy": "コピー",
+      "copied": "コピーしました"
+    },
+    "alerts": {
+      "messageActionsTitle": "メッセージの操作",
+      "notSupportedTitle": "サポートされていません",
+      "notSupportedMessage": "送信済みのメッセージを編集するには、より新しいopencodeサーバーが必要です。サーバーを更新して、もう一度お試しください。",
+      "revertAuthFailedTitle": "認証に失敗しました",
+      "revertAuthFailedMessage": "サーバーの認証情報が拒否されました。接続を確認して、もう一度お試しください。",
+      "editFailedTitle": "編集に失敗しました",
+      "editFailedMessage": "このメッセージまで元に戻せませんでした。もう一度お試しください。",
+      "replaceDraftTitle": "下書きを置き換えますか？",
+      "replaceDraftMessage": "入力欄に未送信のメッセージがあります。このメッセージを編集すると、その内容が置き換えられます。",
+      "cameraPermissionTitle": "権限が必要です",
+      "cameraPermissionMessage": "写真を撮影するには、カメラへのアクセスが必要です。",
+      "emptyClipboardTitle": "クリップボードが空です",
+      "emptyClipboardMessage": "クリップボードにテキストまたは画像がありません。",
+      "authRequiredTitle": "認証が必要です",
+      "authRequiredMessage": "送信するには生体認証が必要です。もう一度お試しください。",
+      "sendFailedTitle": "メッセージを送信できませんでした",
+      "sendFailedMessage": "メッセージを送信できませんでした。接続を確認して、もう一度お試しください。",
+      "replyFailedTitle": "返信に失敗しました",
+      "replyFailedMessage": "回答を送信できませんでした。もう一度お試しください。",
+      "rejectFailedTitle": "拒否に失敗しました",
+      "rejectFailedMessage": "回答を送信できませんでした。もう一度お試しください。",
+      "imageFailedTitle": "画像を添付できませんでした",
+      "imageFailedMessage": "処理できなかった画像があります。別の写真をお試しください。",
+      "speechErrorTitle": "音声入力に失敗しました",
+      "speechErrorMessage": "音声入力を使用できませんでした。マイクの権限を確認して、もう一度お試しください。"
+    }
+  },
+  "connection": {
+    "shared": {
+      "connectionType": "接続タイプ",
+      "types": {
+        "local": "ローカル",
+        "tunnel": "トンネル",
+        "cloud": "クラウド"
+      },
+      "name": "名前",
+      "namePlaceholder": "マイサーバー",
+      "serverUrl": "サーバーURL",
+      "directoryOptional": "プロジェクトディレクトリ（任意）",
+      "authentication": "認証",
+      "username": "ユーザー名",
+      "password": "パスワード",
+      "alerts": {
+        "enterName": "接続名を入力してください",
+        "enterUrl": "サーバーURLを入力してください",
+        "invalidUrlTitle": "無効なURL",
+        "invalidUrlMessage": "http:// または https:// を含む完全なURLを入力してください（例：http://192.168.1.100:4096）",
+        "connectionFailedTitle": "接続に失敗しました",
+        "unknownError": "不明なエラー",
+        "saveFailedTitle": "接続を保存できませんでした",
+        "saveFailedMessage": "接続テストは成功しましたが、保存に失敗しました。もう一度お試しください。"
+      }
+    },
+    "add": {
+      "quick": {
+        "title": "OpenCodeに接続",
+        "subtitle": "パソコンのIPアドレスを入力して接続します",
+        "ipAddressLabel": "IPアドレス",
+        "nameOptionalLabel": "名前（任意）",
+        "namePlaceholder": "自分のMac",
+        "passwordIfSetLabel": "パスワード（サーバーで設定している場合）",
+        "passwordPlaceholder": "なければ空欄のままにしてください",
+        "usernameHintPrefix": "ユーザー名の初期値は ",
+        "usernameHintMiddle": " です。別のユーザー名を使う場合は、",
+        "usernameHintSuffix": "を開いてください。",
+        "advancedOptionsLink": "詳細オプション",
+        "connectButton": "接続",
+        "helpTitle": "IPアドレスの調べ方：",
+        "helpMacPrefix": "Macで次のコマンドを実行します：",
+        "helpTailscalePrefix": "Tailscaleの例：",
+        "helpProtocolPrefix": "ローカルとTailscaleのアドレスには ",
+        "helpProtocolMiddle": " を使用してください。TLSを設定している場合は ",
+        "helpProtocolSuffix": " を使用してください。",
+        "helpRunningPrefix": "OpenCodeが起動していることを確認してください：",
+        "connectCardTitle": "OpenCode Connect",
+        "connectCardBadge": "近日公開",
+        "connectCardDesc": "スマートフォンとopencodeサーバーをつなぎます。トンネルやファイアウォールの設定は不要で、どこからでもワンタップで接続できます。",
+        "advancedLink": "詳細オプション（トンネル、クラウド、認証）"
+      },
+      "waitlist": {
+        "successText": "登録しました。OpenCode Connectの準備ができたら、メールでお知らせします。",
+        "joinButton": "ウェイトリストに参加",
+        "alertTitle": "ウェイトリストに参加",
+        "queuedText": "この端末に保存しました。オンラインに戻り次第、登録を完了します。操作は不要です。",
+        "emailUsLink": "うまくいきませんか？代わりにメールでご連絡ください",
+        "emailUsButton": "メールを送る",
+        "queueFailedMessage": "登録サービスに接続できず、この端末にもリクエストを保存できませんでした。代わりにメールでご連絡いただければ、こちらで手動で追加します。",
+        "noMailAppMessage": "利用できるメールアプリがありません。件名を \"OpenCode Connect Waitlist\" にして、support@agentlabs.cc 宛にメールしてください。"
+      },
+      "advanced": {
+        "backToQuick": "シンプルモード",
+        "urlHintPrefix": "ローカル/Tailscaleの例：",
+        "urlHintOr": " または ",
+        "urlHintUse": "。TLSを設定している場合のみ ",
+        "urlHintSuffix": " を使用してください。",
+        "directoryHint": "空欄の場合はサーバーの現在のディレクトリを使用します。別のフォルダで作業するには、パスを指定してください。",
+        "saveButton": "接続を保存"
+      },
+      "alerts": {
+        "enterIp": "パソコンのIPアドレスを入力してください",
+        "connectionFailedMessage": "{{summary}}\n\n接続先：{{target}}\nエラー：{{error}}"
+      }
+    },
+    "edit": {
+      "notFound": "接続が見つかりません",
+      "directoryHint": "空欄の場合はサーバーの現在のディレクトリを使用します。セッションはこのフォルダに作成されます。",
+      "passwordLabel": "パスワード（空欄のままにすると現在の設定を維持）",
+      "testButton": "接続をテスト",
+      "saveButton": "変更を保存",
+      "deleteButton": "接続を削除",
+      "alerts": {
+        "successTitle": "成功",
+        "successMessage": "接続に成功しました！",
+        "connectionFailedMessage": "{{summary}}\n\n（{{detail}}）",
+        "noDetail": "詳細なし",
+        "deleteTitle": "接続を削除",
+        "deleteMessage": "「{{name}}」を削除してもよろしいですか？"
+      }
+    }
+  },
+  "nav": {
+    "sessionsTab": "セッション",
+    "connectionsTab": "接続",
+    "settingsTab": "設定",
+    "addConnectionTitle": "接続を追加",
+    "editConnectionTitle": "接続を編集"
+  },
+  "connectionsList": {
+    "activeBadge": "使用中",
+    "lastConnected": "最終接続：{{date}}",
+    "actionsAlert": {
+      "message": "どうしますか？",
+      "edit": "編集"
+    },
+    "empty": {
+      "title": "接続がありません",
+      "subtitle": "OpenCodeサーバーへの接続を追加してください"
+    },
+    "header": "タップで切り替え、長押しでオプション",
+    "preferences": {
+      "title": "環境設定",
+      "pageSizeLabel": "1ページのメッセージ数",
+      "pageSizeHint": "セッションを開くときに読み込むメッセージ数です。少ないほど高速です。"
+    }
+  },
+  "sessionsList": {
+    "untitledSession": "無題のセッション",
+    "time": {
+      "justNow": "たった今",
+      "minutesAgo": "{{count}}分前",
+      "hoursAgo": "{{count}}時間前",
+      "daysAgo": "{{count}}日前"
+    },
+    "actions": {
+      "rename": "名前を変更"
+    },
+    "alerts": {
+      "renameFailedTitle": "名前を変更できませんでした",
+      "renameFailedMessage": "セッション名を変更できませんでした。もう一度お試しください。",
+      "deleteTitle": "セッションを削除",
+      "deleteMessage": "「{{title}}」を削除しますか？",
+      "deleteFailedTitle": "削除できませんでした",
+      "deleteFailedMessage": "セッションを削除できませんでした。もう一度お試しください。",
+      "createFailedMessage": "セッションを作成できませんでした。接続を確認して、もう一度お試しください。"
+    },
+    "empty": {
+      "noConnectionTitle": "未接続",
+      "noConnectionSubtitle": "同じネットワーク上、またはTailscale経由で、opencode serveを実行しているコンピューターに接続して始めましょう。",
+      "setupGuideLink": "サーバーのセットアップ方法",
+      "addConnectionButton": "接続を追加",
+      "tryDemoButton": "デモを試す（サーバー不要）",
+      "authFailedTitle": "認証に失敗しました",
+      "authFailedSubtitle": "{{name}}が認証情報を拒否しました。ユーザー名とパスワードを確認して、再接続してください。",
+      "checkCredentialsButton": "認証情報を確認",
+      "noSessions": "セッションはまだありません"
+    },
+    "newSessionModal": {
+      "title": "新規セッション",
+      "currentProjectLabel": "現在のプロジェクト",
+      "serverDefault": "サーバーの既定",
+      "recentProjectsLabel": "最近のプロジェクト",
+      "serverProjectsLabel": "サーバーのプロジェクト",
+      "browseFoldersLabel": "フォルダを参照…",
+      "browseFoldersHint": "サーバーのファイルシステムを見る",
+      "enterPathLabel": "パスを手動で入力",
+      "createInButton": "{{dir}}に作成",
+      "createSessionButton": "セッションを作成",
+      "chooseDifferentDirectory": "別のディレクトリを選択"
+    },
+    "renameModal": {
+      "title": "セッション名を変更"
+    }
+  },
+  "notifications": {
+    "categories": {
+      "permissions": {
+        "label": "権限リクエスト",
+        "description": "ツールが続行の承認を必要とするとき"
+      },
+      "questions": {
+        "label": "質問",
+        "description": "アシスタントがあなたの入力を必要とするとき"
+      },
+      "completed": {
+        "label": "タスク完了",
+        "description": "セッションの処理が終わったとき"
+      },
+      "errors": {
+        "label": "エラー",
+        "description": "セッションで問題が発生したとき"
+      },
+      "connection": {
+        "label": "接続",
+        "description": "アプリが長時間接続を失ったとき"
+      }
+    }
+  },
+  "errorBoundary": {
+    "title": "問題が発生しました",
+    "subtitle": "アプリで予期しないエラーが発生しました。自動的に報告されています。詳細なレポートを共有していただけると、修正の助けになります。",
+    "errorLabel": "エラー",
+    "unknownError": "不明なエラー",
+    "stackLabel": "スタック",
+    "componentLabel": "コンポーネント",
+    "shareButton": "レポートを共有",
+    "tryAgainButton": "もう一度試す"
+  },
+  "telemetryConsent": {
+    "title": "OpenCodeの改善にご協力いただけますか？",
+    "body": "匿名のクラッシュレポートと利用状況の分析を共有していただくと、不具合をより早く見つけて修正できます。共有された診断レポートは、サポート窓口の受信箱にも届きます。コード、プロンプト、サーバーアドレスが含まれることはありません。",
+    "bullets": {
+      "deviceInfo": "端末モデル、OSバージョン、アプリのバージョン",
+      "stackTraces": "クラッシュ時のスタックトレース（変数の値は含まれません）",
+      "usageEvents": "匿名の利用イベント（アプリの起動、接続の試行、メッセージの送信）— PostHog EUに送信されます",
+      "noCode": "あなたのコード、プロンプト、チャットメッセージ",
+      "noServerUrls": "サーバーURLや認証トークン"
+    },
+    "privacyLink": "プライバシーポリシー全文を読む",
+    "declineA11yLabel": "いいえ、クラッシュレポートと分析を許可しません",
+    "declineButton": "許可しない",
+    "allowA11yLabel": "匿名のクラッシュレポートと利用状況の分析を許可します",
+    "allowButton": "許可",
+    "footnote": "この設定は、設定 → プライバシーからいつでも変更できます。"
+  },
+  "authGate": {
+    "title": "OpenCodeはロックされています",
+    "subtitle": "セッションにアクセスするには認証してください",
+    "unlockButton": "ロック解除"
+  },
+  "chat": {
+    "permissionPrompt": {
+      "title": "権限が必要です",
+      "deny": "拒否",
+      "always": "常に許可",
+      "allow": "許可"
+    },
+    "questionPrompt": {
+      "headerFallback": "質問",
+      "answerPlaceholder": "回答を入力...",
+      "customAnswerLabel": "自分の回答を入力",
+      "dismiss": "スキップ",
+      "next": "次へ",
+      "submit": "送信"
+    },
+    "statusIndicator": {
+      "retrying": "再試行中（{{attempt}}回目）...",
+      "working": "処理中..."
+    },
+    "slashPopover": {
+      "customBadge": "コマンド"
+    },
+    "modelPicker": {
+      "title": "モデルを選択",
+      "searchPlaceholder": "モデルを検索..."
+    },
+    "variantPicker": {
+      "title": "推論の強度",
+      "autoLabel": "自動",
+      "autoDescription": "モデルの既定の推論を使用",
+      "effort": {
+        "low": "高速、推論は簡易的",
+        "medium": "推論と速度のバランス型",
+        "high": "深く徹底的な推論"
+      }
+    },
+    "directorySwitcher": {
+      "title": "プロジェクトを切り替え",
+      "serverDefaultLabel": "サーバーの既定",
+      "browseLabel": "参照…",
+      "recentProjectsLabel": "最近のプロジェクト",
+      "usesServerDir": "サーバーの作業ディレクトリを使用"
+    },
+    "directoryBrowserSheet": {
+      "noActiveConnection": "有効な接続がありません",
+      "listFailed": "ディレクトリの一覧を取得できませんでした",
+      "title": "フォルダを参照",
+      "jumpPlaceholder": "パスへ移動...",
+      "noSubfolders": "ここにサブフォルダはありません",
+      "enterPathHint": "上にパスを入力すると参照を開始します",
+      "useFolderButton": "{{folder}}を使用",
+      "thisFolderFallback": "このフォルダ"
+    },
+    "reasoningBlock": {
+      "label": "思考中"
+    },
+    "toolCallCard": {
+      "fallbackTitle": "ツール",
+      "patternOnly": "パターン：{{pattern}}",
+      "patternWithPath": "パターン：{{pattern}}、パス：{{path}}"
+    },
+    "sessionInfo": {
+      "noUsageData": "使用データはまだありません",
+      "loading": "読み込み中...",
+      "loadOlderMessages": "古いメッセージを読み込む",
+      "jumpToBeginning": "読み込み済みの最古へ移動",
+      "pills": {
+        "in": "入力",
+        "out": "出力",
+        "think": "思考",
+        "cacheRead": "キャッシュ読込",
+        "cacheWrite": "キャッシュ書込"
+      },
+      "meta": {
+        "created": "作成",
+        "updated": "更新",
+        "messages": "メッセージ数",
+        "changes": "変更",
+        "shared": "共有",
+        "yes": "はい"
+      },
+      "time": {
+        "justNow": "たった今",
+        "minutesAgo": "{{count}}分前",
+        "hoursAgo": "{{count}}時間前",
+        "daysAgo": "{{count}}日前"
+      }
+    },
+    "subagents": {
+      "title": "サブエージェント",
+      "running": "実行中",
+      "done": "完了",
+      "idle": "待機中",
+      "failed": "失敗",
+      "none": "サブエージェントはまだありません",
+      "loadError": "サブエージェントを読み込めませんでした",
+      "retry": "再試行",
+      "summary": "{{count}}個のサブエージェント · {{detail}}"
+    }
+  },
+  "demo": {
+    "title": "デモ",
+    "banner": "デモ — サンプルの会話です。サーバーには接続されていません",
+    "ctaTitle": "いかがですか？",
+    "ctaSubtitle": "これは台本どおりのデモです。ご自身のopencodeサーバーに接続すると、実際に同じことができます。",
+    "connectButton": "自分のサーバーに接続",
+    "setupGuideLink": "サーバーのセットアップ方法",
+    "hostedCtaLink": "サーバーがない場合は、OpenCode Connectのウェイトリストに参加 — ホスティング版、セットアップ不要"
+  },
+  "update": {
+    "available": "アップデートがあります",
+    "body": "バージョン{{version}}が公開されました。現在のバージョンは{{current}}です。",
+    "action": "入手する",
+    "dismiss": "あとで",
+    "upToDate": "最新です"
+  }
+}

@@ -13,6 +13,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { useFocusEffect } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 import type { Session } from "../../lib/sdk"
 import { deriveChildStatus, summarizeChildren, type ChildStatus } from "../../lib/session-children"
 import { useSessions } from "../../stores/sessions"
@@ -77,16 +78,16 @@ function SubagentRow({ child, status, error, isDark }: RowProps) {
     <View style={[s.row, isDark && s.rowDark]} testID={`subagent-row-${child.id}`}>
       <View style={s.rowMain}>
         <Text style={[s.rowTitle, isDark && s.textDark]} numberOfLines={1}>
-          {child.title || "Untitled subagent"}
+          {boundForDisplay(child.title || "Untitled subagent", 500)}
         </Text>
         {secondLine !== "" && (
           <Text style={[s.rowMeta, isDark && s.metaDark]} numberOfLines={1}>
-            {secondLine}
+            {boundForDisplay(secondLine, 500)}
           </Text>
         )}
         {status === "failed" && error && (
           <Text style={s.rowError} numberOfLines={2}>
-            {error}
+            {boundForDisplay(error, 1000)}
           </Text>
         )}
       </View>
@@ -146,7 +147,7 @@ export function SubagentSection({ parentId, isDark }: { parentId: string; isDark
         {summary.total > 0 && dotColor && <View style={[s.dot, { backgroundColor: dotColor }]} />}
         {summary.total > 0 && (
           <Text style={[s.summary, isDark && s.metaDark]} numberOfLines={1}>
-            {t("subagents.summary", { count: summary.total, detail })}
+            {t("subagents.summary", { count: summary.total, detail: boundForDisplay(detail, 500) })}
           </Text>
         )}
       </TouchableOpacity>

@@ -9,10 +9,13 @@
 // it this client; the internal shapes this file returns are the same ones
 // v2-shape.ts converts v2 responses into, so stores and screens are unchanged.
 //
-// expo/fetch provides WinterCG-compliant fetch with ReadableStream support for SSE
-import { fetch as expoFetch } from "expo/fetch"
+// The SSE stream uses XHR progressive streaming (sse-xhr.ts): the previous
+// fetch-based transport emitted per chunk through Expo's SharedObject JNI
+// path, whose unbounded queue aborted the process under memory pressure
+// (#336). Regular requests use RN's global fetch.
 import { buildRequestHeaders } from "./headers"
-import { SSEParser, SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { streamSseText } from "./sse-xhr"
 import { apiErrorFor } from "./api-error"
 import { loadSessionList } from "./session-list"
 import type { FileRoot } from "./file-roots"
@@ -87,6 +90,28 @@ export interface Message {
 export interface MessageWithParts {
   info: Message
   parts: Part[]
+}
+
+// Bounded message paging (#331) — same contract as sdk.ts (v2). `limit`
+// counts chat messages and is always required; v1 never receives
+// limit=0 (upstream reads 0 as "all"). `anchorID`/`loadedChatCount`
+// are v2 re-derivation inputs and are ignored here: the v1 position
+// cursor is deletion-safe (design B1/N4).
+export interface MessagesPageParams {
+  limit: number
+  cursor?: string
+  anchorID?: string
+  loadedChatCount?: number
+}
+
+export interface MessagesPageResult {
+  messages: MessageWithParts[]
+  nextCursor: string | null
+}
+
+export function clampPageLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return 25
+  return Math.max(1, Math.min(200, Math.floor(limit)))
 }
 
 export interface Part {
@@ -183,32 +208,6 @@ export interface HealthResponse {
 
 const REQUEST_TIMEOUT_MS = 30_000
 
-// Minimal shape of a stream reader we need for the idle watchdog (expo/fetch
-// returns its own ReadableStream reader type; structural typing avoids fighting
-// with it). Mirrors src/lib/sdk.ts — the v1/v2 clients are deliberately kept
-// as separate modules, so the wrapper is duplicated rather than shared.
-// The v1 server's heartbeat interval is unknown, but any stream silent for
-// 45s is dead either way: without this the read parks forever on a half-open
-// socket (#186), exactly the failure the v2 wrapper already guards.
-const SSE_IDLE_TIMEOUT_MS = 45_000
-
-type ReaderLike = {
-  read: () => Promise<{ done?: boolean; value?: Uint8Array }>
-  cancel?: () => Promise<void>
-}
-
-async function readWithIdleTimeout(reader: ReaderLike, ms: number): Promise<{ done?: boolean; value?: Uint8Array } | "idle"> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Swallow the read rejection: if the fetch is aborted while this race is
-  // settling, the losing read promise must not become an unhandled rejection.
-  const read = reader.read().catch(() => ({ done: true, value: undefined }))
-  try {
-    return await Promise.race([read, new Promise<"idle">((resolve) => { timer = setTimeout(() => resolve("idle"), ms) })])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 // Thrown by request() on a non-2xx response. Carries the HTTP status so
 // callers can distinguish e.g. 404 (older server, endpoint missing) from
 // other failures without parsing the message string.
@@ -251,6 +250,37 @@ async function request<T>(
   }
 
   return response.json()
+}
+
+// Header-aware variant of request(): message paging reads the
+// X-Next-Cursor response header, which request() discards.
+async function requestWithHeaders<T>(
+  config: ClientConfig,
+  path: string,
+  options: RequestInit = {},
+): Promise<{ data: T; headers: Headers }> {
+  const url = `${config.baseUrl}${path}`
+  const headers = { ...createHeaders(config), ...options.headers }
+  const response = await fetchWithTimeout(url, { ...options, headers })
+  if (!response.ok) {
+    const error = await response.text()
+    throw apiErrorFor(response.status, `API Error: ${response.status} - ${error}`)
+  }
+  return { data: (await response.json()) as T, headers: response.headers }
+}
+
+// Next-page cursor from response headers: X-Next-Cursor first, then a
+// Link header's rel="next" before= parameter (both are served by
+// opencode >= 1.2.27).
+function nextCursorFromHeaders(headers: Headers): string | null {
+  const direct = headers.get("x-next-cursor")
+  if (direct) return direct
+  const link = headers.get("link")
+  if (link) {
+    const match = link.match(/<[^>]*[?&]before=([^&>]+)[^>]*>;\s*rel="next"/)
+    if (match) return decodeURIComponent(match[1])
+  }
+  return null
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Response> {
@@ -301,78 +331,41 @@ export function createV1Client(config: ClientConfig) {
         // Remove Content-Type for SSE (it's text/event-stream)
         delete (headers as Record<string, string>)["Content-Type"]
 
-        // Bound the dial — same shape as the v2 client (see sdk.ts): the
-        // 45s idle watchdog only wraps reader.read() AFTER headers arrive,
-        // so a black-holed dial would park the reconnect loop forever
-        // (Finding 2).
-        const dialController = new AbortController()
-        const dialTimer = setTimeout(() => dialController.abort(), SSE_DIAL_TIMEOUT_MS)
-        const onParentAbort = () => dialController.abort()
-        signal?.addEventListener("abort", onParentAbort)
-        let response: Response
-        try {
-          // Must use expo/fetch for ReadableStream support on native
-          response = await expoFetch(url, { headers, signal: dialController.signal })
-        } catch (err) {
-          if (dialController.signal.aborted && !signal?.aborted) {
-            throw new Error(`SSE dial timed out after ${SSE_DIAL_TIMEOUT_MS / 1000}s — server not responding`)
-          }
-          throw err
-        } finally {
-          clearTimeout(dialTimer)
-          signal?.removeEventListener("abort", onParentAbort)
-        }
-        if (!response.ok || !response.body) {
-          throw apiErrorFor(response.status, `Failed to connect to event stream: ${response.status}`)
-        }
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
+        // XHR progressive streaming (sse-xhr.ts) — same transport as
+        // the v2 client (see sdk.ts): bounded dial, idle watchdog,
+        // and buffer-limit reconnect live in the transport; a clean
+        // transport end returns normally so the events store's
+        // reconnect loop redials and resyncs.
         const parser = new SSEParser()
 
         let receivedFirstByte = false
-        try {
-          while (true) {
-            const chunk = await readWithIdleTimeout(reader as ReaderLike, SSE_IDLE_TIMEOUT_MS)
-            if (chunk === "idle") {
-              console.warn(`[SSE] no data for ${SSE_IDLE_TIMEOUT_MS / 1000}s — dropping dead stream`)
-              void reader.cancel?.().catch(() => {})
-              throw new Error("Event stream idle — no heartbeat received")
-            }
-            const { done, value } = chunk
-            if (done) {
-              console.log("[SSE] stream ended")
-              break
-            }
+        for await (const text of streamSseText({ url, headers: headers as Record<string, string>, signal })) {
+          if (!receivedFirstByte) {
+            receivedFirstByte = true
+            console.log(`[SSE] first byte received (${text.length} chars)`)
+          }
 
-            if (!receivedFirstByte) {
-              receivedFirstByte = true
-              console.log(`[SSE] first byte received (${value?.byteLength ?? 0} bytes)`)
-            }
-
-            // Liveness-only yield for heartbeat-only chunks — same shape as
-            // v2 (see sdk.ts): the v1 subscribe frame is a `: connected`
-            // comment and heartbeats are comments, so a quiet v1 server
-            // would otherwise never yield anything either (Finding 1).
-            let yielded = 0
-            for (const data of parser.push(decoder.decode(value, { stream: true }))) {
-              try {
-                yield JSON.parse(data)
-                yielded++
-              } catch (err) {
-                console.warn("[SSE] Failed to parse event", {
-                  length: data.length,
-                  error: err instanceof Error ? err.message : String(err),
-                })
-              }
-            }
-            if (yielded === 0) {
-              yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+          // Liveness-only yield for heartbeat-only chunks — same shape as
+          // v2 (see sdk.ts): the v1 subscribe frame is a `: connected`
+          // comment and heartbeats are comments, so a quiet v1 server
+          // would otherwise never yield anything either (Finding 1).
+          let yielded = 0
+          for (const data of parser.push(text)) {
+            try {
+              yield JSON.parse(data)
+              yielded++
+            } catch (err) {
+              console.warn("[SSE] Failed to parse event", {
+                length: data.length,
+                error: err instanceof Error ? err.message : String(err),
+              })
             }
           }
-        } finally {
-          reader.releaseLock()
+          if (yielded === 0) {
+            yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+          }
         }
+        console.log("[SSE] stream ended")
       },
     },
 
@@ -441,11 +434,14 @@ export function createV1Client(config: ClientConfig) {
 
       get: (sessionID: string) => request<Session>(config, `/session/${sessionID}`),
 
-      create: (params?: { title?: string }) =>
-        request<Session>(config, "/session", {
+      create: (params?: { title?: string; directory?: string }) => {
+        const body: Record<string, unknown> = { ...(params || {}) }
+        delete body.directory
+        return request<Session>(config, "/session", {
           method: "POST",
-          body: JSON.stringify(params || {}),
-        }),
+          body: JSON.stringify(body),
+        })
+      },
 
       delete: (sessionID: string) => request<void>(config, `/session/${sessionID}`, { method: "DELETE" }),
 
@@ -455,11 +451,60 @@ export function createV1Client(config: ClientConfig) {
           body: JSON.stringify(params),
         }),
 
-      messages: (sessionID: string, params?: { limit?: number }) => {
+      // Bounded chat-page fetch (#331). Primary path (opencode >=
+      // 1.2.27): position cursor via ?limit=&before= plus the
+      // X-Next-Cursor response header; exhaustion is exact server-side
+      // (limit+1 probe), so a missing header means no older page.
+      // Fallback (pre-cursor servers, limit only): a full page with no
+      // cursor header switches to window mode — the store rewrites the
+      // `win:<n>` token from its merged loaded count on every fetch
+      // (F3), this client fetches limit = window + pageSize and returns
+      // `win:<fetchedWindow>` as a mode signal only. The fallback window
+      // fetch is exempt from the 1-200 page clamp (N3); it is bounded
+      // by scroll depth, never by total history on open/refresh/resync.
+      messagesPage: async (sessionID: string, params: MessagesPageParams): Promise<MessagesPageResult> => {
+        const limit = clampPageLimit(params.limit)
+        const cursor = params.cursor ? params.cursor : undefined
+
+        if (cursor?.startsWith("win:")) {
+          const window = Number.parseInt(cursor.slice(4), 10)
+          const fetchLimit = (Number.isFinite(window) && window > 0 ? window : 0) + limit
+          const data = await request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${fetchLimit}`)
+          const messages = data || []
+          const full = messages.length >= fetchLimit
+          return { messages, nextCursor: full ? `win:${messages.length}` : null }
+        }
+
         const query = new URLSearchParams()
-        if (params?.limit) query.set("limit", String(params.limit))
-        const qs = query.toString()
-        return request<MessageWithParts[]>(config, `/session/${sessionID}/message${qs ? `?${qs}` : ""}`)
+        query.set("limit", String(limit))
+        // `before` requires `limit` upstream — always sent together.
+        if (cursor) query.set("before", cursor)
+        const { data, headers } = await requestWithHeaders<MessageWithParts[]>(
+          config,
+          `/session/${sessionID}/message?${query.toString()}`,
+        )
+        const messages = data || []
+        const serverCursor = nextCursorFromHeaders(headers)
+        if (serverCursor) return { messages, nextCursor: serverCursor }
+        if (cursor) {
+          // Cursor mode was already established by a previous page's
+          // header; no header now means the timeline is exhausted.
+          return { messages, nextCursor: null }
+        }
+        if (messages.length >= limit) {
+          // Full page, no cursor header, no cursor sent: pre-cursor
+          // server. This response is the first fallback window.
+          return { messages, nextCursor: `win:${messages.length}` }
+        }
+        return { messages, nextCursor: null }
+      },
+
+      // Latest `limit` chat messages, oldest-first (v1 latest-N is
+      // oldest-first server-side). Bounded: limit is required and
+      // clamped to 1-200, so 0 ("all" upstream) is never sent.
+      messages: (sessionID: string, params: { limit: number }) => {
+        const limit = clampPageLimit(params.limit)
+        return request<MessageWithParts[]>(config, `/session/${sessionID}/message?limit=${limit}`)
       },
 
       // Sends a message and returns the response

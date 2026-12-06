@@ -28,12 +28,17 @@ There are **three working ways** to install OpenCode Mobile today, all for Andro
    ```
    https://dzianisv.github.io/opencode-mobile/fdroid/repo
    ```
-   In the F-Droid app: **Settings → Repositories → + (add)** and paste the URL above. Current version: **v0.4.17**.
+   In the F-Droid app: **Settings → Repositories → + (add)** and paste the URL above. Current version: **v0.4.27**.
 
 3. **Direct signed APK** — download the latest release and install it manually:
    **https://github.com/dzianisv/opencode-mobile/releases/latest**
 
 > iOS is not available (see [Roadmap](#roadmap)). IzzyOnDroid submission is pending.
+
+### Device requirements
+
+- **Android 7.0 (API 24) or newer.** The minimum SDK is pinned to 24, so Android 11 (API 30) and Android 12 (API 31) devices are fully supported, including phones that never received an update past Android 12.
+- A self-hosted opencode server the phone can reach (see [Quick Start](#quick-start)).
 
 ---
 
@@ -64,7 +69,7 @@ OpenCode Mobile is a React Native / Expo app that brings the power of the [openc
 
 ## Get OpenCode Mobile
 
-Package: `cc.agentlabs.opencode` · Android only · current version v0.4.17
+Package: `cc.agentlabs.opencode` · Android only · current version v0.4.27
 
 | Channel | Status | How |
 |---|---|---|
@@ -137,7 +142,7 @@ OpenCode Mobile is a thin client. It speaks the opencode HTTP + SSE API: listing
 
 ## Project Status
 
-**Current version: v0.4.17**
+**Current version: v0.4.27**
 
 | Feature | Status |
 |---|---|

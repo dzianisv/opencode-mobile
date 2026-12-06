@@ -68,7 +68,8 @@
       "system": "System Default",
       "en": "English",
       "zhHans": "Simplified Chinese",
-      "ru": "Russian"
+      "ru": "Russian",
+      "ja": "Japanese"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -88,10 +89,22 @@
     },
     "banners": {
       "reconnecting": "Reconnecting… (attempt {{attempt}})",
+      "lastError": "Last error: {{error}}",
       "connected": "Connected ✓",
       "reverted": "Message reverted — resend to confirm",
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "errorNextAction": "Check the server connection, then resend."
+    },
+    "nav": {
+      "previous": "Previous",
+      "next": "Next",
+      "latest": "Latest",
+      "previousLabel": "Previous message",
+      "nextLabel": "Next message",
+      "latestLabel": "Latest message",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "Message {{current}} of {{total}}"
     },
     "sheet": {
       "thinking": "Thinking",
@@ -116,6 +129,7 @@
       "replace": "Replace",
       "selectText": "Select text",
       "copyAll": "Copy all",
+      "copy": "Copy",
       "copied": "Copied"
     },
     "alerts": {
@@ -272,7 +286,6 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "filesCount": "{{count}} files",
     "actions": {
       "rename": "Rename"
     },
@@ -306,7 +319,8 @@
       "browseFoldersHint": "Explore the server's filesystem",
       "enterPathLabel": "Enter Path Manually",
       "createInButton": "Create in {{dir}}",
-      "createSessionButton": "Create Session"
+      "createSessionButton": "Create Session",
+      "chooseDifferentDirectory": "Choose a different directory"
     },
     "renameModal": {
       "title": "Rename Session"
@@ -432,8 +446,8 @@
     "sessionInfo": {
       "noUsageData": "No usage data yet",
       "loading": "Loading...",
-      "loadAllMessages": "Load all messages",
-      "jumpToBeginning": "Jump to beginning",
+      "loadOlderMessages": "Load older messages",
+      "jumpToBeginning": "Jump to oldest loaded",
       "pills": {
         "in": "In",
         "out": "Out",

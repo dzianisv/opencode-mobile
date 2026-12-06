@@ -1,5 +1,6 @@
 import { View, Text, StyleSheet, Platform } from "react-native"
 import { wideTextSelection } from "../../lib/scroll-config"
+import { chunkText } from "../../lib/text-bounds"
 import { computeDiff } from "./diff-compute"
 
 const mono = Platform.OS === "ios" ? "Menlo" : "monospace"
@@ -18,35 +19,42 @@ export function DiffView({ before, after, isDark }: Props) {
 
   return (
     <View style={[s.container, isDark && s.containerDark]} testID="diff-view">
-      {lines.map((line, idx) => (
-        <View
-          key={idx}
-          style={[
-            s.line,
-            line.type === "add" && (isDark ? s.addDark : s.add),
-            line.type === "remove" && (isDark ? s.removeDark : s.remove),
-          ]}
-        >
-          <Text style={[s.prefix, isDark && s.prefixDark]}>
-            {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
-          </Text>
-          {/* s.text is flex:1 with no numberOfLines, so a long diff line folds
-              inside its own row: the +/- gutter stays aligned with the line it
-              belongs to, and nothing is truncated (issue #21). Wrapping is
-              rendering only — the diff text itself is untouched. */}
-          <Text
+      {lines.map((line, idx) =>
+        // Bounded measure (issue #335): computeDiff already caps the line
+        // count, but one diff line's length was unbounded — a minified
+        // 100k-char line was one huge measure. Each line now renders its
+        // chunks as stacked rows, the +/- prefix on the first chunk row
+        // only and a blank gutter after it, so the gutter stays aligned
+        // with the line it belongs to and nothing is truncated (#21).
+        chunkText(line.text).map((chunk, chunkIdx) => (
+          <View
+            key={`${idx}-${chunkIdx}`}
             style={[
-              s.text,
-              isDark && s.textDark,
-              line.type === "add" && s.addText,
-              line.type === "remove" && s.removeText,
+              s.line,
+              line.type === "add" && (isDark ? s.addDark : s.add),
+              line.type === "remove" && (isDark ? s.removeDark : s.remove),
             ]}
-            selectable={sel.selectable}
           >
-            {line.text.length > 0 ? line.text : " "}
-          </Text>
-        </View>
-      ))}
+            <Text style={[s.prefix, isDark && s.prefixDark]}>
+              {chunkIdx === 0 ? (line.type === "add" ? "+" : line.type === "remove" ? "-" : " ") : " "}
+            </Text>
+            {/* s.text is flex:1 with no truncation props, so a long diff
+                chunk folds inside its own row. Wrapping is rendering only
+                — the diff text itself is untouched. */}
+            <Text
+              style={[
+                s.text,
+                isDark && s.textDark,
+                line.type === "add" && s.addText,
+                line.type === "remove" && s.removeText,
+              ]}
+              selectable={sel.selectable}
+            >
+              {chunk.length > 0 ? chunk : " "}
+            </Text>
+          </View>
+        )),
+      )}
     </View>
   )
 }

@@ -17,13 +17,13 @@ AutoName: OpenCode
 
 RepoType: git
 Repo: https://github.com/dzianisv/opencode-mobile
-
-Binaries: https://github.com/dzianisv/opencode-mobile/releases/download/v%v/app-release-fdroid.apk
+Binaries: 
+  https://github.com/dzianisv/opencode-mobile/releases/download/v%v/app-release-fdroid.apk
 
 Builds:
-  - versionName: 0.4.3
-    versionCode: 5
-    commit: c46f273ecda0269ba2dc165053096e63d2bf5160
+  - versionName: 0.4.24
+    versionCode: 51
+    commit: e2729965e956ce264e722c9f7514afc8176ddac2
     subdir: android/app
     sudo:
       - apt-get update
@@ -40,14 +40,17 @@ Builds:
         node_modules/@react-native/gradle-plugin/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
         node_modules/expo-modules-core/android/ExpoModulesCorePlugin.gradle
       - printf '\nkotlin.jvm.target.validation.mode=warning\n' >> android/gradle.properties
+      - patch -p1 -d node_modules/@react-native/gradle-plugin < fdroid/react-native-dev-server-ip.patch
       - sed -i '/firebase/d' node_modules/expo-notifications/android/build.gradle
-      - cp -a fdroid/expo-notifications-patches/.
+      - cp -a fdroid/expo-notifications-patches/. 
         node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/
-      - rm -f
+      - rm -f 
         node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/RemoteMessageSerializer.java
         node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/model/triggers/FirebaseNotificationTrigger.kt
       - sed -i '/installreferrer/d' node_modules/expo-application/android/build.gradle
       - cp -a fdroid/expo-application-patches/. node_modules/expo-application/android/src/main/java/expo/modules/application/
+      - sed -i '/play:review/d; /play-services-base/d' node_modules/expo-store-review/android/build.gradle
+      - cp -a fdroid/expo-store-review-patches/. node_modules/expo-store-review/android/src/main/java/expo/modules/storereview/
     scanignore:
       - node_modules/expo-modules-autolinking/scripts/android/autolinking_implementation.gradle
       - node_modules/expo-modules-core/android/ExpoModulesCorePlugin.gradle
@@ -56,6 +59,7 @@ Builds:
       - node_modules/react-native-svg/android/build.gradle
       - node_modules/react-native/ReactAndroid/publish.gradle
       - node_modules/react-native/sdks/hermesc/linux64-bin
+      - node_modules/@react-native-async-storage/async-storage/android/build.gradle
     scandelete:
       - node_modules
     ndk: 27.1.12297006
@@ -64,5 +68,5 @@ AllowedAPKSigningKeys: 0c259d94e0ffea5d6319614b229d4b6bdc22de1f56e38e76948398d2d
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.4.3
-CurrentVersionCode: 5
+CurrentVersion: 0.4.24
+CurrentVersionCode: 51

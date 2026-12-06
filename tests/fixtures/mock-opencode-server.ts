@@ -99,11 +99,13 @@ export interface MockServerOptions {
   seedSessions?: boolean
   /**
    * Pre-populate a session (id "seed-diff", in DEFAULT_DIRECTORY so it shows
-   * up on the normal home-tab session list) with ONE assistant message that
-   * already contains a wide `edit` tool part (renders via DiffView) and a
+   * up on the normal home-tab session list) with TWO assistant messages:
+   * the first contains a wide `edit` tool part (renders via DiffView) and a
    * wide fenced code block in its text (renders via CodeBlock) — used by
-   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove both
-   * components' horizontal ScrollView actually scrolls on-device.
+   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove wide lines
+   * wrap on-device instead of truncating; the second is the issue #335
+   * large-content fixture (long paragraph + 5,000-char line + 2,000-line
+   * code block) proving bounded per-Text measure with expand.
    *
    * Deliberately seeded as pre-existing history, fetched via GET
    * /session/:id/message, NOT delivered over SSE — the positive-flow SSE
@@ -122,6 +124,28 @@ export interface MockServerOptions {
    * idle child carries neither (renders Idle with no agent line).
    */
   seedSubagents?: boolean
+  /**
+   * Pre-populate three sessions for the #325 header-race investigation
+   * (.maestro/flows/header-race-325.yaml): race-a and race-c in
+   * /mock/project, race-b in /mock/project/other-dir. Each carries priced
+   * assistant messages so the session header's costText (#293) is non-null
+   * and flips null -> "$x" as messages resolve on entry; titles are long
+   * so the native header re-measures on every title change. Session GET
+   * and message GET responses are delayed ~400ms in this mode so the
+   * title/badge/cost header steps land inside the native push transition
+   * instead of completing before it (real servers resolve in the same
+   * window; an instant localhost reply would hide the race).
+   */
+  seedHeaderRace?: boolean
+  /**
+   * Pre-populate a session (id "seed-long-history", in DEFAULT_DIRECTORY)
+   * with 120 alternating user/assistant messages (#331 bounded-fetch
+   * repro): enough history that one 25-message page never covers it, so
+   * open / idle-refresh / scroll-top / resync each exercise paging. The
+   * v2 timeline interleaves an "idle" marker row after every message so
+   * raw pages yield fewer chat messages than rows (design B4).
+   */
+  seedLongHistory?: boolean
 }
 
 interface StoredSession {
@@ -162,6 +186,9 @@ interface StoredMessageInfo {
   time: { created: number; completed?: number }
   modelID?: string
   providerID?: string
+  // Per-assistant-message spend in $ — the real server reports it, and the
+  // session header (#293) sums it. Same value as src/lib/demo-script.ts.
+  cost?: number
 }
 
 interface StoredMessage {
@@ -221,6 +248,17 @@ export const SEED_DIFF_TITLE = "Wide Diff Session"
 export const SEED_DIFF_TOOL_TITLE = "Edit wide_diff_target.ts"
 export const SEED_DIFF_LINE_MARKER = "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
 export const SEED_CODE_LINE_MARKER = "ZZZ_CODE_SCROLL_TARGET_ZZZ"
+// Large-content fixture markers (issue #335): the second seeded message in
+// the seed-diff session carries a long paragraph, a single very long code
+// line, and a multi-thousand-line code block whose tail line only mounts
+// after the CodeBlock expand tap. .maestro/flows/diff-scroll.yaml asserts
+// on these markers (Maestro text selectors are full-match regexes, so the
+// flow wraps each marker in .*...*).
+export const SEED_LARGE_PARA_MARKER = "ZZZ_LARGE_PARA_END_ZZZ"
+export const SEED_LARGE_MID_MARKER = "ZZZ_LARGE_MID_ZZZ"
+export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
+export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
+export const SEED_LARGE_CODE_LINES = 2000
 
 // Exported so .maestro/flows/subagents.yaml's assertions, the subagents block
 // of src/lib/session-list.integration.test.ts, and this file's own seeding
@@ -246,6 +284,8 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     seedSessions = false,
     seedDiff = false,
     seedSubagents = false,
+    seedHeaderRace = false,
+    seedLongHistory = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
@@ -313,7 +353,51 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         "```\n",
     }
 
-    messagesBySession.set(session.id, [{ info, parts: [toolPart, textPart] }])
+    // Large-content message (issue #335): a long paragraph (bounded split
+    // rendering), then a fenced code block of 2,000 lines (initial line
+    // window + expand). Line 105 carries the mid marker and line 120 is a
+    // single ~4,100-char line (per-line chunking); both sit just past the
+    // 100-line initial window so the flow can reach them with a short
+    // scroll after expanding, while the tail marker on line 2,000 proves
+    // the full block mounted. All three markers are absent from the
+    // accessibility tree until the expand tap mounts them — the flow
+    // asserts exactly that transition, and the run's logcat verdict
+    // asserts no ANR fired while mounting the expanded block.
+    // The paragraph and long-line lengths are chosen so the chunk that
+    // carries each end marker is short (a few wrapped lines): Maestro's
+    // 100%-visibility scroll can never be satisfied by a chunk taller
+    // than the emulator viewport, so a marker buried in a tall final
+    // chunk would be unreachable even though it rendered.
+    const largeMessageID = "seed-diff-large-msg"
+    const largeInfo: StoredMessageInfo = {
+      id: largeMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 15_000, completed: now - 10_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const largeParagraph =
+      "Large paragraph sentence for bounded measure proof. ".repeat(45) + SEED_LARGE_PARA_MARKER
+    const largeCodeLines: string[] = []
+    for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
+      if (i === 105) largeCodeLines.push(`const mid = "${SEED_LARGE_MID_MARKER}"`)
+      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(4050)}${SEED_LARGE_LONG_LINE_MARKER}"`)
+      else if (i === SEED_LARGE_CODE_LINES) largeCodeLines.push(`const tail = "${SEED_LARGE_TAIL_MARKER}"`)
+      else largeCodeLines.push(`const largeLine${i} = ${i}`)
+    }
+    const largeTextPart: StoredPart = {
+      id: "seed-diff-large-text",
+      sessionID: session.id,
+      messageID: largeMessageID,
+      type: "text",
+      text: `${largeParagraph}\n\n\`\`\`typescript\n${largeCodeLines.join("\n")}\n\`\`\`\n`,
+    }
+
+    messagesBySession.set(session.id, [
+      { info, parts: [toolPart, textPart] },
+      { info: largeInfo, parts: [largeTextPart] },
+    ])
   }
 
   if (seedSessions) {
@@ -383,6 +467,114 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     messagesBySession.set(seedChildIdle.id, [])
   }
 
+  if (seedHeaderRace) {
+    const now = Date.now()
+    const raceSeed = (
+      id: string,
+      directory: string,
+      title: string,
+      costs: number[],
+      updatedAgoMs: number,
+    ) => {
+      sessions.set(id, {
+        id,
+        slug: id,
+        projectID: "mock-project",
+        directory,
+        title,
+        version: "0.0.0-mock",
+        time: { created: now - 300_000, updated: now - updatedAgoMs },
+      })
+      messagesBySession.set(
+        id,
+        costs.map((cost, i) => ({
+          info: {
+            id: `${id}-msg-${i}`,
+            sessionID: id,
+            role: "assistant" as const,
+            time: { created: now - 200_000 + i * 10_000, completed: now - 190_000 + i * 10_000 },
+            modelID: "mock-model",
+            providerID: "mock",
+            cost,
+          },
+          parts: [
+            {
+              id: `${id}-part-${i}`,
+              sessionID: id,
+              messageID: `${id}-msg-${i}`,
+              type: "text" as const,
+              text: `Seeded priced reply ${i} for ${id}.`,
+            },
+          ],
+        })),
+      )
+    }
+    raceSeed(
+      "race-a",
+      "/mock/project",
+      "Race Alpha — a deliberately long session title for header pressure",
+      [0.0143, 0.02],
+      30_000,
+    )
+    raceSeed(
+      "race-b",
+      "/mock/project/other-dir",
+      "Race Bravo — another long cross-directory title for the header",
+      [0.5, 0.25, 0.1],
+      20_000,
+    )
+    raceSeed(
+      "race-c",
+      "/mock/project",
+      "Race Charlie — streaming target with a long title as well",
+      [0.0143],
+      10_000,
+    )
+  }
+
+  if (seedLongHistory) {
+    const now = Date.now()
+    const session: StoredSession = {
+      id: "seed-long-history",
+      slug: "seed-long-history",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: "Long History Session",
+      version: "0.0.0-mock",
+      time: { created: now - 1_200_000, updated: now - 10_000 },
+    }
+    sessions.set(session.id, session)
+    messagesBySession.set(
+      session.id,
+      Array.from({ length: 120 }, (_, i) => ({
+        info: {
+          id: `seed-long-msg-${i}`,
+          sessionID: session.id,
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          time: { created: now - 1_200_000 + i * 10_000, ...(i % 2 === 1 ? { completed: now - 1_200_000 + i * 10_000 + 5_000 } : {}) },
+          ...(i % 2 === 1 ? { modelID: "mock-model", providerID: "mock", cost: 0.001 } : {}),
+        },
+        parts: [
+          {
+            id: `seed-long-part-${i}`,
+            sessionID: session.id,
+            messageID: `seed-long-msg-${i}`,
+            type: "text" as const,
+            text: `Seeded long-history message ${i}.`,
+          },
+        ],
+      })),
+    )
+  }
+
+  // #325 header-race mode only: stretch session/message fetches so header
+  // dep steps (title, directory badge, cost) resolve during the native
+  // push transition. All other modes keep instant replies.
+  const raceDelay = (fn: () => void) => {
+    if (seedHeaderRace) setTimeout(fn, 400)
+    else fn()
+  }
+
   function broadcast(type: string, properties: Record<string, unknown>) {
     const line = `data: ${JSON.stringify({ type, properties })}\n\n`
     console.log(`[mock-opencode-server] broadcast type=${type} clients=${sseClients.size}`)
@@ -445,13 +637,74 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     })
   }
 
-  function json(res: http.ServerResponse, status: number, body: unknown) {
+  function json(res: http.ServerResponse, status: number, body: unknown, headers?: Record<string, string>) {
     const data = JSON.stringify(body)
     res.writeHead(status, {
       "Content-Type": "application/json",
       "Content-Length": Buffer.byteLength(data),
+      ...(headers || {}),
     })
     res.end(data)
+  }
+
+  // Bounded message paging (#331): position cursors on (time.created, id),
+  // strictly-older, matching upstream opencode >= 1.2.27 semantics.
+  type MessageKey = [number, string]
+  const keyOf = (m: StoredMessage): MessageKey => [m.info.time.created, m.info.id]
+  const keyLess = (a: MessageKey, b: MessageKey) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+  const encodeCursor = (key: MessageKey) => Buffer.from(JSON.stringify(key), "utf8").toString("base64url")
+  const decodeCursor = (raw: string): MessageKey | null => {
+    try {
+      const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown
+      if (Array.isArray(parsed) && typeof parsed[0] === "number" && typeof parsed[1] === "string") {
+        return [parsed[0], parsed[1]]
+      }
+    } catch {
+      // malformed cursor — treated as no cursor by callers
+    }
+    return null
+  }
+  const sortedMessages = (sid: string): StoredMessage[] =>
+    (messagesBySession.get(sid) || []).slice().sort((a, b) => {
+      const ka = keyOf(a)
+      const kb = keyOf(b)
+      return keyLess(ka, kb) ? -1 : keyLess(kb, ka) ? 1 : 0
+    })
+
+  // v2 timeline rows derived from the stored v1-shaped messages. Marker
+  // rows pass through unfiltered (the client drops them after paging);
+  // the long-history seed interleaves one "idle" marker per message so
+  // raw pages yield fewer chat messages than rows (design B4).
+  interface V2Row {
+    id: string
+    sessionID: string
+    type: string
+    time: { created: number; completed?: number }
+    text?: string
+    content?: Array<{ type: string; text?: string }>
+    cost?: number
+  }
+  const v2Timeline = (sid: string): V2Row[] => {
+    const rows: V2Row[] = []
+    for (const m of sortedMessages(sid)) {
+      const text = m.parts.filter((part) => part.type === "text").map((part) => part.text || "").join("\n")
+      if (m.info.role === "user") {
+        rows.push({ id: m.info.id, sessionID: sid, type: "user", time: { created: m.info.time.created }, text })
+      } else {
+        rows.push({
+          id: m.info.id,
+          sessionID: sid,
+          type: "assistant",
+          time: { created: m.info.time.created, completed: m.info.time.completed },
+          content: text ? [{ type: "text", text }] : [],
+          cost: m.info.cost,
+        })
+      }
+      if (seedLongHistory && sid === "seed-long-history") {
+        rows.push({ id: `seed-long-marker-${m.info.id}`, sessionID: sid, type: "idle", time: { created: m.info.time.created } })
+      }
+    }
+    return rows
   }
 
   function unauthorized(res: http.ServerResponse) {
@@ -511,6 +764,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         time: { created: now },
         modelID: "mock-model",
         providerID: "mock",
+        cost: 0.0143,
       }
       broadcast("message.updated", { info })
 
@@ -704,7 +958,35 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, session)
+      return raceDelay(() => json(res, 200, session))
+    }
+
+    // Rename a session (src/lib/sdk-v1.ts session.update -> PATCH
+    // /session/:id { title }, the call the sessions list's long-press
+    // Rename menu makes — see app/(tabs)/index.tsx submitRename, #295).
+    // Same per-directory enforcement as GET /session/:id above. The title
+    // is the only field the client sends; time.updated is left alone so
+    // the seeded list order (most-recent-first) is unaffected.
+    const sessionPatchMatch = path.match(/^\/session\/([^/]+)$/)
+    if (method === "PATCH" && sessionPatchMatch) {
+      const sid = sessionPatchMatch[1]
+      let body = ""
+      req.on("data", (chunk) => (body += chunk))
+      req.on("end", () => {
+        const session = sessions.get(sid)
+        if (!session || session.directory !== requestDirectory(req)) {
+          return json(res, 404, { error: `unknown session ${sid}` })
+        }
+        let title: unknown
+        try {
+          title = (JSON.parse(body || "{}") as { title?: unknown }).title
+        } catch {
+          // malformed body — fall through with no title change
+        }
+        if (typeof title === "string" && title.trim()) session.title = title.trim()
+        return json(res, 200, session)
+      })
+      return
     }
 
     const sessionMessageMatch = path.match(/^\/session\/([^/]+)\/message$/)
@@ -715,7 +997,58 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, messagesBySession.get(sid) || [])
+      return raceDelay(() => {
+        const all = sortedMessages(sid)
+        const limitParam = url.searchParams.get("limit")
+        const beforeParam = url.searchParams.get("before")
+        // Mock-only default: no limit = whole history, preserving the
+        // behavior other flows/tests were written against. The app
+        // itself always sends a bounded limit (#331).
+        if (limitParam === null && beforeParam === null) return json(res, 200, all)
+        const limit = limitParam === null ? all.length : Number.parseInt(limitParam, 10)
+        if (!Number.isFinite(limit) || limit <= 0) return json(res, 200, all)
+        const beforeKey = beforeParam ? decodeCursor(beforeParam) : null
+        const candidates = beforeKey ? all.filter((m) => keyLess(keyOf(m), beforeKey)) : all
+        // limit+1 exhaustion probe: one extra candidate proves a next page.
+        const hasMore = candidates.length > limit
+        const page = candidates.slice(-limit)
+        const headers: Record<string, string> = {}
+        if (hasMore && page.length > 0) headers["X-Next-Cursor"] = encodeCursor(keyOf(page[0]))
+        return json(res, 200, page, headers)
+      })
+    }
+
+    // v2 message route (#331): {data, cursor:{next}} envelope, newest
+    // first. order+cursor together is a 400 (upstream rejects it). A
+    // non-empty page always carries a next cursor; exhaustion is an
+    // empty page with next=null. The cursor encodes the last raw row id.
+    const v2MessageMatch = path.match(/^\/api\/session\/([^/]+)\/message$/)
+    if (method === "GET" && v2MessageMatch) {
+      const sid = v2MessageMatch[1]
+      const session = sessions.get(sid)
+      if (!session || session.directory !== requestDirectory(req)) {
+        return json(res, 404, { error: `unknown session ${sid}` })
+      }
+      const order = url.searchParams.get("order")
+      const cursorParam = url.searchParams.get("cursor")
+      if (order && cursorParam) {
+        return json(res, 400, { error: "order and cursor cannot be combined" })
+      }
+      const limitParam = url.searchParams.get("limit")
+      const parsedLimit = limitParam === null ? 50 : Number.parseInt(limitParam, 10)
+      const rawLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50
+      const timeline = v2Timeline(sid) // oldest-first
+      let end = timeline.length
+      if (cursorParam) {
+        const idx = timeline.findIndex((row) => row.id === cursorParam)
+        // Deleted/unknown anchor: upstream answers an empty page.
+        if (idx === -1) return json(res, 200, { data: [], cursor: { next: null } })
+        end = idx
+      }
+      const start = Math.max(0, end - rawLimit)
+      const pageRows = timeline.slice(start, end).reverse() // newest-first
+      if (pageRows.length === 0) return json(res, 200, { data: [], cursor: { next: null } })
+      return json(res, 200, { data: pageRows, cursor: { next: pageRows[pageRows.length - 1].id } })
     }
 
     const promptMatch = path.match(/^\/session\/([^/]+)\/prompt_async$/)
@@ -772,14 +1105,16 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean } {
-  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false }
+function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean; seedLongHistory: boolean } {
+  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false, seedLongHistory: false }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--port") opts.port = Number(argv[++i])
     else if (argv[i] === "--fail-auth") opts.failAuth = true
     else if (argv[i] === "--seed-sessions") opts.seedSessions = true
     else if (argv[i] === "--seed-diff") opts.seedDiff = true
     else if (argv[i] === "--seed-subagents") opts.seedSubagents = true
+    else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
+    else if (argv[i] === "--seed-long-history") opts.seedLongHistory = true
   }
   return opts
 }

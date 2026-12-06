@@ -42,6 +42,11 @@ interface EventsState {
   authError: boolean
   reconnectAttempts: number
   lastDisconnectAt: number | null
+  // Last SSE disconnect reason as a short display string (issue #214 AF-4):
+  // shown as the second line of the reconnect banner so the user sees *why*
+  // the stream dropped, not just the attempt count. Set when a reconnect is
+  // scheduled, cleared once the stream proves live again.
+  lastDisconnectReason: string | null
   sessionStatus: Record<string, SessionStatus>
   statusText: Record<string, string>
   // Last error message per session id, set on session.error for ANY session
@@ -103,6 +108,15 @@ const erroredSessions = new Set<string>()
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const
 const PROLONGED_DISCONNECT_MS = 30_000
+
+// Short display form of an SSE disconnect reason for the reconnect banner
+// (issue #214 AF-4). Errors stringify as "Error: <message>" — drop the
+// redundant prefix so the banner reads like the design's example
+// ("SSE stream closed (code 1006)"), and cap the length so a verbose
+// transport error can't blow out the banner.
+function disconnectReasonText(reason: unknown): string {
+  return String(reason).replace(/^Error:\s*/, "").slice(0, 200)
+}
 
 // Re-fetch pending permissions and questions from the server for a session.
 // Called when entering a session to recover from missed SSE events or failed
@@ -183,7 +197,7 @@ async function resyncBusySessions() {
           : connState.client
         if (!client) return
 
-        const response = await client.session.messages(sessionID)
+        const response = await client.session.messages(sessionID, { limit: 2 })
         const messages = (response || []).map((m) => m.info)
         if (!isSessionActuallyIdle(messages)) return // server says still busy - leave it alone
 
@@ -213,6 +227,7 @@ export const useEvents = create<EventsState>((set, get) => ({
   authError: false,
   reconnectAttempts: 0,
   lastDisconnectAt: null,
+  lastDisconnectReason: null,
   sessionStatus: {},
   statusText: {},
   sessionErrors: {},
@@ -269,7 +284,7 @@ export const useEvents = create<EventsState>((set, get) => ({
         const reconnectAttempts = state.reconnectAttempts + 1
         const lastDisconnectAt = state.lastDisconnectAt ?? Date.now()
         const disconnectedFor = Date.now() - lastDisconnectAt
-        set({ connected: false, transport: "connecting", reconnectAttempts, lastDisconnectAt })
+        set({ connected: false, transport: "connecting", reconnectAttempts, lastDisconnectAt, lastDisconnectReason: disconnectReasonText(reason) })
 
         if (disconnectedFor >= PROLONGED_DISCONNECT_MS) {
           notify({
@@ -313,7 +328,7 @@ export const useEvents = create<EventsState>((set, get) => ({
           // resets the backoff — the only reset path (no timer).
           if (!sawLiveness) {
             sawLiveness = true
-            set({ connected: true, transport: "live", reconnectAttempts: 0, lastDisconnectAt: null })
+            set({ connected: true, transport: "live", reconnectAttempts: 0, lastDisconnectAt: null, lastDisconnectReason: null })
           }
 
           // The stream is genuinely live again (we're actually receiving
@@ -425,6 +440,11 @@ export const useEvents = create<EventsState>((set, get) => ({
               break
             }
 
+            case "message.part.delta": {
+              useSessions.getState().handleEvent({ type, properties: props } as any)
+              break
+            }
+
             case "session.updated": {
               const info = props.info as Session | undefined
               if (!info) break
@@ -459,6 +479,34 @@ export const useEvents = create<EventsState>((set, get) => ({
                 if (exists) return {}
                 return { sessions: [info, ...state.sessions] }
               })
+              break
+            }
+
+            case "session.deleted": {
+              // Drop a session deleted elsewhere (another client, the TUI) from
+              // the lists, and close it if it is open. opencode 1.x sends the
+              // whole session in `info`, newer servers only `sessionID`.
+              const info = props.info as Session | undefined
+              const deletedID = info?.id ?? (props.sessionID as string | undefined)
+              if (!deletedID) break
+              useSessions.setState((state) => {
+                const parentID = info?.parentID
+                const children = parentID ? state.childrenByParent[parentID] : undefined
+                return {
+                  sessions: state.sessions.filter((s) => s.id !== deletedID),
+                  ...(parentID && children
+                    ? { childrenByParent: { ...state.childrenByParent, [parentID]: children.filter((s) => s.id !== deletedID) } }
+                    : {}),
+                  ...(state.currentSession?.id === deletedID ? { currentSession: null, messages: [], parts: {} } : {}),
+                }
+              })
+              break
+            }
+
+            case "message.removed": {
+              // useSessions.handleEvent already knows how to drop a message
+              // (e.g. after a revert cleanup) — it just never received it.
+              useSessions.getState().handleEvent({ type, properties: props } as any)
               break
             }
 
@@ -640,7 +688,7 @@ export const useEvents = create<EventsState>((set, get) => ({
     // resync on reconnectAttempts > 0, and a foreground resume must resync
     // even from a previously "stable" (but actually dead) connection — so we
     // run the resync explicitly below instead.
-    set({ reconnectAttempts: 0, lastDisconnectAt: null })
+    set({ reconnectAttempts: 0, lastDisconnectAt: null, lastDisconnectReason: null })
     get().connect()
     void resyncBusySessions()
     const sessions = useSessions.getState()
@@ -677,6 +725,7 @@ export const useEvents = create<EventsState>((set, get) => ({
       authError: false,
       reconnectAttempts: 0,
       lastDisconnectAt: null,
+      lastDisconnectReason: null,
       sessionStatus: {},
       statusText: {},
       sessionErrors: {},

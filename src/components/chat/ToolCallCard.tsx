@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 import { DiffView } from "./DiffView"
 
 const TOOL_ICONS: Record<string, string> = {
@@ -33,24 +34,46 @@ function statusColor(status: string): string {
 }
 
 // --- Tool-specific detail renderers ---
+// Bounded measure (issue #335): numberOfLines alone does not bound measure
+// cost — a single line still has to be line-broken before it can be
+// ellipsized — so every numberOfLines site below receives boundForDisplay
+// input, and the previously uncapped sites (bash command, pattern meta,
+// task description) chunk or bound their text. Full tool input/output
+// stays reachable through the message selection sheet.
 
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
   const out = typeof output === "string" ? output : undefined
+  const [showAllCmd, setShowAllCmd] = useState(false)
+  // Bounded measure (issue #335): the command used to mount as one
+  // unbounded <Text> (a heredoc is one huge measure). It now renders as
+  // bounded chunks — the "$ " prompt on the first chunk — with at most
+  // MAX_INITIAL_CHUNKS mounted initially and a "Show more" affordance for
+  // the rest. Chunking is lossless; the full command also stays reachable
+  // through the message selection sheet.
+  const cmdChunks = typeof cmd === "string" ? chunkText(cmd) : []
+  const visibleCmdChunks = showAllCmd ? cmdChunks : cmdChunks.slice(0, MAX_INITIAL_CHUNKS)
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            <Text style={s.codePrompt}>$ </Text>
-            {cmd}
-          </Text>
+          {visibleCmdChunks.map((chunk, index) => (
+            <Text key={index} style={[s.codePre, isDark && s.codePteDark]} selectable>
+              {index === 0 ? <Text style={s.codePrompt}>$ </Text> : null}
+              {chunk}
+            </Text>
+          ))}
+          {cmdChunks.length > MAX_INITIAL_CHUNKS && !showAllCmd && (
+            <TouchableOpacity onPress={() => setShowAllCmd(true)} testID="tool-bash-cmd-expand" hitSlop={8}>
+              <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
       {out !== undefined && out.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={80}>
-            {out}
+            {boundForDisplay(out)}
           </Text>
         </View>
       )}
@@ -67,7 +90,7 @@ function ReadDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
     <View style={s.detailSection}>
       {typeof file === "string" && (
         <Text style={[s.detailFile, isDark && s.detailFileDark]} selectable numberOfLines={2}>
-          {file}
+          {boundForDisplay(file, 1000)}
           {range}
         </Text>
       )}
@@ -82,13 +105,13 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
     <View style={s.detailSection}>
       {typeof file === "string" && (
         <Text style={[s.detailFile, isDark && s.detailFileDark]} selectable numberOfLines={2}>
-          {file}
+          {boundForDisplay(file, 1000)}
         </Text>
       )}
       {typeof content === "string" && content.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
-            {content}
+            {boundForDisplay(content)}
           </Text>
         </View>
       )}
@@ -108,7 +131,7 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
       <View style={s.detailSection}>
         {typeof file === "string" && (
           <Text style={[s.detailFile, isDark && s.detailFileDark]} selectable numberOfLines={2}>
-            {file}
+            {boundForDisplay(file, 1000)}
           </Text>
         )}
         <DiffView before={old} after={replacement} isDark={isDark} />
@@ -122,13 +145,13 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
     <View style={s.detailSection}>
       {typeof file === "string" && (
         <Text style={[s.detailFile, isDark && s.detailFileDark]} selectable numberOfLines={2}>
-          {file}
+          {boundForDisplay(file, 1000)}
         </Text>
       )}
       {text && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
-            {text}
+            {boundForDisplay(text)}
           </Text>
         </View>
       )}
@@ -143,7 +166,7 @@ function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
       {typeof patch === "string" && patch.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={60}>
-            {patch}
+            {boundForDisplay(patch)}
           </Text>
         </View>
       )}
@@ -160,15 +183,18 @@ function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unk
     <View style={s.detailSection}>
       {typeof pattern === "string" && (
         <Text style={[s.detailMeta, isDark && s.detailMetaDark]}>
+          {/* Bounded display input (issue #335): the meta line had no cap,
+              so a huge pattern/path was one unbounded measure. The full
+              pattern stays reachable in the selection sheet's tool input. */}
           {typeof path === "string"
-            ? t("chat.toolCallCard.patternWithPath", { pattern, path })
-            : t("chat.toolCallCard.patternOnly", { pattern })}
+            ? t("chat.toolCallCard.patternWithPath", { pattern: boundForDisplay(pattern, 1000), path: boundForDisplay(path, 1000) })
+            : t("chat.toolCallCard.patternOnly", { pattern: boundForDisplay(pattern, 1000) })}
         </Text>
       )}
       {results && results.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
-            {results}
+            {boundForDisplay(results)}
           </Text>
         </View>
       )}
@@ -182,7 +208,7 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
     <View style={s.detailSection}>
       {typeof url === "string" && (
         <Text style={[s.detailFile, isDark && s.detailFileDark, { color: "#8b5cf6" }]} selectable numberOfLines={3}>
-          {url}
+          {boundForDisplay(url, 1000)}
         </Text>
       )}
     </View>
@@ -195,11 +221,19 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
   const prompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
   return (
     <View style={s.detailSection}>
-      {typeof description === "string" && <Text style={[s.detailMeta, isDark && s.detailMetaDark]}>{description}</Text>}
+      {typeof description === "string" &&
+        // Bounded split rendering (issue #335): the description had no cap.
+        // Chunks stack as sibling Texts, so the full description stays
+        // visible while each measure stays bounded.
+        chunkText(description).map((chunk, index) => (
+          <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
+            {chunk}
+          </Text>
+        ))}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={20}>
-            {prompt}
+            {boundForDisplay(prompt)}
           </Text>
         </View>
       )}
@@ -223,7 +257,7 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
               color={done ? "#22c55e" : isDark ? "#666666" : "#999999"}
             />
             <Text style={[s.todoText, isDark && s.todoTextDark, done && s.todoDone]} numberOfLines={2}>
-              {String(item.content || item.title || "")}
+              {boundForDisplay(String(item.content || item.title || ""), 1000)}
             </Text>
           </View>
         )
@@ -246,7 +280,7 @@ function GenericDetail({ input, output, isDark }: { input: unknown; output: unkn
     <View style={s.detailSection}>
       <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
         <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
-          {text}
+          {boundForDisplay(text)}
         </Text>
       </View>
     </View>
@@ -292,7 +326,7 @@ function ErrorBanner({ message, isDark }: { message: string; isDark: boolean }) 
     <View style={[s.errorBanner, isDark && s.errorBannerDark]}>
       <Ionicons name="alert-circle" size={14} color="#ef4444" />
       <Text style={s.errorText} numberOfLines={3} selectable>
-        {message}
+        {boundForDisplay(message, 1000)}
       </Text>
     </View>
   )
@@ -342,7 +376,7 @@ export function ToolCallCard({ tool, isDark }: Props) {
         <View style={s.headerLeft}>
           <Ionicons name={icon as any} size={16} color={color} />
           <Text style={[s.name, isDark && s.nameDark]} numberOfLines={1}>
-            {tool.state?.title || tool.tool || t("chat.toolCallCard.fallbackTitle")}
+            {boundForDisplay(tool.state?.title || tool.tool || t("chat.toolCallCard.fallbackTitle"), 500)}
           </Text>
           {elapsed && <Text style={[s.elapsed, isDark && s.elapsedDark]}>{elapsed}</Text>}
         </View>
@@ -444,6 +478,8 @@ const s = StyleSheet.create({
   },
   codePteDark: { color: "#e5e5e5" },
   codePrompt: { color: "#8b5cf6", fontWeight: "700" },
+  showMore: { fontSize: 11, color: "#8b5cf6", fontWeight: "600", marginTop: 6 },
+  showMoreDark: { color: "#a78bfa" },
 
   // Todo
   todoRow: {

@@ -18,8 +18,11 @@
 import { test, describe, before, after } from "node:test"
 import assert from "node:assert/strict"
 import { register } from "node:module"
+import http from "node:http"
+import https from "node:https"
 import {
   createMockOpencodeServer,
+  DEFAULT_DIRECTORY,
   SEED_PARENT_SESSION_ID,
   SEED_PARENT_TITLE,
   SEED_CHILD_DONE_ID,
@@ -28,24 +31,102 @@ import {
   SEED_CHILD_IDLE_TITLE,
 } from "../../tests/fixtures/mock-opencode-server.ts"
 import { loadSessionList, legacySessionQuery, type SessionListTransport } from "./session-list.ts"
+import { formatSessionCost, sessionCost, sessionCostText } from "./session-cost.ts"
 import { selectChildren } from "./session-children.ts"
 import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse.ts"
 import type { Client } from "./sdk"
 
-// Bridge for the generator-level SSE tests below: sdk.ts / sdk-v1.ts import
-// `expo/fetch`, which has no resolver outside Metro (its entry requires a
-// `.ts` index CJS cannot find), so the SDK cannot be imported under plain
-// `node --test` as-is. This resolve hook — registered before the dynamic
-// `import("./sdk.ts")` in those tests — redirects `expo/fetch` to a module
-// re-exporting the global fetch (WinterCG-compatible, streams
-// ReadableStream, exactly what the SSE dial needs) and resolves the SDKs'
-// extensionless Metro-style relative imports to their `.ts` files. No
-// package.json / test-script change, no new files. `mock.module` cannot do
-// this: it needs `--experimental-test-module-mocks`, which the test script
-// does not pass.
+// Bridge for the generator-level SSE tests below. Two platform gaps keep
+// the SDK from importing under plain `node --test` as-is:
+//
+// 1. sdk.ts / sdk-v1.ts use extensionless Metro-style relative imports.
+//    This resolve hook — registered before the dynamic `import("./sdk.ts")`
+//    in those tests — resolves them to their `.ts` files. No package.json /
+//    test-script change, no new files. `mock.module` cannot do this: it
+//    needs `--experimental-test-module-mocks`, which the test script does
+//    not pass.
+// 2. The SSE transport (sse-xhr.ts, #336) drives the platform
+//    XMLHttpRequest, which Node does not provide. NodeXMLHttpRequest below
+//    implements that platform primitive over real HTTP — progressive
+//    responseText, readyState/status at headers, progress/load/error/abort
+//    events — so the tests exercise the production transport, parser, and
+//    generators against the real mock server. Only the platform object is
+//    supplied by the test environment, the same role the previous fetch
+//    redirect played for the old transport.
 register(
-  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { if (specifier === 'expo/fetch') { return { url: 'data:text/javascript,export const fetch = globalThis.fetch;', shortCircuit: true }; } try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
+  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
 )
+
+class NodeXMLHttpRequest {
+  readyState = 0
+  status = 0
+  responseText = ""
+  onreadystatechange: (() => void) | null = null
+  onprogress: (() => void) | null = null
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+
+  private method = "GET"
+  private url = ""
+  private headers: Record<string, string> = {}
+  private request: http.ClientRequest | null = null
+  private aborted = false
+
+  open(method: string, url: string) {
+    this.method = method
+    this.url = url
+    this.readyState = 1
+    this.onreadystatechange?.()
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
+
+  send() {
+    const lib = this.url.startsWith("https:") ? https : http
+    const decoder = new TextDecoder()
+    const request = lib.request(this.url, { method: this.method, headers: this.headers }, (response) => {
+      this.status = response.statusCode ?? 0
+      this.readyState = 2
+      this.onreadystatechange?.()
+      response.on("data", (chunk: Buffer) => {
+        if (this.aborted) return
+        this.responseText += decoder.decode(chunk, { stream: true })
+        this.readyState = 3
+        this.onreadystatechange?.()
+        this.onprogress?.()
+      })
+      response.on("end", () => {
+        if (this.aborted) return
+        this.responseText += decoder.decode()
+        this.readyState = 4
+        this.onreadystatechange?.()
+        this.onload?.()
+      })
+      response.on("error", () => {
+        if (!this.aborted) this.onerror?.()
+      })
+    })
+    this.request = request
+    request.on("error", () => {
+      if (!this.aborted) this.onerror?.()
+    })
+    request.end()
+  }
+
+  abort() {
+    if (this.aborted) return
+    this.aborted = true
+    this.request?.destroy()
+    this.readyState = 4
+    this.onreadystatechange?.()
+    this.onabort?.()
+  }
+}
+
+;(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = NodeXMLHttpRequest
 
 
 const PORT = 45071
@@ -135,6 +216,30 @@ test("older servers (404 on /experimental/session) fall back to /session and sti
   assert.equal(legacySessionQuery({ roots: true, limit: 50 }), "?roots=true&limit=50")
 })
 
+// Session rename (#295) — the long-press Rename menu in the sessions list
+// (app/(tabs)/index.tsx submitRename) calls client.session.update, which on
+// v1 is PATCH /session/:id { title }. Drives the REAL v1 client over HTTP
+// against the mock and proves the round-trip the switcher depends on: the
+// renamed title is what a re-list returns, so the list shows the new name
+// after the rename (the list itself then just re-renders the re-loaded rows).
+// Renames seed-default (DEFAULT_DIRECTORY, so the directory-less client may
+// PATCH it — the mock enforces the same per-directory scoping as GET), and
+// leaves time.updated alone so the most-recent-first order above is stable.
+test("rename (#295): PATCH title via the real v1 client, re-list shows the new title", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const client = createClient({ baseUrl: base, api: "v1" })
+
+  const renamed = await client.session.update("seed-default", { title: "Renamed Session" })
+  assert.equal(renamed.id, "seed-default")
+  assert.equal(renamed.title, "Renamed Session")
+
+  // The list the switcher renders reflects the rename — no stale title.
+  const sessions = await loadSessionList(realTransport(base), { roots: true, limit: 50 })
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  assert.equal(byId.get("seed-default")?.title, "Renamed Session")
+  assert.equal(byId.get("seed-other")?.title, "Cross-Project Session")
+})
+
 // Subagent children (#187) — the session.created routing itself lives in the
 // RN-only events store, which plain node --test cannot load, and the mock
 // emits no session.created broadcast (nor can any UI create a child), so the
@@ -215,7 +320,7 @@ describe("subagent children: pool carries children, roots list stays roots-only"
 // Transport-level only: subscribes over real HTTP, parses frames with the
 // production SSEParser, and asserts the two properties the client's liveness
 // logic depends on — (1) bytes keep arriving (the 45s idle watchdog in
-// src/lib/sdk.ts / sdk-v1.ts treats ANY bytes as proof of life, so a stream
+// src/lib/sse-xhr.ts treats ANY bytes as proof of life, so a stream
 // that never emits bytes is indistinguishable from a dead one), and (2)
 // lifecycle broadcasts actually reach subscribers (the events store flips
 // `connected`/`transport` to live on the first received event, so a stream
@@ -335,7 +440,7 @@ async function collectGeneratorEvents(
         if (types.length === 1) notifyFirst()
       }
     } catch {
-      // Expected: aborting the fetch below rejects the pending read.
+      // Expected: aborting below ends the generator.
     }
   })()
   // Wait for the subscription to be established (first yield) before
@@ -399,4 +504,388 @@ test("v2 client.global.events: lifecycle events still flow through the generator
   assert.ok(types.includes("session.status"), `lifecycle must reach the generator, got: ${types.join(",")}`)
   // And the liveness yield must not have swallowed them — both kinds flow.
   assert.ok(types.includes(SSE_LIVENESS_EVENT_TYPE), `liveness must still be yielded, got: ${types.join(",")}`)
+})
+
+// --- New session defaults to the server default directory (#291) -----------
+//
+// The app's default create path (FAB tap, and the New Session modal's primary
+// button) calls session.create with NO directory: the server must place the
+// session in its own default directory, matching the terminal app, instead of
+// forcing the user through the directory form on every new session. The
+// directory choice stays available as an optional/advanced path — a
+// directory-scoped client still creates in the directory it was given.
+// These tests drive the REAL v1 client against the mock server over HTTP
+// (same pattern as the liveness tests above). The modal's collapsed-by-default
+// disclosure itself is RN-only and not runnable under node --test, so it is
+// covered by typecheck + review and by .maestro/flows/directory-picker.yaml
+// (which now expands the disclosure before asserting on its contents).
+//
+// Appended at the end of the file on purpose: the tests above assert exact
+// session counts on the shared mock, and these creates add sessions to it.
+describe("new session defaults to server default directory (#291)", () => {
+  test("create with no directory lands in the server default directory", async () => {
+    const { createClient } = await import("./sdk.ts")
+    const client = createClient({ baseUrl: base, api: "v1" })
+    const created = await client.session.create({})
+    assert.ok(created.id, "create must return a session id")
+    assert.equal(
+      created.directory,
+      DEFAULT_DIRECTORY,
+      "a directory-less create must land in the server default, not require a picked folder",
+    )
+  })
+
+  test("directory-scoped create still honors an explicitly chosen directory", async () => {
+    const { createClient } = await import("./sdk.ts")
+    const otherDir = "/mock/project/other-dir"
+    const client = createClient({ baseUrl: base, api: "v1", directory: otherDir })
+    const created = await client.session.create({})
+    assert.ok(created.id, "create must return a session id")
+    assert.equal(
+      created.directory,
+      otherDir,
+      "the optional/advanced directory choice must still scope the new session",
+    )
+  })
+})
+
+// --- Session cost (#293) ---------------------------------------------------
+//
+// The header cost is the sum of Message.cost over assistant messages, so
+// this test proves the cost actually arrives over the wire: drive the REAL
+// v1 client.global.events generator against the mock server, trigger a
+// prompt, and assert the assistant message.updated carries the cost the
+// mock reply reports — then assert the header's sum/format over exactly
+// those received messages. v1, not v2: the v2 translator drops v1-shaped
+// frames, and the mock broadcasts message.updated in v1 shape.
+
+async function collectV1Events(
+  client: Client,
+  durationMs: number,
+  trigger?: () => Promise<void>,
+): Promise<Array<{ type: string; properties: Record<string, unknown> }>> {
+  const controller = new AbortController()
+  const gen = client.global.events(controller.signal)
+  const events: Array<{ type: string; properties: Record<string, unknown> }> = []
+  let notifyFirst: () => void = () => {}
+  const firstYield = new Promise<void>((resolve) => {
+    notifyFirst = resolve
+  })
+  const pump = (async () => {
+    try {
+      for await (const event of gen) {
+        events.push(event)
+        if (events.length === 1) notifyFirst()
+      }
+    } catch {
+      // Expected: aborting below ends the generator.
+    }
+  })()
+  // Wait for the subscription to be established (first yield) before
+  // triggering: a broadcast sent before the dial completes is missed, and
+  // SSE does not replay.
+  await Promise.race([
+    firstYield,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("generator never yielded — no liveness on a quiet stream")), 5000),
+    ),
+  ])
+  if (trigger) await trigger()
+  await new Promise((resolve) => setTimeout(resolve, durationMs))
+  controller.abort()
+  await Promise.race([pump, new Promise((resolve) => setTimeout(resolve, 2000))])
+  return events
+}
+
+test("v1 client.global.events: assistant message.updated carries the cost the session header sums (#293)", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const client = createClient({ baseUrl: base, api: "v1" })
+  const created = (await (
+    await fetch(`${base}/session`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+  ).json()) as { id: string }
+
+  const events = await collectV1Events(client, 5000, async () => {
+    const res = await fetch(`${base}/session/${created.id}/prompt_async`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parts: [{ type: "text", text: "hi" }] }),
+    })
+    assert.equal(res.status, 200, "prompt_async must be accepted")
+  })
+
+  const infos = events
+    .filter((e) => e.type === "message.updated")
+    .map((e) => e.properties.info as { role?: string; cost?: number; sessionID?: string })
+    .filter((info) => info.sessionID === created.id && info.role === "assistant")
+  assert.ok(
+    infos.length >= 1,
+    `assistant message.updated must arrive, got: ${events.map((e) => e.type).join(",")}`,
+  )
+  assert.ok(
+    infos.some((info) => info.cost === 0.0143),
+    `assistant message must carry the mock reply cost 0.0143, got: ${JSON.stringify(infos)}`,
+  )
+
+  // The header's exact inputs: the received messages, summed and formatted.
+  const messages = infos.map((info) => ({ role: "assistant" as const, cost: info.cost }))
+  assert.equal(sessionCost(messages), 0.0143)
+  assert.equal(sessionCostText(messages), "$0.0143")
+  assert.equal(formatSessionCost(1.5), "$1.50")
+  // No priced message yet → the header renders nothing, never "$0.00".
+  assert.equal(sessionCostText([]), null)
+  assert.equal(sessionCostText([{ role: "user", cost: undefined }]), null)
+})
+
+// --- Stage 4 fix round: RN error-sequence + monotonic idle clock (#336) ---
+//
+// F1: on a network error, RN 0.81.5's XMLHttpRequest overwrites
+// responseText with the error string and dispatches
+// readystatechange(DONE) BEFORE error. If the transport sliced
+// responseText at readyState 4, that error text would be yielded as SSE
+// data; parser.push() returns [] for it, so the generators would emit a
+// spurious liveness event and the events store would flip to "live" on a
+// dead stream. These tests reproduce RN's exact ordering against a real
+// server that flushes headers and then destroys the socket before the
+// first body byte (transport offset === 0, the guaranteed-slice case).
+// The production transport, parser, and generators run for real; only
+// the platform XHR primitive emulates RN's documented error ordering.
+//
+// F2: the idle watchdog derives elapsed time from performance.now()
+// (monotonic), not Date.now() (wall clock). A backward wall-clock step
+// must not delay dead-stream detection. The test steps Date.now back
+// 60s mid-stream against a silent server and asserts the idle timeout
+// still fires promptly; on the wall-clock derivation the loop would
+// wait out the step (~60s) and this test would time out instead.
+
+class RnErrorXMLHttpRequest {
+  readyState = 0
+  status = 0
+  responseText = ""
+  onreadystatechange: (() => void) | null = null
+  onprogress: (() => void) | null = null
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+
+  private method = "GET"
+  private url = ""
+  private headers: Record<string, string> = {}
+  private request: http.ClientRequest | null = null
+  private aborted = false
+  private failed = false
+
+  open(method: string, url: string) {
+    this.method = method
+    this.url = url
+    this.readyState = 1
+    this.onreadystatechange?.()
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
+
+  // RN 0.81.5 error path: _response is overwritten with the error
+  // string, readyState moves to DONE and readystatechange dispatches,
+  // and only then does error dispatch. responseText at DONE therefore
+  // returns the error string, not stream data.
+  private failRn() {
+    if (this.failed || this.aborted) return
+    this.failed = true
+    this.responseText = "Network request failed"
+    this.readyState = 4
+    this.onreadystatechange?.()
+    this.onerror?.()
+  }
+
+  send() {
+    const lib = this.url.startsWith("https:") ? https : http
+    const decoder = new TextDecoder()
+    const request = lib.request(this.url, { method: this.method, headers: this.headers }, (response) => {
+      this.status = response.statusCode ?? 0
+      this.readyState = 2
+      this.onreadystatechange?.()
+      response.on("data", (chunk: Buffer) => {
+        if (this.aborted || this.failed) return
+        this.responseText += decoder.decode(chunk, { stream: true })
+        this.readyState = 3
+        this.onreadystatechange?.()
+        this.onprogress?.()
+      })
+      response.on("end", () => {
+        if (this.aborted || this.failed) return
+        this.responseText += decoder.decode()
+        this.readyState = 4
+        this.onreadystatechange?.()
+        this.onload?.()
+      })
+      response.on("aborted", () => this.failRn())
+      response.on("error", () => this.failRn())
+      response.on("close", () => {
+        if (!response.complete) this.failRn()
+      })
+    })
+    this.request = request
+    request.on("error", () => this.failRn())
+    request.end()
+  }
+
+  abort() {
+    if (this.aborted) return
+    this.aborted = true
+    this.request?.destroy()
+    this.readyState = 4
+    this.onreadystatechange?.()
+    this.onabort?.()
+  }
+}
+
+async function startDropServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  // Real HTTP server that flushes SSE headers, then destroys the socket
+  // before any body byte — the mid-stream drop at transport offset 0.
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" })
+    res.flushHeaders()
+    setTimeout(() => res.socket?.destroy(), 30)
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+async function startSilentSseServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  // Real HTTP server that opens the SSE stream, sends the subscribe
+  // comment, then goes silent (dead stream the idle watchdog must drop).
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" })
+    res.write(": connected\n\n")
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+test("F1 (#336): RN error sequence at DONE yields no slice from the error text and ends cleanly", async () => {
+  const { streamSseText } = await import("./sse-xhr.ts")
+  const drop = await startDropServer()
+  try {
+    const slices: string[] = []
+    let thrown: Error | null = null
+    const collect = (async () => {
+      try {
+        for await (const text of streamSseText({
+          url: `${drop.url}/global/event`,
+          headers: {},
+          createXhr: () => new RnErrorXMLHttpRequest(),
+        })) {
+          slices.push(text)
+        }
+      } catch (err) {
+        thrown = err as Error
+      }
+    })()
+    await Promise.race([
+      collect,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("transport never ended after drop")), 5000)),
+    ])
+    assert.equal(thrown, null, "post-headers drop must end cleanly (return, not throw)")
+    assert.deepEqual(slices, [], "no slice may be yielded from RN's error-string responseText")
+  } finally {
+    await drop.close()
+  }
+})
+
+test("F1 (#336): RN error sequence produces no liveness yield from the production generator", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const drop = await startDropServer()
+  const platformXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest
+  ;(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = RnErrorXMLHttpRequest
+  try {
+    const client = createClient({ baseUrl: drop.url, api: "v1" })
+    const types: string[] = []
+    let thrown: Error | null = null
+    const collect = (async () => {
+      try {
+        for await (const event of client.global.events(new AbortController().signal)) {
+          types.push(event.type)
+        }
+      } catch (err) {
+        thrown = err as Error
+      }
+    })()
+    await Promise.race([
+      collect,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("generator never ended after drop")), 5000)),
+    ])
+    assert.equal(thrown, null, "post-headers drop must end the generator cleanly (return, not throw)")
+    assert.deepEqual(types, [], "error text must not reach the parser as a liveness-yielding slice")
+    assert.ok(!types.includes(SSE_LIVENESS_EVENT_TYPE), "no spurious liveness on a dead stream")
+  } finally {
+    ;(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = platformXhr
+    await drop.close()
+  }
+})
+
+test("F2 (#336): idle watchdog is monotonic — a backward Date.now step does not delay dead-stream detection", async () => {
+  const { streamSseText } = await import("./sse-xhr.ts")
+  const silent = await startSilentSseServer()
+  const realDateNow = Date.now
+  try {
+    const slices: string[] = []
+    let thrown: Error | null = null
+    const started = performance.now()
+    const collect = (async () => {
+      try {
+        for await (const text of streamSseText({
+          url: `${silent.url}/global/event`,
+          headers: {},
+          idleTimeoutMs: 500,
+          createXhr: () => new NodeXMLHttpRequest(),
+        })) {
+          slices.push(text)
+          // Step the wall clock back 60s once the stream is live. The
+          // transport under test runs for real; only the platform
+          // wall clock is stepped, as an NTP/manual adjustment would.
+          Date.now = () => realDateNow() - 60_000
+        }
+      } catch (err) {
+        thrown = err as Error
+      }
+    })()
+    await Promise.race([
+      collect,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("idle watchdog never fired after backward wall-clock step")), 4000),
+      ),
+    ])
+    const elapsed = performance.now() - started
+    assert.ok(slices.length >= 1, "subscribe comment slice proves the stream was live before the step")
+    assert.equal(thrown?.message, "Event stream idle — no heartbeat received")
+    assert.ok(elapsed < 3000, `idle must fire on monotonic elapsed time, took ${Math.round(elapsed)}ms`)
+  } finally {
+    Date.now = realDateNow
+    await silent.close()
+  }
 })

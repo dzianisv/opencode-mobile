@@ -2,6 +2,7 @@ import { useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
+import { chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 
 interface Props {
   text: string
@@ -11,6 +12,17 @@ interface Props {
 export function ReasoningBlock({ text, isDark }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+
+  // Bounded measure (issue #335): the expanded reasoning text used to mount
+  // as one selectable <Text> of unbounded length — expanding a long
+  // reasoning trace was one full-string measure. It now renders as bounded
+  // chunks, at most MAX_INITIAL_CHUNKS initially, with a "Show more"
+  // affordance mounting the rest. Chunking is lossless, so no reasoning
+  // text is ever hidden permanently.
+  const chunks = chunkText(text)
+  const visibleChunks = showAll ? chunks : chunks.slice(0, MAX_INITIAL_CHUNKS)
+  const hasMore = chunks.length > MAX_INITIAL_CHUNKS
 
   return (
     <TouchableOpacity
@@ -24,9 +36,18 @@ export function ReasoningBlock({ text, isDark }: Props) {
         <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={isDark ? "#666666" : "#999999"} />
       </View>
       {expanded && (
-        <Text style={[s.text, isDark && s.textDark]} selectable>
-          {text}
-        </Text>
+        <View style={s.textWrap}>
+          {visibleChunks.map((chunk, index) => (
+            <Text key={index} style={[s.text, isDark && s.textDark]} selectable>
+              {chunk}
+            </Text>
+          ))}
+          {hasMore && !showAll && (
+            <TouchableOpacity onPress={() => setShowAll(true)} testID="reasoning-show-more" hitSlop={8}>
+              <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       )}
     </TouchableOpacity>
   )
@@ -45,6 +66,9 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 6 },
   label: { fontSize: 12, fontWeight: "600", color: "#92400e", flex: 1 },
   labelDark: { color: "#f59e0b" },
-  text: { fontSize: 13, lineHeight: 20, color: "#78350f", marginTop: 8 },
+  textWrap: { marginTop: 8 },
+  text: { fontSize: 13, lineHeight: 20, color: "#78350f" },
   textDark: { color: "#d4a574" },
+  showMore: { fontSize: 12, fontWeight: "600", color: "#92400e", marginTop: 6 },
+  showMoreDark: { color: "#f59e0b" },
 })

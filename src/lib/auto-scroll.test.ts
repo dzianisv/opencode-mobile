@@ -72,6 +72,31 @@ test("a custom threshold is honoured", () => {
   )
 })
 
+// #262 round 2: a token landing inside the scroll-throttle window
+// after drag start sees a stale at-bottom offset and would yank the
+// list back mid-gesture. Drag suppression holds follow for that
+// window; once it lapses, a user still at the bottom is followed.
+test("drag suppression holds follow on a stale at-bottom reading", () => {
+  assert.equal(
+    shouldAutoScroll({
+      offsetY: 0,
+      previousSignature: "4:120",
+      currentSignature: "4:260",
+      dragSuppressed: true,
+    }),
+    false,
+  )
+  assert.equal(
+    shouldAutoScroll({
+      offsetY: 0,
+      previousSignature: "4:120",
+      currentSignature: "4:260",
+      dragSuppressed: false,
+    }),
+    true,
+  )
+})
+
 test("transcriptSignature changes on new messages and on streaming growth", () => {
   assert.notEqual(transcriptSignature(3, 100), transcriptSignature(4, 100))
   assert.notEqual(transcriptSignature(4, 100), transcriptSignature(4, 250))

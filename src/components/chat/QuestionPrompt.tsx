@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { QUESTION_BODY_SCROLL_PROPS } from "../../lib/session-layout"
+import { boundForDisplay, chunkText } from "../../lib/text-bounds"
 
 interface QuestionOption {
   label: string
@@ -85,10 +86,19 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
     <View style={[s.card, isDark && s.cardDark]}>
       <View style={s.header}>
         <Ionicons name="chatbubble-ellipses-outline" size={18} color="#8b5cf6" />
-        <Text style={[s.title, isDark && s.textWhite]}>{q.header || t("chat.questionPrompt.headerFallback")}</Text>
+        <Text style={[s.title, isDark && s.textWhite]} numberOfLines={2}>
+          {boundForDisplay(q.header || t("chat.questionPrompt.headerFallback"), 500)}
+        </Text>
       </View>
       <ScrollView {...QUESTION_BODY_SCROLL_PROPS} style={s.body} contentContainerStyle={s.options} testID="question-options-scroll">
-        <Text style={[s.question, isDark && s.textWhite]}>{q.question}</Text>
+        {/* Bounded split rendering (issue #335): question text is
+            model-generated and unbounded; chunks keep each measure bounded
+            while the full question stays visible for answering. */}
+        {chunkText(q.question).map((chunk, index) => (
+          <Text key={index} style={[s.question, isDark && s.textWhite]}>
+            {chunk}
+          </Text>
+        ))}
         {q.options.map((opt) => {
           const selected = (answers[current] || []).includes(opt.label)
           return (
@@ -102,8 +112,21 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
               ]}
               onPress={() => toggleOption(opt.label)}
             >
-              <Text style={[s.optionLabel, isDark && s.textWhite, selected && s.optionLabelSelected]}>{opt.label}</Text>
-              {opt.description ? <Text style={[s.optionDesc, isDark && s.metaDark]}>{opt.description}</Text> : null}
+              {/* Display bounds only (issue #335): the reply still sends
+                  the raw opt.label; chunking keeps the full label and
+                  description visible with bounded measures. */}
+              {chunkText(opt.label).map((chunk, index) => (
+                <Text key={index} style={[s.optionLabel, isDark && s.textWhite, selected && s.optionLabelSelected]}>
+                  {chunk}
+                </Text>
+              ))}
+              {opt.description
+                ? chunkText(opt.description).map((chunk, index) => (
+                    <Text key={index} style={[s.optionDesc, isDark && s.metaDark]}>
+                      {chunk}
+                    </Text>
+                  ))
+                : null}
             </TouchableOpacity>
           )
         })}
@@ -168,7 +191,7 @@ const s = StyleSheet.create({
   },
   cardDark: { backgroundColor: "#1a1a2e", borderColor: "#2a2a3e" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
-  title: { fontSize: 15, fontWeight: "600", color: "#6d28d9" },
+  title: { fontSize: 15, fontWeight: "600", color: "#6d28d9", flex: 1 },
   textWhite: { color: "#ffffff" },
   body: { flexShrink: 1 },
   question: { fontSize: 14, lineHeight: 20, color: "#0a0a0a" },

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetSectionList, BottomSheetTextInput } from "@gorhom/bottom-sheet"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface ModelItem {
   providerID: string
@@ -117,7 +118,9 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
         keyExtractor={(item: ModelItem) => `${item.providerID}/${item.modelID}`}
         renderSectionHeader={({ section }: { section: { title: string } }) => (
           <View style={[s.sectionHeader, isDark && s.sectionHeaderDark]}>
-            <Text style={[s.sectionTitle, isDark && s.metaDark]}>{section.title}</Text>
+            <Text style={[s.sectionTitle, isDark && s.metaDark]} numberOfLines={1}>
+              {boundForDisplay(section.title, 200)}
+            </Text>
           </View>
         )}
         renderItem={({ item }: { item: ModelItem }) => {
@@ -130,9 +133,11 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
             >
               <View style={s.rowText}>
                 <Text style={[s.rowName, isDark && s.textWhite]} numberOfLines={1}>
-                  {item.modelName || item.modelID}
+                  {boundForDisplay(item.modelName || item.modelID, 200)}
                 </Text>
-                <Text style={[s.rowProvider, isDark && s.metaDark]}>{item.providerName || item.providerID}</Text>
+                <Text style={[s.rowProvider, isDark && s.metaDark]} numberOfLines={1}>
+                  {boundForDisplay(item.providerName || item.providerID, 200)}
+                </Text>
               </View>
               {active && <Ionicons name="checkmark-circle" size={20} color="#8b5cf6" />}
             </TouchableOpacity>

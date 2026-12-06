@@ -1,7 +1,10 @@
 // SDK client wrapper for React Native — opencode v2 server API.
 // We create our own lightweight client that mirrors the opencode SDK patterns
 // but works in React Native environment
-// expo/fetch provides WinterCG-compliant fetch with ReadableStream support for SSE
+// The SSE stream uses XHR progressive streaming (sse-xhr.ts): the previous
+// fetch-based transport emitted per chunk through Expo's SharedObject JNI
+// path, whose unbounded queue aborted the process under memory pressure
+// (#336). Regular requests use RN's global fetch.
 //
 // v2 notes (see docs/v2-api-map.md): every endpoint lives under /api/, list
 // responses are {data, cursor} envelopes, SSE emits typed execution events,
@@ -9,9 +12,9 @@
 // legacy x-opencode-directory header still works, so headers.ts is unchanged).
 // All v2 -> internal-shape conversion lives in v2-shape.ts so it stays
 // unit-testable outside RN.
-import { fetch as expoFetch } from "expo/fetch"
 import { buildRequestHeaders } from "./headers"
-import { SSEParser, SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse"
+import { streamSseText } from "./sse-xhr"
 import { apiErrorFor, isAuthStatus } from "./api-error"
 import { loadSessionList } from "./session-list"
 import type { FileRoot } from "./file-roots"
@@ -129,6 +132,32 @@ export interface Message {
 export interface MessageWithParts {
   info: Message
   parts: Part[]
+}
+
+// Bounded message paging (#331): `limit` counts chat (user/assistant)
+// messages and is always required — there is no unbounded fetch. The
+// v1 client in sdk-v1.ts implements the same contract.
+export interface MessagesPageParams {
+  limit: number
+  cursor?: string
+  // v2 anchor re-derivation inputs (design N4): when a cursor page comes
+  // back empty (deleted cursor anchor), paging restarts from the latest
+  // page until the page containing `anchorID` (the oldest loaded real
+  // message) is found. `loadedChatCount` scales the raw-page cap.
+  anchorID?: string
+  loadedChatCount?: number
+}
+
+export interface MessagesPageResult {
+  /** Chat messages, oldest-first. May exceed `limit` by less than one
+   *  raw page: whole raw pages are returned, never truncated (N4). */
+  messages: MessageWithParts[]
+  nextCursor: string | null
+}
+
+export function clampPageLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return 25
+  return Math.max(1, Math.min(200, Math.floor(limit)))
 }
 
 export interface Part {
@@ -311,34 +340,6 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
-// Minimal shape of a stream reader we need for the idle watchdog (expo/fetch
-// returns its own ReadableStream reader type; structural typing avoids fighting
-// with it).
-type ReaderLike = {
-  read: () => Promise<{ done?: boolean; value?: Uint8Array }>
-  cancel?: () => Promise<void>
-}
-
-// The v2 server emits an SSE comment frame (`: heartbeat`) every 15s, so any
-// bytes on the wire prove the connection is alive. 45s of total silence means
-// the stream is dead — the usual case after Android backgrounds/freezes the
-// app, where the socket goes half-open: `read()` hangs forever instead of
-// reporting a close. Without this watchdog the app would sit "connected" with
-// a frozen event stream until the next HTTP call happens to fail.
-const SSE_IDLE_TIMEOUT_MS = 45_000
-
-async function readWithIdleTimeout(reader: ReaderLike, ms: number): Promise<{ done?: boolean; value?: Uint8Array } | "idle"> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Swallow the read rejection: if the fetch is aborted while this race is
-  // settling, the losing read promise must not become an unhandled rejection.
-  const read = reader.read().catch(() => ({ done: true, value: undefined }))
-  try {
-    return await Promise.race([read, new Promise<"idle">((resolve) => { timer = setTimeout(() => resolve("idle"), ms) })])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 function createV2Client(config: ClientConfig) {
   // Normalize once: a trailing slash on baseUrl (e.g. pasted into Advanced
   // mode or the Edit screen) would otherwise survive into every
@@ -353,6 +354,127 @@ function createV2Client(config: ClientConfig) {
   const getSession = async (sessionID: string): Promise<Session> => {
     const body = await request<{ data: V2SessionInfo }>(config, `/api/session/${sessionID}`)
     return toSession(body.data)
+  }
+
+  // Bounded chat-page fetch (#331). `limit` counts chat messages:
+  // toMessageWithParts drops non-chat markers after paging, so raw
+  // pages can yield zero chat messages. This loop follows bounded
+  // raw pages (size max(limit, 50), clamped to 200; at most 50 raw
+  // pages, scaled up for anchor re-derivation) until `limit` chat
+  // messages are collected or the timeline is exhausted. Whole raw
+  // pages are returned, never truncated — the cursor encodes the
+  // last raw row, so truncating would skip rows forever (N4).
+  // First page: order=desc&limit=N. Follow-ups: cursor+limit (v2
+  // rejects order+cursor); a 400 on cursor+limit retries cursor-only
+  // for older v2 servers. An empty raw page means exhaustion (the
+  // server sends `next` on every non-empty page).
+  const fetchMessagesPage = async (sessionID: string, params: MessagesPageParams): Promise<MessagesPageResult> => {
+    const limit = clampPageLimit(params.limit)
+    const rawSize = Math.min(200, Math.max(limit, 50))
+    type RawPage = { data: V2Message[]; cursor?: { next?: string | null } }
+    let cursorOnly = false
+    const fetchRaw = async (cursor: string | null): Promise<RawPage> => {
+      if (cursor === null) {
+        return request<RawPage>(config, `/api/session/${sessionID}/message?order=desc&limit=${rawSize}`)
+      }
+      if (!cursorOnly) {
+        try {
+          return await request<RawPage>(
+            config,
+            `/api/session/${sessionID}/message?cursor=${encodeURIComponent(cursor)}&limit=${rawSize}`,
+          )
+        } catch (err) {
+          if ((err as { status?: number })?.status !== 400) throw err
+          cursorOnly = true
+        }
+      }
+      return request<RawPage>(config, `/api/session/${sessionID}/message?cursor=${encodeURIComponent(cursor)}`)
+    }
+
+    const collected: V2Message[] = []
+    let chatCount = 0
+    let cursor: string | null = params.cursor ? params.cursor : null
+    let nextCursor: string | null = null
+    const cap = params.anchorID
+      ? Math.max(50, Math.ceil((params.loadedChatCount ?? 0) / rawSize) + 10)
+      : 50
+
+    // Collect chat messages from `startCursor`, following raw pages
+    // until the chat limit is met, the timeline ends, or the cap hits.
+    const collectFrom = async (startCursor: string | null, budget: number): Promise<void> => {
+      cursor = startCursor
+      nextCursor = null
+      for (let page = 0; page < budget; page++) {
+        const body = await fetchRaw(cursor)
+        const data = body.data || []
+        if (data.length === 0) {
+          nextCursor = null
+          return
+        }
+        collected.push(...data)
+        chatCount += toMessageWithParts(data).length
+        cursor = body.cursor?.next ?? null
+        nextCursor = cursor
+        if (chatCount >= limit) return
+        if (!cursor) {
+          nextCursor = null
+          return
+        }
+      }
+    }
+
+    if (params.cursor && params.anchorID) {
+      // Probe the cursor first: a non-empty page means the anchor is
+      // alive and normal paging applies. An empty page is ambiguous
+      // (genuine exhaustion vs deleted anchor), so re-derive (N4).
+      const probe = await fetchRaw(params.cursor)
+      const probeData = probe.data || []
+      if (probeData.length > 0) {
+        collected.push(...probeData)
+        chatCount += toMessageWithParts(probeData).length
+        cursor = probe.cursor?.next ?? null
+        nextCursor = cursor
+        if (chatCount < limit && cursor) {
+          // Continue from the probe page's cursor with the remaining budget.
+          await collectFrom(cursor, cap - 1)
+        }
+        return { messages: toMessageWithParts(collected).reverse(), nextCursor }
+      }
+      // Re-derive: page from the latest page until the raw page
+      // containing the anchor is found, keep that page's
+      // older-than-anchor remainder, then continue from its cursor.
+      let scanCursor: string | null = null
+      let found = false
+      for (let page = 0; page < cap; page++) {
+        const body = await fetchRaw(scanCursor)
+        const data = body.data || []
+        if (data.length === 0) break
+        const idx = data.findIndex((row) => row.id === params.anchorID)
+        scanCursor = body.cursor?.next ?? null
+        if (idx === -1) {
+          if (!scanCursor) break
+          continue
+        }
+        found = true
+        const remainder = data.slice(idx + 1)
+        collected.push(...remainder)
+        chatCount += toMessageWithParts(remainder).length
+        nextCursor = scanCursor
+        if (chatCount < limit && scanCursor && cap - page - 1 > 0) {
+          await collectFrom(scanCursor, cap - page - 1)
+        }
+        break
+      }
+      if (!found) {
+        // Anchor beyond the cap: treat as exhausted (stated residual;
+        // reselect re-derives a fresh chain). Boundedness holds.
+        return { messages: [], nextCursor: null }
+      }
+      return { messages: toMessageWithParts(collected).reverse(), nextCursor }
+    }
+
+    await collectFrom(cursor, cap)
+    return { messages: toMessageWithParts(collected).reverse(), nextCursor }
   }
 
   return {
@@ -370,86 +492,48 @@ function createV2Client(config: ClientConfig) {
         // Remove Content-Type for SSE (it's text/event-stream)
         delete (headers as Record<string, string>)["Content-Type"]
 
-        // Bound the dial: the 45s idle watchdog only wraps reader.read()
-        // AFTER headers arrive, so a black-holed dial would park the
-        // reconnect loop forever — the loop's finally never runs,
-        // attemptInFlight never clears, and reconnectNow() no-ops (#186
-        // Finding 2). A dedicated timeout controller aborts the dial; the
-        // parent signal still aborts it too (connect()/disconnect()).
-        const dialController = new AbortController()
-        const dialTimer = setTimeout(() => dialController.abort(), SSE_DIAL_TIMEOUT_MS)
-        const onParentAbort = () => dialController.abort()
-        signal?.addEventListener("abort", onParentAbort)
-        let response: Response
-        try {
-          // Must use expo/fetch for ReadableStream support on native
-          response = await expoFetch(url, { headers, signal: dialController.signal })
-        } catch (err) {
-          if (dialController.signal.aborted && !signal?.aborted) {
-            throw new Error(`SSE dial timed out after ${SSE_DIAL_TIMEOUT_MS / 1000}s — server not responding`)
-          }
-          throw err
-        } finally {
-          clearTimeout(dialTimer)
-          signal?.removeEventListener("abort", onParentAbort)
-        }
-        if (!response.ok || !response.body) {
-          throw apiErrorFor(response.status, `Failed to connect to event stream: ${response.status}`)
-        }
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
+        // XHR progressive streaming (sse-xhr.ts): bounded dial, idle
+        // watchdog, and buffer-limit reconnect live in the transport;
+        // this generator only frames, translates, and yields. A clean
+        // transport end (server close, buffer-limit reconnect, parent
+        // abort) returns normally so the events store's reconnect
+        // loop redials and resyncs exactly as for a stream end.
         const parser = new SSEParser()
         translator.reset()
 
         let receivedFirstByte = false
-        try {
-          while (true) {
-            const chunk = await readWithIdleTimeout(reader as ReaderLike, SSE_IDLE_TIMEOUT_MS)
-            if (chunk === "idle") {
-              console.warn(`[SSE] no data for ${SSE_IDLE_TIMEOUT_MS / 1000}s (server heartbeats every 15s) — dropping dead stream`)
-              void reader.cancel?.().catch(() => {})
-              throw new Error("Event stream idle — no heartbeat received")
-            }
-            const { done, value } = chunk
-            if (done) {
-              console.log("[SSE] stream ended")
-              break
-            }
+        for await (const text of streamSseText({ url, headers: headers as Record<string, string>, signal })) {
+          if (!receivedFirstByte) {
+            receivedFirstByte = true
+            console.log(`[SSE] first byte received (${text.length} chars)`)
+          }
 
-            if (!receivedFirstByte) {
-              receivedFirstByte = true
-              console.log(`[SSE] first byte received (${value?.byteLength ?? 0} bytes)`)
-            }
-
-            // Yield a liveness-only event when this chunk carried no session
-            // event: on a quiet server the only traffic is the subscribe
-            // frame (server.connected, dropped by the translator) and
-            // heartbeat comments (never parsed as data). Without this the
-            // events store never sees evidence the stream is live, so a
-            // healthy idle server would read amber forever (Finding 1).
-            let yielded = 0
-            for (const data of parser.push(decoder.decode(value, { stream: true }))) {
-              try {
-                const raw = JSON.parse(data) as V2RawEvent
-                for (const translated of translator.translate(raw)) {
-                  yield translated
-                  yielded++
-                }
-              } catch (err) {
-                console.warn("[SSE] Failed to parse event", {
-                  length: data.length,
-                  error: err instanceof Error ? err.message : String(err),
-                })
+          // Yield a liveness-only event when this chunk carried no session
+          // event: on a quiet server the only traffic is the subscribe
+          // frame (server.connected, dropped by the translator) and
+          // heartbeat comments (never parsed as data). Without this the
+          // events store never sees evidence the stream is live, so a
+          // healthy idle server would read amber forever (Finding 1).
+          let yielded = 0
+          for (const data of parser.push(text)) {
+            try {
+              const raw = JSON.parse(data) as V2RawEvent
+              for (const translated of translator.translate(raw)) {
+                yield translated
+                yielded++
               }
-            }
-            if (yielded === 0) {
-              yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+            } catch (err) {
+              console.warn("[SSE] Failed to parse event", {
+                length: data.length,
+                error: err instanceof Error ? err.message : String(err),
+              })
             }
           }
-        } finally {
-          reader.releaseLock()
+          if (yielded === 0) {
+            yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
+          }
         }
+        console.log("[SSE] stream ended")
       },
     },
 
@@ -544,12 +628,24 @@ function createV2Client(config: ClientConfig) {
 
       get: getSession,
 
-      create: async (params?: { title?: string }): Promise<Session> => {
-        const body = await request<{ data: V2SessionInfo }>(config, "/api/session", {
+      create: async (params?: { title?: string; directory?: string; location?: { directory: string } }): Promise<Session> => {
+        const body: Record<string, unknown> = { ...(params || {}) }
+        // v2 creates a session at an explicit location. Older callers (and the
+        // directory-scoped clients built via clientForDirectory) rely on the
+        // client's configured directory, so default to it when no location is
+        // given. `directory` is an app-level shorthand that maps to location.
+        if (!body.location) {
+          const dir = params?.directory ?? config.directory
+          if (dir) body.location = { directory: dir }
+        }
+        // `directory` is not part of the v2 request schema (additionalProperties
+        // is false), so strip it after converting to `location`.
+        delete body.directory
+        const response = await request<{ data: V2SessionInfo }>(config, "/api/session", {
           method: "POST",
-          body: JSON.stringify(params || {}),
+          body: JSON.stringify(body),
         })
-        return toSession(body.data)
+        return toSession(response.data)
       },
 
       delete: (sessionID: string) => request<void>(config, `/api/session/${sessionID}`, { method: "DELETE" }),
@@ -564,31 +660,16 @@ function createV2Client(config: ClientConfig) {
         return getSession(sessionID)
       },
 
-      // v2 pages newest-first with order=desc; the app's store is oldest-first,
-      // so every page is reversed. With no limit, follow cursor.next until the
-      // timeline is exhausted (loadOlderMessages wants ALL messages).
-      messages: async (sessionID: string, params?: { limit?: number }): Promise<MessageWithParts[]> => {
-        if (params?.limit) {
-          const body = await request<{ data: V2Message[] }>(
-            config,
-            `/api/session/${sessionID}/message?order=desc&limit=${params.limit}`,
-          )
-          return toMessageWithParts(body.data || []).reverse()
-        }
-        const all: V2Message[] = []
-        let cursor: string | null = null
-        for (let page = 0; page < 50; page++) {
-          // v2 rejects cursor+order together — the cursor already encodes direction.
-          const qs: string = cursor ? `cursor=${encodeURIComponent(cursor)}` : "order=desc"
-          const body: { data: V2Message[]; cursor?: { next?: string | null } } = await request<{ data: V2Message[]; cursor?: { next?: string | null } }>(
-            config,
-            `/api/session/${sessionID}/message?${qs}`,
-          )
-          all.push(...(body.data || []))
-          cursor = body.cursor?.next ?? null
-          if (!cursor) break
-        }
-        return toMessageWithParts(all).reverse()
+      messagesPage: fetchMessagesPage,
+
+      // Latest `limit` chat messages, oldest-first. Routes through the
+      // chat-counting loop so a marker-only tail can never starve the
+      // resync heuristic of the last chat message (B4). No cursor is
+      // returned, so keeping only the latest `limit` cannot skip rows.
+      messages: async (sessionID: string, params: { limit: number }): Promise<MessageWithParts[]> => {
+        const limit = clampPageLimit(params.limit)
+        const page = await fetchMessagesPage(sessionID, { limit })
+        return page.messages.slice(-limit)
       },
 
       // Sends a message and returns the response

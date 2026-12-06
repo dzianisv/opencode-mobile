@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useTranslation } from "react-i18next"
+import { chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 
 interface Props {
   visible: boolean
@@ -18,10 +19,28 @@ interface Props {
 // outside any virtualized list lets the platform's native selection
 // (long-press → handles → copy) work reliably on both platforms, and gives a
 // "copy all" fallback for whole-message copying.
+//
+// Bounded measure (issue #335): the sheet used to mount the entire flattened
+// message as ONE selectable <Text> — the largest single measure in the app.
+// It now renders bounded chunks, at most MAX_INITIAL_CHUNKS initially, with
+// a "Show more" affordance mounting the rest. Selection works within each
+// chunk; selecting across a chunk boundary is the one capability traded
+// away, and Copy-all still copies the raw full text byte-identically.
 export function MessageTextSheet({ visible, text, onClose }: Props) {
   const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+
+  // Each open starts from the bounded initial window, whatever the
+  // previous message's expansion state was.
+  useEffect(() => {
+    if (visible) setShowAll(false)
+  }, [visible, text])
+
+  const chunks = chunkText(text)
+  const visibleChunks = showAll ? chunks : chunks.slice(0, MAX_INITIAL_CHUNKS)
+  const hasMore = chunks.length > MAX_INITIAL_CHUNKS
 
   const copyAll = async () => {
     await Clipboard.setStringAsync(text)
@@ -42,9 +61,16 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
           </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator>
-          <Text style={[s.body, isDark && s.textWhite]} selectable>
-            {text}
-          </Text>
+          {visibleChunks.map((chunk, index) => (
+            <Text key={index} style={[s.body, isDark && s.textWhite]} selectable>
+              {chunk}
+            </Text>
+          ))}
+          {hasMore && !showAll && (
+            <TouchableOpacity onPress={() => setShowAll(true)} testID="text-sheet-show-more" hitSlop={8}>
+              <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
       </View>
     </Modal>
@@ -76,4 +102,6 @@ const s = StyleSheet.create({
   closeTextDark: { color: "#888888" },
   scroll: { padding: 16 },
   body: { fontSize: 15, lineHeight: 23, color: "#0a0a0a" },
+  showMore: { fontSize: 13, fontWeight: "600", color: "#6d28d9", marginTop: 12 },
+  showMoreDark: { color: "#c4b5fd" },
 })
