@@ -112,7 +112,12 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
   let settled = false
   let failure: Error | null = null
   let parentAborted = false
-  let lastProgressAt = Date.now()
+  // Monotonic clock for all elapsed-time derivations (idle watchdog,
+  // dial wait sizing): performance.now() never steps with wall-clock
+  // adjustments, so a backward NTP/manual step cannot delay dead-stream
+  // detection and a forward step cannot drop a healthy stream. The dial
+  // setTimeout itself is duration-based and unchanged.
+  let lastProgressAt = performance.now()
   const dialDeadline = lastProgressAt + dialMs
   let dialTimer: ReturnType<typeof setTimeout> | undefined
   let wake: (() => void) | null = null
@@ -151,7 +156,7 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
     }
     headersOk = true
     clearTimeout(dialTimer)
-    lastProgressAt = Date.now()
+    lastProgressAt = performance.now()
     return true
   }
 
@@ -161,7 +166,7 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
     // Any growth is progress data (heartbeat bytes included) and
     // resets the idle watchdog, even if the new tail is a held-back
     // surrogate half.
-    lastProgressAt = Date.now()
+    lastProgressAt = performance.now()
     let end = text.length
     if (!final && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1
     if (end <= offset) return
@@ -183,11 +188,16 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
 
   xhr.onreadystatechange = () => {
     if (settled) return
+    // Deliberately no slice at readyState 4: on a network error RN's
+    // XMLHttpRequest overwrites responseText with the error string and
+    // dispatches readystatechange(DONE) before error, so slicing here
+    // would yield the error text as SSE data (a spurious liveness
+    // upstream). On success, load dispatches synchronously right after
+    // readystatechange(DONE) and onload's takeSlice(true) takes the
+    // identical final slice; on error, onerror settles the clean end
+    // with no slice. checkHeaders() still runs at DONE so status-0 /
+    // non-2xx responses settle here.
     checkHeaders()
-    if (xhr.readyState === 4 && headersOk) {
-      takeSlice(true)
-      settle(null)
-    }
   }
   xhr.onprogress = () => {
     if (settled) return
@@ -243,7 +253,7 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
         if (failure) throw failure
         return
       }
-      const now = Date.now()
+      const now = performance.now()
       const idleRemaining = idleMs - (now - lastProgressAt)
       if (headersOk && idleRemaining <= 0) {
         console.warn(`[SSE] no data for ${idleMs / 1000}s (server heartbeats every 15s) — dropping dead stream`)
