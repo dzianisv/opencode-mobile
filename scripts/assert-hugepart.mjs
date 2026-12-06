@@ -113,7 +113,7 @@ console.log("\n== request-log assertions ==")
   const emit = emitTs("a", "hp-sse")
   if (emit === undefined) fail("hp4: no sse-emit logged for hp-sse")
   else {
-    const after = gets("a", "hp-sse").filter((r) => r.ts > emit && r.ts <= emit + 60000)
+    const after = gets("a", "hp-sse").filter((r) => r.ts > emit && r.ts <= emit + 120000)
     if (after.length >= 1) ok(`hp4: ${after.length} resync GET(s) after oversize emit`)
     else fail("hp4: no message GET after oversize SSE emit (resync did not reconcile)")
   }

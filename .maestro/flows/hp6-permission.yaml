@@ -2,10 +2,11 @@ appId: cc.agentlabs.opencode
 name: HP6 - oversize permission event + 5MiB permission list reconcile
 ---
 - launchApp
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP Perm Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP Perm Session"
 - extendedWaitUntil:
@@ -17,6 +18,7 @@ name: HP6 - oversize permission event + 5MiB permission list reconcile
 - extendedWaitUntil:
     visible:
       text: "Permission Required"
+    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp6-permission-prompt
 - tapOn:

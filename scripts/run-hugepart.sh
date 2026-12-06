@@ -65,7 +65,7 @@ baseline() {
   # Foreground the app and let it settle so the baseline is the heap
   # immediately before the flow taps into the session.
   adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-  sleep 3
+  sleep 5
   local ts=$(now_ms)
   local out=$(adb shell dumpsys meminfo $PKG 2>/dev/null)
   local java=$(echo "$out" | grep -oE "Java Heap:\s*[0-9]+" | grep -oE "[0-9]+$" | head -1)

@@ -863,6 +863,17 @@ export function displaySliceToolOutput(output: string, markerLine: string): stri
   return output.slice(0, half) + "\n" + markerLine + "\n" + output.slice(output.length - half)
 }
 
+/** Structured display slice for renderers that show head/marker/tail as
+ * separate bounded blocks. Null when the output fits unsliced. */
+export function displaySliceParts(
+  output: string,
+  markerLine: string,
+): { head: string; marker: string; tail: string } | null {
+  if (output.length <= DISPLAY_SLICE_CAP) return null
+  const half = DISPLAY_SLICE_CAP / 2
+  return { head: output.slice(0, half), marker: markerLine, tail: output.slice(output.length - half) }
+}
+
 export function formatSize(bytes: number): string {
   if (bytes >= Mi) return `${(bytes / Mi).toFixed(1)} MiB`
   if (bytes >= Ki) return `${Math.round(bytes / Ki)} KiB`

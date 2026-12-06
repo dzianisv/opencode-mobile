@@ -2,10 +2,11 @@ appId: cc.agentlabs.opencode
 name: HP7 - v1 fallback window refusal surfaces history-limited
 ---
 - launchApp
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP History Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP History Session"
 - extendedWaitUntil:
@@ -18,7 +19,7 @@ name: HP7 - v1 fallback window refusal surfaces history-limited
 - scrollUntilVisible:
     element:
       id: "history-limited"
-    direction: DOWN
+    direction: UP
     timeout: 900000
 - takeScreenshot: hp7-history-limited
 - assertVisible:

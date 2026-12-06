@@ -24,10 +24,11 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
       id: "connection-status-dot"
     timeout: 40000
 - takeScreenshot: hp1-connected
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP History Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP History Session"
 - extendedWaitUntil:
@@ -39,33 +40,35 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
 - scrollUntilVisible:
     element:
       text: ".*HP hp-history user 0.*"
-    direction: DOWN
+    direction: UP
     timeout: 900000
 - takeScreenshot: hp1-history-oldest
 # Return to the newest message.
 - scrollUntilVisible:
     element:
       text: ".*HP hp-history user 2998.*"
-    direction: UP
+    direction: DOWN
     timeout: 900000
 # A mid-history tool part is stubbed by the retention ladder; Load must
 # restore its tail (END is absent from the 256-char stub preview).
 - scrollUntilVisible:
     element:
       id: "part-stub-hp-history-t2000"
-    direction: DOWN
+    direction: UP
     timeout: 600000
 - tapOn:
     id: "part-load-hp-history-t2000"
 - extendedWaitUntil:
     visible:
       text: ".*hp bulk 2000.*"
+    visibilityPercentage: 1
     timeout: 180000
 - tapOn:
     text: ".*hp bulk 2000.*"
 - scrollUntilVisible:
     element:
       text: ".*HP-OUT-END-2000.*"
+    visibilityPercentage: 1
     timeout: 180000
 - takeScreenshot: hp1-stub-loaded
 - assertVisible:

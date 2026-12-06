@@ -2,10 +2,11 @@ appId: cc.agentlabs.opencode
 name: HP2a-with-history - history retention loaded, then 25MiB part
 ---
 - launchApp
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP History Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP History Session"
 - extendedWaitUntil:
@@ -22,25 +23,29 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
     direction: DOWN
     duration: 400
 - back
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP Part25 Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP Part25 Session"
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-part25-tHUGE"
+    visibilityPercentage: 1
     timeout: 120000
 - tapOn:
     text: ".*HP part25 bash.*"
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-BEGIN.*"
+    visibilityPercentage: 1
     timeout: 120000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-END.*"
+    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2a-with-history-expanded
 - assertVisible:

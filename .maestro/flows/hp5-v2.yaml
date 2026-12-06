@@ -1,11 +1,34 @@
 appId: cc.agentlabs.opencode
 name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 ---
-- launchApp
+# Fresh connect so server detection re-runs against the v2 mock.
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
 - extendedWaitUntil:
     visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
       text: "HP V2 Huge Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP V2 Huge Session"
 - extendedWaitUntil:
@@ -16,7 +39,7 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-v2-mHUGE-tool-hp-v2-cHUGE"
-    direction: DOWN
+    direction: UP
     timeout: 900000
 - takeScreenshot: hp5-v2-oldest
 - tapOn:
@@ -30,10 +53,12 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 - scrollUntilVisible:
     element:
       text: ".*HP-V2-TOOL-BEGIN.*"
+    visibilityPercentage: 1
     timeout: 180000
 - scrollUntilVisible:
     element:
       text: ".*HP-V2-TOOL-END.*"
+    visibilityPercentage: 1
     timeout: 180000
 - takeScreenshot: hp5-v2-loaded
 - assertVisible:

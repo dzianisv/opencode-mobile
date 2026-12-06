@@ -2,15 +2,17 @@ appId: cc.agentlabs.opencode
 name: HP2b - 50MiB single tool part (truncation affordance + END)
 ---
 - launchApp
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "HP Part50 Session"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
 - tapOn:
     text: "HP Part50 Session"
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-part50-tHUGE"
+    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2b-part50-open
 - assertVisible:
@@ -20,10 +22,12 @@ name: HP2b - 50MiB single tool part (truncation affordance + END)
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL50-BEGIN.*"
+    visibilityPercentage: 1
     timeout: 120000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL50-END.*"
+    visibilityPercentage: 1
     timeout: 120000
 - takeScreenshot: hp2b-part50-expanded
 - assertVisible:

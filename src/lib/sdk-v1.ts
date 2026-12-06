@@ -496,7 +496,15 @@ export function createV1Client(config: ClientConfig) {
             // comment and heartbeats are comments, so a quiet v1 server
             // would otherwise never yield anything either (Finding 1).
             let yielded = 0
-            const pushed = parser.push(decoder.decode(value, { stream: true }))
+            // Slice transport chunks before decoding (#331 §5): a single
+            // 50 MiB read must never materialize as one giant string —
+            // decode+push in 256 KiB pieces so transients stay bounded.
+            const pushed: { payloads: string[]; oversizeDropped: boolean } = { payloads: [], oversizeDropped: false }
+            for (let off = 0; value && off < value.byteLength; off += 256 * 1024) {
+              const piece = parser.push(decoder.decode(value.subarray(off, off + 256 * 1024), { stream: true }))
+              pushed.payloads.push(...piece.payloads)
+              pushed.oversizeDropped = pushed.oversizeDropped || piece.oversizeDropped
+            }
             if (pushed.oversizeDropped) {
               yield { type: SSE_OVERSIZE_DROPPED_EVENT_TYPE, properties: {} }
               yielded++

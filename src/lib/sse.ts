@@ -50,8 +50,16 @@ export interface SSEPushResult {
 }
 
 export class SSEParser {
-  private buffer = ""
+  // Current incomplete line, held as segments so a huge chunk never
+  // materializes as one giant buffer string: retained line chars stay
+  // <= cap + one segment, and oversize lines drop their segments the
+  // moment the cap is crossed.
+  private lineParts: string[] = []
+  private lineLength = 0
   private discarding = false
+  // In discard mode: whether the current line is still blank ("" or
+  // "\r" only) — a blank line ends the discarded event.
+  private discardLineBlank = true
 
   /**
    * Feed one decoded text chunk. Returns the `data:` payloads (as raw
@@ -61,53 +69,62 @@ export class SSEParser {
    * filtered out. Lines that are not `data:` frames (comments, `event:`,
    * blanks) are ignored. Callers capped-parse the returned strings.
    *
-   * Oversize rule (#331 §5): an incomplete-line buffer past 4 Mi chars, or
-   * a completed `data:` line past 4 Mi chars, drops that event and enters
+   * Oversize rule (#331 §5): a `data:` payload past 4 Mi chars (or an
+   * incomplete line already past it) drops that event and enters
    * discard-until-blank-line mode; recovery at the next event boundary is
    * exact. Dropped events reconcile via the oversize sentinel resync.
    */
   push(chunk: string): SSEPushResult {
-    let oversizeDropped = false
-    this.buffer += chunk
-
-    // Incomplete-line cap: no newline in sight and the held line is already
-    // past the cap — the event can never be delivered, drop it now instead
-    // of buffering to the event's full size.
-    if (!this.discarding && this.buffer.length > SSE_MAX_BUFFER_CHARS && !this.buffer.includes("\n")) {
-      this.buffer = ""
-      this.discarding = true
-      oversizeDropped = true
-      return { payloads: [], oversizeDropped }
-    }
-
-    const lines = this.buffer.split("\n")
-    // The last element is whatever came after the final newline — possibly an
-    // incomplete line. Hold it until the next chunk completes it.
-    this.buffer = lines.pop() ?? ""
-
     const out: string[] = []
-    for (const line of lines) {
-      if (this.discarding) {
-        if (line === "" || line === "\r") this.discarding = false
-        continue
-      }
-      if (line.startsWith("data: ")) {
-        const data = line.slice(6)
-        if (data.length > SSE_MAX_BUFFER_CHARS) {
-          oversizeDropped = true
-          this.discarding = true
-          continue
-        }
-        if (data && data !== "[DONE]") out.push(data)
-      }
-    }
+    let oversizeDropped = false
+    let pos = 0
 
-    // The held partial line may itself have crossed the cap within this
-    // chunk (complete lines were processed, the tail is one huge line).
-    if (!this.discarding && this.buffer.length > SSE_MAX_BUFFER_CHARS) {
-      this.buffer = ""
-      this.discarding = true
-      oversizeDropped = true
+    while (pos < chunk.length) {
+      const nl = chunk.indexOf("\n", pos)
+      const segEnd = nl === -1 ? chunk.length : nl
+
+      if (this.discarding) {
+        if (this.discardLineBlank && segEnd > pos) {
+          // Blank only if the whole segment is a lone "\r".
+          this.discardLineBlank = segEnd - pos === 1 && chunk[pos] === "\r"
+        }
+      } else if (segEnd > pos) {
+        const seg = chunk.slice(pos, segEnd)
+        this.lineParts.push(seg)
+        this.lineLength += seg.length
+        // Incomplete-line cap ("data: " prefix rides on top of the
+        // payload cap): drop now instead of buffering the event's
+        // full size.
+        if (this.lineLength > SSE_MAX_BUFFER_CHARS + 6) {
+          this.lineParts = []
+          this.lineLength = 0
+          this.discarding = true
+          this.discardLineBlank = false
+          oversizeDropped = true
+        }
+      }
+
+      if (nl === -1) break
+
+      // Line complete.
+      if (this.discarding) {
+        if (this.discardLineBlank) this.discarding = false
+      } else {
+        const line = this.lineParts.length === 1 ? this.lineParts[0] : this.lineParts.join("")
+        if (line.startsWith("data: ")) {
+          const data = line.slice(6)
+          if (data.length > SSE_MAX_BUFFER_CHARS) {
+            oversizeDropped = true
+            this.discarding = true
+          } else if (data && data !== "[DONE]") {
+            out.push(data)
+          }
+        }
+      }
+      this.lineParts = []
+      this.lineLength = 0
+      this.discardLineBlank = true
+      pos = nl + 1
     }
 
     return { payloads: out, oversizeDropped }

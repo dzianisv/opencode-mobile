@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
-import { boundedStringify, displaySliceToolOutput, formatSize } from "../../lib/part-caps"
+import { boundedStringify, displaySliceParts, displaySliceToolOutput, formatSize } from "../../lib/part-caps"
 import { DiffView } from "./DiffView"
 
 const TOOL_ICONS: Record<string, string> = {
@@ -38,16 +38,68 @@ function statusColor(status: string): string {
 // Display slice (#331 §3): every tool string renders at most 64 Ki
 // chars (head 32 + marker + tail 32); the marker names the truncation.
 // The slice replaces the old numberOfLines caps on detail texts: the
-// retained tail must stay reachable by scrolling, not ellipsized away.
+// retained tail must stay reachable, not ellipsized away.
 function useDisplaySlice(): (text: string) => string {
   const { t } = useTranslation()
   return (text: string) => displaySliceToolOutput(text, t("session.toolOutputTruncated", { size: formatSize(text.length) }))
 }
 
+// Bounded line rendering for sliced tool strings (#331 §3): head shows
+// its first 100 lines (+100 per tap), tail shows its last 100 lines
+// (+100 per tap revealing earlier lines), so both ends of a 64 Ki
+// slice are reachable without mounting thousands of lines at once.
+const LINE_STEP = 100
+
+function LineBlock({ lines, isDark }: { lines: string[]; isDark: boolean }) {
+  return (
+    <>
+      {lines.map((line, idx) => (
+        <Text key={idx} style={[s.codePre, isDark && s.codePteDark]} selectable>
+          {line.length > 0 ? line : " "}
+        </Text>
+      ))}
+    </>
+  )
+}
+
+function SlicedText({ text, isDark }: { text: string; isDark: boolean }) {
+  const { t } = useTranslation()
+  const [headLines, setHeadLines] = useState(LINE_STEP)
+  const [tailLines, setTailLines] = useState(LINE_STEP)
+  const marker = t("session.toolOutputTruncated", { size: formatSize(text.length) })
+  const parts = displaySliceParts(text, marker)
+  const showMore = (onPress: () => void) => (
+    <TouchableOpacity onPress={onPress} hitSlop={8}>
+      <Text style={s.loadText}>{t("session.showMore")}</Text>
+    </TouchableOpacity>
+  )
+  if (!parts) {
+    const lines = text.split("\n")
+    return (
+      <>
+        <LineBlock lines={lines.slice(0, headLines)} isDark={isDark} />
+        {lines.length > headLines && showMore(() => setHeadLines((n) => n + LINE_STEP))}
+      </>
+    )
+  }
+  const head = parts.head.split("\n")
+  const tail = parts.tail.split("\n")
+  return (
+    <>
+      <LineBlock lines={head.slice(0, headLines)} isDark={isDark} />
+      {head.length > headLines && showMore(() => setHeadLines((n) => n + LINE_STEP))}
+      <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
+        {parts.marker}
+      </Text>
+      {tail.length > tailLines && showMore(() => setTailLines((n) => n + LINE_STEP))}
+      <LineBlock lines={tail.slice(tail.length - tailLines)} isDark={isDark} />
+    </>
+  )
+}
+
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
-  const slice = useDisplaySlice()
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
-  const out = typeof output === "string" ? slice(output) : undefined
+  const out = typeof output === "string" ? output : undefined
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
@@ -60,9 +112,7 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {out !== undefined && out.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {out}
-          </Text>
+          <SlicedText text={out} isDark={isDark} />
         </View>
       )}
     </View>
@@ -87,10 +137,9 @@ function ReadDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
-  const slice = useDisplaySlice()
   const file = typeof input === "object" && input !== null ? (input as Record<string, unknown>).filePath : undefined
   const rawContent = typeof input === "object" && input !== null ? (input as Record<string, unknown>).content : undefined
-  const content = typeof rawContent === "string" ? slice(rawContent) : undefined
+  const content = typeof rawContent === "string" ? rawContent : undefined
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -100,9 +149,7 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
       )}
       {typeof content === "string" && content.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {content}
-          </Text>
+          <SlicedText text={content} isDark={isDark} />
         </View>
       )}
     </View>
@@ -132,7 +179,7 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
   }
 
   // Fallback: show raw output
-  const text = slice(typeof output === "string" ? output : boundedStringify(output))
+  const text = typeof output === "string" ? output : boundedStringify(output)
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -142,9 +189,7 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {text && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {text}
-          </Text>
+          <SlicedText text={text} isDark={isDark} />
         </View>
       )}
     </View>
@@ -152,16 +197,13 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
 }
 
 function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
-  const slice = useDisplaySlice()
   const rawPatch = typeof input === "object" && input !== null ? (input as Record<string, unknown>).patch : undefined
-  const patch = typeof rawPatch === "string" ? slice(rawPatch) : undefined
+  const patch = typeof rawPatch === "string" ? rawPatch : undefined
   return (
     <View style={s.detailSection}>
       {typeof patch === "string" && patch.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {patch}
-          </Text>
+          <SlicedText text={patch} isDark={isDark} />
         </View>
       )}
     </View>
@@ -170,10 +212,9 @@ function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 
 function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const { t } = useTranslation()
-  const slice = useDisplaySlice()
   const pattern = typeof input === "object" && input !== null ? (input as Record<string, unknown>).pattern : undefined
   const path = typeof input === "object" && input !== null ? (input as Record<string, unknown>).path : undefined
-  const results = typeof output === "string" ? slice(output) : undefined
+  const results = typeof output === "string" ? output : undefined
   return (
     <View style={s.detailSection}>
       {typeof pattern === "string" && (
@@ -185,9 +226,7 @@ function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unk
       )}
       {results && results.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {results}
-          </Text>
+          <SlicedText text={results} isDark={isDark} />
         </View>
       )}
     </View>
@@ -208,19 +247,16 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 }
 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
-  const slice = useDisplaySlice()
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
   const rawPrompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
-  const prompt = typeof rawPrompt === "string" ? slice(rawPrompt) : undefined
+  const prompt = typeof rawPrompt === "string" ? rawPrompt : undefined
   return (
     <View style={s.detailSection}>
       {typeof description === "string" && <Text style={[s.detailMeta, isDark && s.detailMetaDark]}>{description}</Text>}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-            {prompt}
-          </Text>
+          <SlicedText text={prompt} isDark={isDark} />
         </View>
       )}
     </View>
@@ -256,7 +292,6 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function GenericDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
-  const slice = useDisplaySlice()
   // Bounded stringify (#331 §3): ≤256 Ki total, per-string/array/object
   // caps — never JSON.stringify on unbounded retained values.
   const raw =
@@ -267,14 +302,12 @@ function GenericDetail({ input, output, isDark }: { input: unknown; output: unkn
         : typeof input === "object" && input !== null
           ? boundedStringify(input)
           : undefined
-  const text = raw !== undefined ? slice(raw) : undefined
+  const text = raw
   if (!text || text.length === 0) return null
   return (
     <View style={s.detailSection}>
       <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-        <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
-          {text}
-        </Text>
+        <SlicedText text={text} isDark={isDark} />
       </View>
     </View>
   )
