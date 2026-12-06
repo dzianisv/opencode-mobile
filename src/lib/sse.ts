@@ -32,6 +32,17 @@ export const SSE_DIAL_TIMEOUT_MS = 15_000
  */
 export const SSE_STALE_LIVE_MS = 30_000
 
+/**
+ * Idle bound on an established stream: the server emits an SSE comment
+ * frame (`: heartbeat`) every 15s, so any bytes on the wire prove the
+ * connection is alive. 45s of total silence means the stream is dead —
+ * the usual case after Android backgrounds/freezes the app, where the
+ * socket goes half-open and reads hang forever instead of reporting a
+ * close. The XHR transport (sse-xhr.ts) tracks the last-progress time
+ * against this bound and drops the stream so the reconnect loop redials.
+ */
+export const SSE_IDLE_TIMEOUT_MS = 45_000
+
 export class SSEParser {
   private buffer = ""
 

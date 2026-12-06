@@ -13,7 +13,7 @@
 // diagnostics.ts imports react-native / Expo modules, which cannot load
 // under plain node --test (react-native ships Flow-typed sources, Expo
 // modules need the native bridge), so the resolve hook below redirects
-// them to minimal stubs — mirroring the expo/fetch redirect in
+// them to minimal stubs — mirroring the resolve-hook pattern in
 // session-list.integration.test.ts. The stubs only stand in for the native
 // environment; the code under test (header construction + fetch) runs for
 // real. The expected header is computed independently with Buffer, not

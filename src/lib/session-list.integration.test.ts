@@ -18,6 +18,8 @@
 import { test, describe, before, after } from "node:test"
 import assert from "node:assert/strict"
 import { register } from "node:module"
+import http from "node:http"
+import https from "node:https"
 import {
   createMockOpencodeServer,
   DEFAULT_DIRECTORY,
@@ -34,20 +36,97 @@ import { selectChildren } from "./session-children.ts"
 import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse.ts"
 import type { Client } from "./sdk"
 
-// Bridge for the generator-level SSE tests below: sdk.ts / sdk-v1.ts import
-// `expo/fetch`, which has no resolver outside Metro (its entry requires a
-// `.ts` index CJS cannot find), so the SDK cannot be imported under plain
-// `node --test` as-is. This resolve hook — registered before the dynamic
-// `import("./sdk.ts")` in those tests — redirects `expo/fetch` to a module
-// re-exporting the global fetch (WinterCG-compatible, streams
-// ReadableStream, exactly what the SSE dial needs) and resolves the SDKs'
-// extensionless Metro-style relative imports to their `.ts` files. No
-// package.json / test-script change, no new files. `mock.module` cannot do
-// this: it needs `--experimental-test-module-mocks`, which the test script
-// does not pass.
+// Bridge for the generator-level SSE tests below. Two platform gaps keep
+// the SDK from importing under plain `node --test` as-is:
+//
+// 1. sdk.ts / sdk-v1.ts use extensionless Metro-style relative imports.
+//    This resolve hook — registered before the dynamic `import("./sdk.ts")`
+//    in those tests — resolves them to their `.ts` files. No package.json /
+//    test-script change, no new files. `mock.module` cannot do this: it
+//    needs `--experimental-test-module-mocks`, which the test script does
+//    not pass.
+// 2. The SSE transport (sse-xhr.ts, #336) drives the platform
+//    XMLHttpRequest, which Node does not provide. NodeXMLHttpRequest below
+//    implements that platform primitive over real HTTP — progressive
+//    responseText, readyState/status at headers, progress/load/error/abort
+//    events — so the tests exercise the production transport, parser, and
+//    generators against the real mock server. Only the platform object is
+//    supplied by the test environment, the same role the previous fetch
+//    redirect played for the old transport.
 register(
-  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { if (specifier === 'expo/fetch') { return { url: 'data:text/javascript,export const fetch = globalThis.fetch;', shortCircuit: true }; } try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
+  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
 )
+
+class NodeXMLHttpRequest {
+  readyState = 0
+  status = 0
+  responseText = ""
+  onreadystatechange: (() => void) | null = null
+  onprogress: (() => void) | null = null
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+
+  private method = "GET"
+  private url = ""
+  private headers: Record<string, string> = {}
+  private request: http.ClientRequest | null = null
+  private aborted = false
+
+  open(method: string, url: string) {
+    this.method = method
+    this.url = url
+    this.readyState = 1
+    this.onreadystatechange?.()
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
+
+  send() {
+    const lib = this.url.startsWith("https:") ? https : http
+    const decoder = new TextDecoder()
+    const request = lib.request(this.url, { method: this.method, headers: this.headers }, (response) => {
+      this.status = response.statusCode ?? 0
+      this.readyState = 2
+      this.onreadystatechange?.()
+      response.on("data", (chunk: Buffer) => {
+        if (this.aborted) return
+        this.responseText += decoder.decode(chunk, { stream: true })
+        this.readyState = 3
+        this.onreadystatechange?.()
+        this.onprogress?.()
+      })
+      response.on("end", () => {
+        if (this.aborted) return
+        this.responseText += decoder.decode()
+        this.readyState = 4
+        this.onreadystatechange?.()
+        this.onload?.()
+      })
+      response.on("error", () => {
+        if (!this.aborted) this.onerror?.()
+      })
+    })
+    this.request = request
+    request.on("error", () => {
+      if (!this.aborted) this.onerror?.()
+    })
+    request.end()
+  }
+
+  abort() {
+    if (this.aborted) return
+    this.aborted = true
+    this.request?.destroy()
+    this.readyState = 4
+    this.onreadystatechange?.()
+    this.onabort?.()
+  }
+}
+
+;(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = NodeXMLHttpRequest
 
 
 const PORT = 45071
@@ -241,7 +320,7 @@ describe("subagent children: pool carries children, roots list stays roots-only"
 // Transport-level only: subscribes over real HTTP, parses frames with the
 // production SSEParser, and asserts the two properties the client's liveness
 // logic depends on — (1) bytes keep arriving (the 45s idle watchdog in
-// src/lib/sdk.ts / sdk-v1.ts treats ANY bytes as proof of life, so a stream
+// src/lib/sse-xhr.ts treats ANY bytes as proof of life, so a stream
 // that never emits bytes is indistinguishable from a dead one), and (2)
 // lifecycle broadcasts actually reach subscribers (the events store flips
 // `connected`/`transport` to live on the first received event, so a stream
@@ -361,7 +440,7 @@ async function collectGeneratorEvents(
         if (types.length === 1) notifyFirst()
       }
     } catch {
-      // Expected: aborting the fetch below rejects the pending read.
+      // Expected: aborting below ends the generator.
     }
   })()
   // Wait for the subscription to be established (first yield) before
@@ -499,7 +578,7 @@ async function collectV1Events(
         if (events.length === 1) notifyFirst()
       }
     } catch {
-      // Expected: aborting the fetch below rejects the pending read.
+      // Expected: aborting below ends the generator.
     }
   })()
   // Wait for the subscription to be established (first yield) before

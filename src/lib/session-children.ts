@@ -1,6 +1,6 @@
 // Pure, transport-agnostic logic for the read-only subagent surface (#187),
 // extracted so it's unit-testable under plain `node --test` without importing
-// expo/fetch or any store (same pattern as session-list.ts).
+// sdk.ts or any store (same pattern as session-list.ts).
 //
 // A child session is any session whose parentID equals the parent's id.
 // Status is DERIVED, never stored on the session: the live SSE status map

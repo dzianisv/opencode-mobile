@@ -5,7 +5,7 @@
 // messages, exactly how the terminal UI derives it.
 //
 // No runtime imports (Message is type-only) so this stays importable from
-// plain node --test without the expo/fetch resolve hook.
+// plain node --test without the SDK resolve hook.
 
 import type { Message } from "./sdk"
 
