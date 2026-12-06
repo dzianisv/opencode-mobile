@@ -294,7 +294,8 @@ interface TextBounds {
   chunkText: (text: string, max?: number) => string[]
   boundForDisplay: (text: string, max?: number) => string
 }
-const bounds = loadTsModule(path.join(repoRoot, "src/lib/text-bounds.ts")) as TextBounds
+// repoRoot resolves to the src/ directory (here is src/components/markdown).
+const bounds = loadTsModule(path.join(repoRoot, "lib/text-bounds.ts")) as TextBounds
 
 interface BoundedRenderer {
   escape: (text: string, styles?: unknown) => unknown
