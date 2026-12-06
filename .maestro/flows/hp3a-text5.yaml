@@ -1,0 +1,18 @@
+appId: cc.agentlabs.opencode
+name: HP3a - 5MiB single text part (render threshold leg)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Text5 Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Text5 Session"
+- extendedWaitUntil:
+    visible:
+      text: "HP-TEXT-BEGIN"
+    timeout: 120000
+- takeScreenshot: hp3a-text5-open
+- assertVisible:
+    id: "chat-message-input"
+- back

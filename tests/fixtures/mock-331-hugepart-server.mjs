@@ -61,6 +61,25 @@ seed("hp-hugepart", "HP Huge Part Session", () => {
       { id: "hp-hugepart-tHUGE", sessionID: "hp-hugepart", messageID: "hp-hugepart-mHUGE", type: "tool", tool: "bash", callID: "hp-hugepart-cHUGE", state: { status: "completed", title: "HP huge bash output", input: { command: "cat /dev/big" }, output: "HP-TOOL-BEGIN\n" + filler(100 * MiB, "hugepart") + "\nHP-TOOL-END" } }] })
   return out
 })
+function partSession(sid, title, mib) {
+  seed(sid, title, () => {
+    const base = Date.now() - 600000, out = []
+    for (let i = 0; i < 29; i++) { const m = smallMsg(sid, i, base); m.parts = m.parts.filter((p) => p.type === "text"); out.push(m) }
+    out.push({ info: { id: `${sid}-mHUGE`, sessionID: sid, role: "assistant", time: { created: base + 29000, completed: base + 29500 }, modelID: "mock-model", providerID: "mock", cost: 0.001 },
+      parts: [{ id: `${sid}-pHUGE`, sessionID: sid, messageID: `${sid}-mHUGE`, type: "text", text: `HP-PART${mib}-BEGIN tool output ${mib} MiB` },
+        { id: `${sid}-tHUGE`, sessionID: sid, messageID: `${sid}-mHUGE`, type: "tool", tool: "bash", callID: `${sid}-cHUGE`, state: { status: "completed", title: `HP part${mib} bash`, input: { command: "cat /dev/big" }, output: `HP-TOOL${mib}-BEGIN\n` + filler(mib * MiB, `part${mib}`) + `\nHP-TOOL${mib}-END` } }] })
+    return out
+  })
+}
+partSession("hp-part25", "HP Part25 Session", 25)
+partSession("hp-part50", "HP Part50 Session", 50)
+seed("hp-text5", "HP Text5 Session", () => {
+  const base = Date.now() - 600000, out = []
+  for (let i = 0; i < 29; i++) { const m = smallMsg("hp-text5", i, base); m.parts = m.parts.filter((p) => p.type === "text"); out.push(m) }
+  out.push({ info: { id: "hp-text5-mHUGE", sessionID: "hp-text5", role: "assistant", time: { created: base + 29000, completed: base + 29500 }, modelID: "mock-model", providerID: "mock", cost: 0.001 },
+    parts: [{ id: "hp-text5-pHUGE", sessionID: "hp-text5", messageID: "hp-text5-mHUGE", type: "text", text: fillerParas(5 * MiB) }] })
+  return out
+})
 seed("hp-hugetext", "HP Huge Text Session", () => {
   const base = Date.now() - 600000, out = []
   for (let i = 0; i < 29; i++) { const m = smallMsg("hp-hugetext", i, base); m.parts = m.parts.filter((p) => p.type === "text"); out.push(m) }

@@ -16,6 +16,10 @@ adb shell getprop dalvik.vm.heapstartsize | tee -a "$DIAG/heap-props.txt"
 adb install -r "$APK" 2>&1 | tail -2
 adb reverse tcp:4105 tcp:4105
 adb logcat -c || true
+# Stream logcat to a file for the whole run: `logcat -d` at the end loses
+# the crash window to ring-buffer rotation (run 47615073618 lesson).
+adb logcat -v time > "$DIAG/logcat-stream.txt" 2>&1 &
+LOGCAT_PID=$!
 
 # Background meminfo sampler (2s cadence) for peak-heap evidence.
 ( while true; do
@@ -44,12 +48,18 @@ run_flow() {
 }
 
 run_flow hp1 .maestro/flows/hp1-history.yaml
+run_flow hp2a .maestro/flows/hp2a-part25.yaml
+run_flow hp2b .maestro/flows/hp2b-part50.yaml
 run_flow hp2 .maestro/flows/hp2-hugepart.yaml
+run_flow hp3a .maestro/flows/hp3a-text5.yaml
 run_flow hp3 .maestro/flows/hp3-hugetext.yaml
 
 kill $SAMPLER 2>/dev/null || true
 sleep 1
-adb logcat -d > "$DIAG/logcat.txt" 2>&1 || true
+kill $LOGCAT_PID 2>/dev/null || true
+cp "$DIAG/logcat-stream.txt" "$DIAG/logcat.txt" 2>/dev/null || adb logcat -d > "$DIAG/logcat.txt" 2>&1 || true
+adb shell ls -la /data/tombstones/ > "$DIAG/tombstones.txt" 2>&1 || true
+adb shell dumpsys activity processes > "$DIAG/activity-processes.txt" 2>&1 || true
 curl -s http://127.0.0.1:4105/__hp/requests > "$DIAG/requests.json" || true
 curl -s http://127.0.0.1:4105/__hp/stats > "$DIAG/stats.json" || true
 cp ~/.maestro/tests/*/screenshot*.png artifacts/screenshots/ 2>/dev/null || true

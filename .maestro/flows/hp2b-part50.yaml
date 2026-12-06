@@ -1,0 +1,27 @@
+appId: cc.agentlabs.opencode
+name: HP2b - 50MiB single tool part (threshold leg)
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "HP Part50 Session"
+    timeout: 30000
+- tapOn:
+    text: "HP Part50 Session"
+- extendedWaitUntil:
+    visible:
+      text: "HP-PART50-BEGIN tool output 50 MiB"
+    timeout: 120000
+- takeScreenshot: hp2b-part50-open
+- assertVisible:
+    id: "chat-message-input"
+- tapOn:
+    text: "HP part50 bash"
+- extendedWaitUntil:
+    visible:
+      text: "HP-TOOL50-BEGIN"
+    timeout: 60000
+- takeScreenshot: hp2b-part50-expanded
+- assertVisible:
+    id: "chat-message-input"
+- back

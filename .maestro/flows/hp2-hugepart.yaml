@@ -11,7 +11,7 @@ name: HP2 - single 100MiB tool part in latest page (byte-bound discriminator)
 - extendedWaitUntil:
     visible:
       text: "HP-HUGEPART-BEGIN the tool output below is 100 MiB"
-    timeout: 180000
+    timeout: 120000
 - takeScreenshot: hp2-hugepart-open
 - assertVisible:
     id: "chat-message-input"

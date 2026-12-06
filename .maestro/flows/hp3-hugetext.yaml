@@ -11,7 +11,7 @@ name: HP3 - single 30MiB text part (markdown render stress)
 - extendedWaitUntil:
     visible:
       text: "HP-TEXT-BEGIN"
-    timeout: 180000
+    timeout: 120000
 - takeScreenshot: hp3-hugetext-open
 - assertVisible:
     id: "chat-message-input"

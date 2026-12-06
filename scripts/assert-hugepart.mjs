@@ -54,7 +54,14 @@ console.log(`Clamp target GC heap: ${count(/Clamp target GC heap/g)}`)
 for (const line of logcat.split("\n").filter((l) => /OutOfMemoryError|Failed to allocate|FATAL EXCEPTION/.test(l)).slice(0, 10)) console.log("  " + line.slice(0, 220))
 
 console.log("\n== flow exits / app survival ==")
-for (const f of ["hp1", "hp2", "hp3"]) {
+console.log(`lowmemorykiller kills: ${count(/lowmemorykiller: Kill/g)}`)
+console.log(`signal 9 exits: ${count(/exited due to signal 9/g)}`)
+console.log(`signal 6 (abort) exits: ${count(/exited due to signal 6/g)}`)
+console.log(`ANR: ${count(/ANR in cc\.agentlabs/g)}`)
+for (const line of logcat.split("\n").filter((l) => /lowmemorykiller: Kill|Killing .*cc\.agentlabs|exited due to signal|FATAL EXCEPTION|OutOfMemoryError/.test(l)).slice(0, 15)) console.log("  " + line.slice(0, 220))
+
+console.log("\n== flow exits / app survival (all legs) ==")
+for (const f of ["hp1", "hp2a", "hp2b", "hp2", "hp3a", "hp3"]) {
   console.log(`${f}: exit=${read(`maestro-${f}.exit`).trim() || "?"} ${read(`pid-${f}.txt`).trim()}`)
 }
 console.log(harnessOk ? "\nHARNESS OK (findings above grade the hypotheses)" : "\nHARNESS INTEGRITY FAILURE")
