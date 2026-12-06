@@ -1,0 +1,76 @@
+appId: cc.agentlabs.opencode
+name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores END
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- takeScreenshot: hp1-connected
+- scrollUntilVisible:
+    element:
+      text: "HP History Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP History Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+- takeScreenshot: hp1-history-open
+# Deep-scroll to the oldest message (3,000 rows; load-older pages as we go).
+- scrollUntilVisible:
+    element:
+      text: ".*HP hp-history user 0.*"
+    direction: UP
+    timeout: 900000
+- takeScreenshot: hp1-history-oldest
+# Return to the newest message.
+- scrollUntilVisible:
+    element:
+      text: ".*HP hp-history user 2998.*"
+    direction: DOWN
+    timeout: 900000
+# A mid-history tool part is stubbed by the retention ladder; Load must
+# restore its tail (END is absent from the 256-char stub preview).
+- scrollUntilVisible:
+    element:
+      id: "part-stub-hp-history-t2000"
+    direction: UP
+    timeout: 600000
+- tapOn:
+    id: "part-load-hp-history-t2000"
+- extendedWaitUntil:
+    visible:
+      text: ".*hp bulk 2000.*"
+    visibilityPercentage: 1
+    timeout: 180000
+- tapOn:
+    text: ".*hp bulk 2000.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-OUT-END-2000.*"
+    visibilityPercentage: 1
+    timeout: 180000
+- takeScreenshot: hp1-stub-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

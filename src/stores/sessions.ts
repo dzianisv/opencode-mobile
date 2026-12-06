@@ -5,33 +5,60 @@ import { useSettings } from "./settings"
 import { useCatalog } from "./catalog"
 import { addBreadcrumb } from "../lib/sentry"
 import { AnalyticsEvent, track } from "../lib/analytics"
-import { extractPromptFromParts, type PromptFromParts } from "../lib/prompt-from-parts"
+import { extractPromptFromParts, isRevertTooLarge, type PromptFromParts } from "../lib/prompt-from-parts"
 import {
-  applyPartDelta,
-  mergeIncomingMessage,
+  compareMessages,
+  enforceBudget,
+  fallbackLoadOlderRefused,
+  planHydrate,
   planRefresh,
   planOlder,
   oldestRealId,
   realMessages,
+  sseMutate,
   type FetchedPage,
   type FlightSets,
+  type HistoryLimited,
   type MessageWindowState,
   type OlderDecision,
 } from "../lib/message-merge"
+import {
+  applyCounterMutation,
+  infoRetainedChars,
+  infoRetainedNodes,
+  partRetainedChars,
+  partRetainedNodes,
+  recomputeCounter,
+  type RetentionCounter,
+} from "../lib/part-caps"
 import { isColdSessionLoad, isLiveEventForSession } from "../lib/session-load-reconcile"
 import { selectChildren } from "../lib/session-children"
 
 // Helper to convert API response to our internal format
-function parseMessages(response: MessageWithParts[]): { messages: Message[]; parts: Record<string, Part[]> } {
+function parseMessages(response: MessageWithParts[]): {
+  messages: Message[]
+  parts: Record<string, Part[]>
+  droppedParts: Record<string, number>
+} {
   const messages: Message[] = []
   const parts: Record<string, Part[]> = {}
+  const droppedParts: Record<string, number> = {}
 
   for (const item of response || []) {
     messages.push(item.info)
     parts[item.info.id] = item.parts || []
+    if (item.droppedPartCount) droppedParts[item.info.id] = item.droppedPartCount
   }
 
-  return { messages, parts }
+  return { messages, parts, droppedParts }
+}
+
+function counterOf(state: SessionsState): RetentionCounter {
+  return { chars: state.retainedChars, parts: state.totalParts, nodes: state.retainedNodes }
+}
+
+function counterFields(counter: RetentionCounter): Pick<SessionsState, "retainedChars" | "totalParts" | "retainedNodes"> {
+  return { retainedChars: counter.chars, totalParts: counter.parts, retainedNodes: counter.nodes }
 }
 
 function pageSize(): number {
@@ -70,6 +97,8 @@ function windowStateOf(state: SessionsState): MessageWindowState {
     parts: state.parts,
     hasMore: state.hasMore,
     olderCursor: state.olderCursor,
+    droppedParts: state.droppedParts,
+    historyLimited: state.historyLimited,
   }
 }
 
@@ -95,6 +124,15 @@ interface SessionsState {
   // v1-fallback `win:<n>` mode signal, or null when exhausted/unknown.
   olderCursor: string | null
   error: string | null
+  // Byte-bound retention state (#331 §4): per-message dropped-part
+  // counts, history-truncation surface, the exact retention counter,
+  // and per-part/message "couldn't load" notes after a failed hydration.
+  droppedParts: Record<string, number>
+  historyLimited: HistoryLimited
+  retainedChars: number
+  totalParts: number
+  retainedNodes: number
+  couldntLoad: Record<string, boolean>
 
   // Subagent children (#187), keyed by parent session id. Loaded on parent
   // detail focus via loadChildren; live-created children are upserted here by
@@ -120,6 +158,9 @@ interface SessionsState {
   ) => Promise<void>
   abortSession: () => Promise<void>
   refreshMessages: () => Promise<void>
+  // Load full / Load part / Load message (#331 §2.4): target-mode
+  // hydration of a truncated or stubbed part (or the whole message).
+  hydrateMessage: (messageID: string, partID?: string) => Promise<void>
 
   // Revert (edit sent message) / unrevert (undo the pending revert)
   revertToMessage: (messageID: string) => Promise<RevertResult>
@@ -129,7 +170,9 @@ interface SessionsState {
   handleEvent: (event: Event) => void
 }
 
-export type RevertResult = ({ ok: true } & PromptFromParts) | { ok: false; reason: "unsupported" | "auth" | "error" }
+export type RevertResult =
+  | ({ ok: true } & PromptFromParts)
+  | { ok: false; reason: "unsupported" | "auth" | "error" | "too-large" }
 
 // Sessions the user aborted since they last went busy. Mirrors events.ts's
 // erroredSessions: SessionStatus has no "aborted" variant — an aborted run
@@ -144,6 +187,10 @@ export const abortedSessions = new Set<string>()
 // overwrite the messages/currentSession of a newer selection. Each call takes
 // the next value and only commits its result if still the latest.
 let selectSeq = 0
+
+// In-flight hydration keys (#331 §2.4): one target-mode scan per
+// part/message at a time.
+const hydrating = new Set<string>()
 
 // Get the right client for a session's directory
 function clientFor(directory?: string): Client | null {
@@ -165,6 +212,12 @@ export const useSessions = create<SessionsState>((set, get) => ({
   hasMore: false,
   olderCursor: null,
   error: null,
+  droppedParts: {},
+  historyLimited: null,
+  retainedChars: 0,
+  totalParts: 0,
+  retainedNodes: 0,
+  couldntLoad: {},
   childrenByParent: {},
   childrenLoading: false,
   childrenError: null,
@@ -259,15 +312,31 @@ export const useSessions = create<SessionsState>((set, get) => ({
       if (seq !== selectSeq) return
 
       // Parse the API response format: array of { info, parts }
-      const { messages, parts } = parseMessages(page.messages)
+      const parsed = parseMessages(page.messages)
+      // Select commit runs the retention ladder (#331 §4).
+      const enforced = enforceBudget(
+        {
+          messages: parsed.messages,
+          parts: parsed.parts,
+          droppedParts: parsed.droppedParts,
+          hasMore: page.nextCursor !== null,
+          olderCursor: page.nextCursor,
+          historyLimited: null,
+        },
+        { mode: "store", direction: "oldest-first" },
+      )
 
       set({
         currentSession: session,
-        messages,
-        parts,
+        messages: enforced.messages,
+        parts: enforced.parts,
         isLoading: false,
-        hasMore: page.nextCursor !== null,
-        olderCursor: page.nextCursor,
+        hasMore: enforced.hasMore,
+        olderCursor: enforced.olderCursor,
+        droppedParts: enforced.droppedParts,
+        historyLimited: enforced.historyLimited,
+        couldntLoad: {},
+        ...counterFields(enforced.counter),
       })
     } catch (err) {
       if (seq !== selectSeq) return
@@ -285,6 +354,12 @@ export const useSessions = create<SessionsState>((set, get) => ({
     const sessionID = session.id
     const seq = selectSeq
     const anchor = oldestRealId(get().messages)
+    // v1 fallback bandwidth refusal (#331 §4): past a 32 MiB wire
+    // estimate, stop before issuing any fetch.
+    if (get().olderCursor?.startsWith("win:") && fallbackLoadOlderRefused(get().messages, get().parts)) {
+      set({ hasMore: false, historyLimited: "server-window", loadingMore: false })
+      return
+    }
     const flight = openFlight()
     try {
       set({ loadingMore: true })
@@ -297,6 +372,11 @@ export const useSessions = create<SessionsState>((set, get) => ({
           cursor,
           anchorID: anchor ?? undefined,
           loadedChatCount: realMessages(get().messages).length,
+          // Fallback carriers (#331 §4): loaded ids shape to id+time
+          // inside the win: branch only.
+          loadedIDs: cursor?.startsWith("win:")
+            ? new Set(realMessages(get().messages).map((m) => m.id))
+            : undefined,
         })
 
         const box: { outcome: OlderDecision } = { outcome: { kind: "discard" } }
@@ -311,6 +391,9 @@ export const useSessions = create<SessionsState>((set, get) => ({
               parts: box.outcome.parts,
               hasMore: box.outcome.hasMore,
               olderCursor: box.outcome.olderCursor,
+              droppedParts: box.outcome.droppedParts,
+              historyLimited: box.outcome.historyLimited,
+              ...counterFields(recomputeCounter(box.outcome.messages, box.outcome.parts)),
               loadingMore: false,
             }
           }
@@ -354,6 +437,10 @@ export const useSessions = create<SessionsState>((set, get) => ({
         hasMore: false,
         loadingMore: false,
         olderCursor: null,
+        droppedParts: {},
+        historyLimited: null,
+        couldntLoad: {},
+        ...counterFields({ chars: 0, parts: 0, nodes: 0 }),
       })
       return created
     } catch (error) {
@@ -378,7 +465,17 @@ export const useSessions = create<SessionsState>((set, get) => ({
         messages: state.currentSession?.id === sessionID ? [] : state.messages,
         parts: state.currentSession?.id === sessionID ? {} : state.parts,
         ...(state.currentSession?.id === sessionID
-          ? { hasMore: false, loadingMore: false, olderCursor: null }
+          ? {
+              hasMore: false,
+              loadingMore: false,
+              olderCursor: null,
+              droppedParts: {},
+              historyLimited: null,
+              couldntLoad: {},
+              retainedChars: 0,
+              totalParts: 0,
+              retainedNodes: 0,
+            }
           : {}),
       }))
     } catch (error) {
@@ -437,10 +534,35 @@ export const useSessions = create<SessionsState>((set, get) => ({
         }
       }
 
-      set((state) => ({
-        messages: [...state.messages, userMessage],
-        parts: { ...state.parts, [userMessage.id]: optimisticParts },
-      }))
+      set((state) => {
+        const messages = [...state.messages, userMessage]
+        const parts = { ...state.parts, [userMessage.id]: optimisticParts }
+        // temp-add counter mutation (#331 §4); temps count but are
+        // exempt from enforcement tiers.
+        let counter = applyCounterMutation(counterOf(state), {
+          kind: "temp-add",
+          chars: infoRetainedChars(userMessage) + optimisticParts.reduce((a, p) => a + partRetainedChars(p), 0),
+          parts: optimisticParts.length,
+          nodes: infoRetainedNodes(userMessage) + optimisticParts.reduce((a, p) => a + partRetainedNodes(p), 0),
+        })
+        if (counter.chars > 12 * 1024 * 1024 || counter.nodes > 420_000 || counter.parts > 20_000 || messages.length > 4000) {
+          const enforced = enforceBudget(
+            { messages, parts, droppedParts: state.droppedParts, hasMore: state.hasMore, olderCursor: state.olderCursor, historyLimited: state.historyLimited },
+            { mode: "store", direction: "oldest-first" },
+          )
+          counter = enforced.counter
+          return {
+            messages: enforced.messages,
+            parts: enforced.parts,
+            droppedParts: enforced.droppedParts,
+            hasMore: enforced.hasMore,
+            olderCursor: enforced.olderCursor,
+            historyLimited: enforced.historyLimited,
+            ...counterFields(counter),
+          }
+        }
+        return { messages, parts, ...counterFields(counter) }
+      })
 
       // Build prompt parts - images are already converted to JPEG with base64 by toJpeg()
       const promptParts: Array<
@@ -528,6 +650,9 @@ export const useSessions = create<SessionsState>((set, get) => ({
             parts: decision.parts,
             hasMore: decision.hasMore,
             olderCursor: decision.olderCursor,
+            droppedParts: decision.droppedParts,
+            historyLimited: decision.historyLimited,
+            ...counterFields(recomputeCounter(decision.messages, decision.parts)),
           }
         })
         if (discarded) return
@@ -562,6 +687,12 @@ export const useSessions = create<SessionsState>((set, get) => ({
       set((state) => ({
         currentSession: state.currentSession?.id === session.id ? updated : state.currentSession,
       }))
+      // Revert prefill guard (#331 §2.6): server-side revert already
+      // succeeded; a truncated/stubbed/dropped prefill is skipped so a
+      // kept prefix can never silently resend missing parts.
+      if (isRevertTooLarge(get().parts[messageID], get().droppedParts[messageID] ?? 0)) {
+        return { ok: false, reason: "too-large" }
+      }
       return { ok: true, ...extractPromptFromParts(get().parts[messageID]) }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -594,26 +725,100 @@ export const useSessions = create<SessionsState>((set, get) => ({
     }
   },
 
+  // Load full / Load part / Load message (#331 §2.4): target-mode
+  // hydration. The target row is exempt from every enforcement tier on
+  // commit; a not-found scan keeps the stub and records a note.
+  hydrateMessage: async (messageID, partID) => {
+    const client = clientFor(get().currentSession?.directory)
+    const session = get().currentSession
+    if (!client || !session) return
+    const target = get().messages.find((m) => m.id === messageID)
+    if (!target) return
+    const key = partID ?? messageID
+    if (hydrating.has(key)) return
+    hydrating.add(key)
+
+    const sessionID = session.id
+    const seq = selectSeq
+    const flight = openFlight()
+    try {
+      const reals = realMessages(get().messages)
+      const newerCount = reals.filter((m) => compareMessages(m, target) > 0).length
+      const page = await client.session.pageContaining(sessionID, messageID, {
+        targetTime: target.time.created,
+        targetPartID: partID,
+        loadedChatCount: reals.length,
+        newerCount,
+      })
+      if (seq !== selectSeq || get().currentSession?.id !== sessionID) return
+      if (!page.found) {
+        set((state) => ({ couldntLoad: { ...state.couldntLoad, [key]: true } }))
+        return
+      }
+      set((state) => {
+        if (state.currentSession?.id !== sessionID || seq !== selectSeq) return {}
+        const decision = planHydrate(windowStateOf(state), page, messageID, flightSets(flight))
+        if (decision.kind !== "commit") {
+          return { couldntLoad: { ...state.couldntLoad, [key]: true } }
+        }
+        const couldntLoad = { ...state.couldntLoad }
+        delete couldntLoad[messageID]
+        if (partID) delete couldntLoad[partID]
+        return {
+          messages: decision.messages,
+          parts: decision.parts,
+          droppedParts: decision.droppedParts,
+          historyLimited: decision.historyLimited,
+          couldntLoad,
+          ...counterFields(recomputeCounter(decision.messages, decision.parts)),
+        }
+      })
+    } catch (error) {
+      console.error("Failed to hydrate message:", error)
+      if (get().currentSession?.id === sessionID && seq === selectSeq) {
+        set((state) => ({ couldntLoad: { ...state.couldntLoad, [key]: true } }))
+      }
+    } finally {
+      hydrating.delete(key)
+      closeFlight(flight)
+    }
+  },
+
   handleEvent: (event) => {
     const { currentSession } = get()
     if (!currentSession) return
 
     const props = (event as any).properties || {}
 
+    // Message/part mutations delegate to the pure sseMutate seam (#331
+    // §4): counter union + enforcement-on-crossing live there; session
+    // filtering and flight bookkeeping stay here.
+    const applySse = (sseEvent: Parameters<typeof sseMutate>[2]) => {
+      set((state) => {
+        const result = sseMutate(windowStateOf(state), counterOf(state), sseEvent)
+        if (!result.changed) return {}
+        return {
+          messages: result.messages,
+          parts: result.parts,
+          droppedParts: result.droppedParts,
+          hasMore: result.hasMore,
+          olderCursor: result.olderCursor,
+          historyLimited: result.historyLimited,
+          ...counterFields(result.counter),
+          // A live update for the session on screen is proof it has
+          // content to show — clear any stuck spinner (issue #150).
+          // Only ever clears, never sets it back to true.
+          isLoading: false,
+        }
+      })
+    }
+
     switch (event.type) {
       case "message.updated": {
         const message = (props.info || props.message) as Message | undefined
         if (!message || !isLiveEventForSession(message.sessionID, currentSession.id)) return
         for (const flight of openFlights) flight.touched.add(message.id)
-
-        set((state) => ({
-          messages: mergeIncomingMessage(state.messages, message),
-          // A live update for the session on screen is proof it has content
-          // to show — clear any stuck spinner even if the initial (or a
-          // redundant re-focus) GET hasn't resolved yet, or never does
-          // (issue #150). Only ever clears, never sets it back to true.
-          isLoading: false,
-        }))
+        applySse({ type: "message.updated", properties: { info: message } })
         break
       }
 
@@ -623,28 +828,13 @@ export const useSessions = create<SessionsState>((set, get) => ({
         // Only handle parts for current session
         if (part.sessionID && part.sessionID !== currentSession.id) return
         for (const flight of openFlights) flight.touched.add(part.messageID)
-
-        set((state) => {
-          const messageParts = state.parts[part.messageID] || []
-          const exists = messageParts.some((p) => p.id === part.id)
-          return {
-            parts: {
-              ...state.parts,
-              [part.messageID]: exists
-                ? messageParts.map((p) => (p.id === part.id ? part : p))
-                : [...messageParts, part],
-            },
-            // See message.updated above — a live part update is just as
-            // much proof of life as a message update.
-            isLoading: false,
-          }
-        })
+        applySse({ type: "message.part.updated", properties: { part } })
         break
       }
 
       case "message.part.delta": {
         // Token-by-token streaming: append `delta` to `field` of a part we
-        // already hold (see applyPartDelta).
+        // already hold (see applyPartDelta via sseMutate).
         const { sessionID, messageID, partID, field, delta } = props as {
           sessionID?: string
           messageID?: string
@@ -656,17 +846,9 @@ export const useSessions = create<SessionsState>((set, get) => ({
         if (sessionID && sessionID !== currentSession.id) return
         // A delta mutates parts in flight (#331, F1): record the message
         // as touched so a bounded fetch committing later cannot regress
-        // the streamed text with its older snapshot — same rule as
-        // message.part.updated above.
+        // the streamed text with its older snapshot.
         for (const flight of openFlights) flight.touched.add(messageID)
-
-        set((state) => {
-          const messageParts = state.parts[messageID]
-          if (!messageParts) return {}
-          const next = applyPartDelta(messageParts, partID, field, delta)
-          if (next === messageParts) return {}
-          return { parts: { ...state.parts, [messageID]: next }, isLoading: false }
-        })
+        applySse({ type: "message.part.delta", properties: { messageID, partID, field, delta } })
         break
       }
 
@@ -674,10 +856,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
         const messageID = props.messageID as string
         if (!messageID) return
         for (const flight of openFlights) flight.removed.add(messageID)
-        set((state) => ({
-          messages: state.messages.filter((m) => m.id !== messageID),
-          parts: Object.fromEntries(Object.entries(state.parts).filter(([k]) => k !== messageID)),
-        }))
+        applySse({ type: "message.removed", properties: { messageID } })
         break
       }
 

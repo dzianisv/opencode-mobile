@@ -1,0 +1,35 @@
+appId: cc.agentlabs.opencode
+name: HP4b - under-cap SSE event applies directly (no resync GET)
+---
+- launchApp
+- scrollUntilVisible:
+    element:
+      text: "HP SSE Small Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP SSE Small Session"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP sse small bash.*"
+    timeout: 60000
+- tapOn:
+    text: ".*HP sse small bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-SSESMALL-WAITING.*"
+    visibilityPercentage: 1
+    timeout: 120000
+# ~2.5 Mi-char event 3 s after the first GET: under the 4 Mi parser
+# cap, so the capped tokenizer applies it in place.
+- scrollUntilVisible:
+    element:
+      text: ".*HP-SSESMALL-BEGIN.*"
+    visibilityPercentage: 1
+    timeout: 180000
+- assertVisible:
+    id: "part-truncated-hp-sse-small-tHUGE"
+- takeScreenshot: hp4b-sse-small-applied
+- assertVisible:
+    id: "chat-message-input"
+- back

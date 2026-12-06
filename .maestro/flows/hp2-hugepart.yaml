@@ -1,0 +1,56 @@
+appId: cc.agentlabs.opencode
+name: HP2 - 100MiB tool part + Load full target hydration
+---
+- launchApp
+- scrollUntilVisible:
+    element:
+      text: "HP Huge Part Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Huge Part Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    visibilityPercentage: 1
+    timeout: 120000
+- takeScreenshot: hp2-hugepart-open
+- assertVisible:
+    text: ".*Output truncated.*"
+- tapOn:
+    text: ".*HP part bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-BEGIN.*"
+    visibilityPercentage: 1
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-END.*"
+    visibilityPercentage: 1
+    timeout: 120000
+- takeScreenshot: hp2-hugepart-expanded
+# Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
+# stays truncated at 100 MiB, BEGIN/END must remain reachable.
+- scrollUntilVisible:
+    element:
+      id: "part-load-full-hp-hugepart-tHUGE"
+    direction: UP
+    visibilityPercentage: 1
+    timeout: 120000
+- tapOn:
+    id: "part-load-full-hp-hugepart-tHUGE"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    visibilityPercentage: 1
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-END.*"
+    visibilityPercentage: 1
+    timeout: 180000
+- takeScreenshot: hp2-hugepart-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

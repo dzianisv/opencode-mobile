@@ -1,17 +1,33 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, useColorScheme, Platform } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { useTranslation } from "react-i18next"
 import { wideTextSelection } from "../../lib/scroll-config"
 
 interface Props {
   code: string
   language?: string
+  // Truncation marker (#331 §3): when the surrounding part was truncated,
+  // copies append this line so a copied prefix can never pass as the
+  // full code.
+  copyMarker?: string
 }
 
-export function CodeBlock({ code, language }: Props) {
+// Render cap (#331 §3): at most 400 lines at a time, +400 per tap. A
+// 128 Ki markdown chunk can hold ~100k short lines; rendering them all
+// as Text nodes is the hang this cap prevents.
+const LINE_STEP = 400
+
+export function CodeBlock({ code, language, copyMarker }: Props) {
+  const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
+  const [visibleLines, setVisibleLines] = useState(LINE_STEP)
   const sel = wideTextSelection(Platform.OS)
+
+  useEffect(() => {
+    setVisibleLines(LINE_STEP)
+  }, [code])
 
   // Cosmetic wrapping: one Text per logical line, so indentation survives and a
   // long line folds inside the block instead of needing sideways scrolling.
@@ -20,10 +36,11 @@ export function CodeBlock({ code, language }: Props) {
   // exists in the rendering. See ../../lib/scroll-config for why these blocks no
   // longer scroll horizontally.
   const lines = code.split("\n")
+  const shown = lines.slice(0, visibleLines)
 
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(code)
+      await Clipboard.setStringAsync(copyMarker ? `${code}\n${copyMarker}` : code)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {}
@@ -38,13 +55,22 @@ export function CodeBlock({ code, language }: Props) {
         </TouchableOpacity>
       </View>
       <View style={styles.codeBody} testID="code-block-body">
-        {lines.map((line, idx) => (
+        {shown.map((line, idx) => (
           // An empty Text collapses to zero height, which would eat blank lines
           // and make pasted-vs-displayed line counts disagree.
           <Text key={idx} style={[styles.code, isDark && styles.codeDark]} selectable={sel.selectable}>
             {line.length > 0 ? line : " "}
           </Text>
         ))}
+        {lines.length > visibleLines && (
+          <TouchableOpacity
+            onPress={() => setVisibleLines((n) => n + LINE_STEP)}
+            hitSlop={8}
+            style={styles.showMore}
+          >
+            <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{t("session.showMore")}</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   )
@@ -87,6 +113,9 @@ const styles = StyleSheet.create({
   },
   copyBtnDark: {
     color: "#a78bfa",
+  },
+  showMore: {
+    paddingVertical: 6,
   },
   codeBody: {
     padding: 12,
