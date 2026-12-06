@@ -134,10 +134,20 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
     timeout: 30000
 - tapOn:
     text: "Edit wide_diff_target.ts"
-- assertVisible:
-    text: ".*wide_diff_target.*"
-- assertVisible:
-    id: "diff-view"
+# Expanding the card grows the row and shifts the inverted list, so the
+# detail (file path + DiffView) lands below the fold: scroll to it instead
+# of asserting in place. The file-path pattern is anchored to the full
+# path so it cannot match the card title ("Edit wide_diff_target.ts").
+- scrollUntilVisible:
+    element:
+      id: "diff-view"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "src/wide_diff_target\\.ts"
+    direction: UP
+    timeout: 30000
 - scrollUntilVisible:
     element:
       text: ".*ZZZ_DIFF_SCROLL_TARGET_ZZZ.*"
