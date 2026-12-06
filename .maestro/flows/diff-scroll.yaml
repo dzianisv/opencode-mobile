@@ -90,7 +90,15 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 # History loaded via GET /session/seed-diff/message (not SSE) must already
 # render both the tool card and the markdown code block. The session opens
 # on message 2 (newest); jump to message 1 with the nav-previous button.
+# The nav strip only renders once the list is scrolled away from the
+# bottom (showScrollButton), so scroll up until it appears first.
 # Message 1 is asserted BEFORE the large block is expanded.
+- scrollUntilVisible:
+    element:
+      id: "nav-previous"
+    direction: UP
+    timeout: 60000
+    speed: 80
 - tapOn:
     id: "nav-previous"
 - extendedWaitUntil:
@@ -140,6 +148,10 @@ name: "DiffView + CodeBlock wrap + bounded large content (issues #21, #335)"
 # --- Large content (message 2, issue #335): bounded initial render, then
 # expand mounts the rest. Jump back to message 2 with nav-latest; the
 # expand affordance sits below the paragraph and the 100-line window.
+- extendedWaitUntil:
+    visible:
+      id: "nav-latest"
+    timeout: 15000
 - tapOn:
     id: "nav-latest"
 - scrollUntilVisible:
