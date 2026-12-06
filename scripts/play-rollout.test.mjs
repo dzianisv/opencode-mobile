@@ -145,3 +145,124 @@ test("case 7: target already completed fails closed via the VALID_FROM gate — 
   assert.throws(() => buildUpdatedTrack(track, "165", "complete"), /status is "completed".*valid source: inProgress \| halted/)
   assert.equal(track.releases.length, 2)
 })
+
+// Cases 8-14: the `step` action (#337, Stage 2 design comment
+// 7452564455 — AC3-mapped: valid step; invalid sources; bounds;
+// step-down/equal; completed coexistence; absent versionCode; fraction
+// misuse). Test-count delta 6 -> 13 (+7), recorded on #337.
+
+test("case 8 (#337): valid step from inProgress sets the fraction on the target only, others verbatim, dropped empty", () => {
+  const track = {
+    track: "production",
+    releases: [
+      release("v0.4.28", [168], "completed"),
+      release("v0.4.29", [169], "inProgress", { userFraction: 0.2 }),
+    ],
+  }
+  const { updatedTrack, dropped } = buildUpdatedTrack(track, "169", "step", 0.5)
+  assert.deepEqual(dropped, [])
+  const target = updatedTrack.releases.find((r) => (r.versionCodes || []).includes("169"))
+  assert.equal(target.status, "inProgress")
+  assert.equal(target.userFraction, 0.5)
+  // The other release is verbatim (deep-equal to the input release).
+  assert.deepEqual(updatedTrack.releases[0], track.releases[0])
+  assert.equal(updatedTrack.releases.length, 2)
+  // The input track is untouched (builder copies the target).
+  assert.equal(track.releases[1].userFraction, 0.2)
+})
+
+test("case 9 (#337): step from halted, completed, or draft is rejected via the VALID_FROM gate", () => {
+  for (const status of ["halted", "completed", "draft"]) {
+    const track = {
+      track: "production",
+      releases: [release("v0.4.29", [169], status, status === "completed" ? {} : { userFraction: 0.2 })],
+    }
+    assert.throws(
+      () => buildUpdatedTrack(track, "169", "step", 0.5),
+      new RegExp(`status is "${status}".*valid source: inProgress`),
+      `step from ${status} must be rejected`,
+    )
+  }
+})
+
+test("case 10 (#337): step fraction bounds — f<=0, f>=1 (incl. f=1), NaN, and missing are rejected", () => {
+  const track = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "inProgress", { userFraction: 0.2 })],
+  }
+  for (const bad of [0, -0.1, 1, 1.5]) {
+    assert.throws(() => buildUpdatedTrack(track, "169", "step", bad), /0 < fraction < 1/, `f=${bad} must be rejected`)
+  }
+  assert.throws(() => buildUpdatedTrack(track, "169", "step", NaN), /finite number/)
+  assert.throws(() => buildUpdatedTrack(track, "169", "step"), /--fraction is required/)
+  assert.throws(() => buildUpdatedTrack(track, "169", "step", undefined), /--fraction is required/)
+})
+
+test("case 11 (#337): step-down, equal fraction, and missing current fraction are rejected (step-up only)", () => {
+  const track = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "inProgress", { userFraction: 0.5 })],
+  }
+  assert.throws(() => buildUpdatedTrack(track, "169", "step", 0.2), /step-up only/)
+  assert.throws(() => buildUpdatedTrack(track, "169", "step", 0.5), /step-up only/)
+  // Missing current fraction fails closed.
+  const noFraction = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "inProgress")],
+  }
+  assert.throws(() => buildUpdatedTrack(noFraction, "169", "step", 0.5), /no numeric userFraction/)
+})
+
+test("case 12 (#337): completed-release coexistence — completed release untouched verbatim, dropped empty, no supersede drop on step", () => {
+  const track = {
+    track: "production",
+    releases: [
+      release("v0.4.28", [168], "completed"),
+      release("v0.4.29", [169], "inProgress", { userFraction: 0.2 }),
+    ],
+  }
+  const { updatedTrack, dropped } = buildUpdatedTrack(track, "169", "step", 0.5)
+  assert.deepEqual(dropped, [])
+  assert.equal(updatedTrack.releases.length, 2)
+  assert.equal(completedOf(updatedTrack).length, 1)
+  // Byte-identical completed release (the #296 drop is complete-only).
+  assert.equal(JSON.stringify(updatedTrack.releases[0]), JSON.stringify(track.releases[0]))
+  assert.equal(updatedTrack.releases[1].userFraction, 0.5)
+
+  // Parity with halt/resume: even a NEWER completed release is carried
+  // verbatim — step creates no second completed release, so the #296
+  // newer-completed guard does not apply (main() logs a warning instead).
+  const newer = {
+    track: "production",
+    releases: [
+      release("v0.4.30", [170], "completed"),
+      release("v0.4.29", [169], "inProgress", { userFraction: 0.2 }),
+    ],
+  }
+  const out = buildUpdatedTrack(newer, "169", "step", 0.5)
+  assert.deepEqual(out.dropped, [])
+  assert.equal(JSON.stringify(out.updatedTrack.releases[0]), JSON.stringify(newer.releases[0]))
+  assert.equal(out.updatedTrack.releases[1].userFraction, 0.5)
+})
+
+test("case 13 (#337): step targeting an absent versionCode is rejected (fail-closed targeting)", () => {
+  const track = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "inProgress", { userFraction: 0.2 })],
+  }
+  assert.throws(() => buildUpdatedTrack(track, "999", "step", 0.5), /no release with versionCode 999/)
+})
+
+test("case 14 (#337): a fraction with halt, resume, or complete is rejected (required iff step)", () => {
+  const inProgress = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "inProgress", { userFraction: 0.2 })],
+  }
+  const halted = {
+    track: "production",
+    releases: [release("v0.4.29", [169], "halted", { userFraction: 0.2 })],
+  }
+  assert.throws(() => buildUpdatedTrack(inProgress, "169", "halt", 0.5), /only "step" takes a fraction/)
+  assert.throws(() => buildUpdatedTrack(halted, "169", "resume", 0.5), /only "step" takes a fraction/)
+  assert.throws(() => buildUpdatedTrack(inProgress, "169", "complete", 0.5), /only "step" takes a fraction/)
+})
