@@ -1027,7 +1027,10 @@ export default function SessionScreen() {
   useEffect(() => {
     if (!hasMore) return
     const timer = setInterval(() => {
-      if (nearEndRef.current && !loadingMore) loadOlderMessages()
+      // No loadingMore guard here: the store single-flights healthy
+      // calls and its stuck-flight watchdog needs the call to arrive
+      // to abandon a wedged flight.
+      if (nearEndRef.current) loadOlderMessages()
     }, 3000)
     return () => clearInterval(timer)
   }, [hasMore, loadingMore, loadOlderMessages])

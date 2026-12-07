@@ -1563,8 +1563,8 @@ export async function parseCappedStream(
     }
     // Decode+feed in bounded pieces: a single huge transport chunk
     // must not materialize as one giant string + buffer copy.
-    for (let off = 0; off < chunk.byteLength; off += 1024 * 1024) {
-      parser.feed(decoder.decode(chunk.subarray(off, off + 1024 * 1024), { stream: true }))
+    for (let off = 0; off < chunk.byteLength; off += 256 * 1024) {
+      parser.feed(decoder.decode(chunk.subarray(off, off + 256 * 1024), { stream: true }))
     }
     // Cooperative macrotask yield every 1 MiB: native transport
     // events (expo/fetch didReceiveResponseData, XHR progress) queue

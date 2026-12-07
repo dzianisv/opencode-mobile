@@ -257,8 +257,8 @@ export async function* cappedBodyChunks(
       // Slice transport chunks (#331 §1.1): one 50 MiB read must never
       // reach the decoder/parser as a single giant unit.
       if (value) {
-        for (let off = 0; off < value.byteLength; off += 1024 * 1024) {
-          yield value.subarray(off, off + 1024 * 1024)
+        for (let off = 0; off < value.byteLength; off += 256 * 1024) {
+          yield value.subarray(off, off + 256 * 1024)
         }
       }
     }

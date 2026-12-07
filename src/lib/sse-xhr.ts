@@ -34,20 +34,21 @@ import { apiErrorFor } from "./api-error"
  * end.
  *
  * The limit sits just above the SSE parser's 4 Mi-char payload cap
- * (#331 §5) plus 1 Mi of prior stream traffic: the parser — not the
- * transport — must be the binding oversize bound, so any single
+ * (#331 §5) plus 512 Ki of prior stream traffic: the parser — not
+ * the transport — must be the binding oversize bound, so any single
  * under-cap event direct-applies without a transport reconnect
  * cutting it mid-frame (the hp4b composition: subscribe frame +
- * heartbeats, then one multi-MiB event). Oversize events still drop
- * at the parser's cap crossing and reconcile via the oversize
- * sentinel. ~5.24M chars is ~5MB of Hermes 1-byte string for ASCII
- * SSE JSON (~10MB worst case UTF-16): heartbeat-only traffic
- * (~13 chars per 15s) never reaches it, and busy delta streaming
- * reaches it only after minutes of generation, so the reconnect cost
- * (one redial + resync) stays negligible while retained memory stays
+ * heartbeats, then one multi-MiB event; prior traffic before such
+ * an event is a subscribe frame plus heartbeats, far under the
+ * 512 Ki headroom). Oversize events still drop at the parser's cap
+ * crossing and reconcile via the oversize sentinel. ~4.72M chars
+ * is ~9MB worst case UTF-16: heartbeat-only traffic (~13 chars
+ * per 15s) never reaches it, and busy delta streaming reaches it
+ * only after minutes of generation, so the reconnect cost (one
+ * redial + resync) stays negligible while retained memory stays
  * bounded.
  */
-export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = SSE_MAX_BUFFER_CHARS + 1_048_576
+export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = SSE_MAX_BUFFER_CHARS + 512 * 1024
 
 // Hard cap (soft limit + 512 Ki chars, applied in streamSseText): a
 // single frame larger than the soft limit must not hold the stream

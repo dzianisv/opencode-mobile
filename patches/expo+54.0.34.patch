@@ -282,7 +282,7 @@ index 3a8b26b..03a707c 100644
 +  }
 +
 +  companion object {
-+    const val MAX_QUEUED_BYTES = 4L * 1024 * 1024
++    const val MAX_QUEUED_BYTES = 1L * 1024 * 1024
    }
  }
 diff --git a/node_modules/expo/src/winter/fetch/FetchResponse.ts b/node_modules/expo/src/winter/fetch/FetchResponse.ts

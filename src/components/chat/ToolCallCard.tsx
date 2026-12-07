@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react"
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Platform } from "react-native"
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
@@ -498,12 +498,15 @@ export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
       {/* Error banner */}
       {error && !expanded && <ErrorBanner message={error} isDark={isDark} />}
 
-      {/* Expanded detail */}
+      {/* Expanded detail: flows in the transcript scroll (no nested
+          scroll cap) — the detail content is already bounded by the
+          display slices, and a nested 300dp window hid the output
+          tail (END) behind a second scroll surface. */}
       {expanded && (
-        <ScrollView style={s.detailScroll} nestedScrollEnabled showsVerticalScrollIndicator={false} testID={`tool-detail-${tool.id}`}>
+        <View style={s.detailScroll} testID={`tool-detail-${tool.id}`}>
           {error && <ErrorBanner message={error} isDark={isDark} />}
           <ToolDetail tool={tool} isDark={isDark} />
-        </ScrollView>
+        </View>
       )}
     </TouchableOpacity>
   )
@@ -548,7 +551,7 @@ const s = StyleSheet.create({
   errorText: { fontSize: 12, color: "#dc2626", flex: 1, lineHeight: 18 },
 
   // Detail
-  detailScroll: { maxHeight: 300, marginTop: 8 },
+  detailScroll: { marginTop: 8 },
   detailSection: { gap: 4 },
   detailFile: {
     fontSize: 12,
