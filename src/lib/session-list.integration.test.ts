@@ -881,7 +881,7 @@ async function startSseBodyServer(body: string): Promise<{ url: string; close: (
   }
 }
 
-async function collectV1Events(url: string): Promise<{ events: Array<Record<string, unknown>>; thrown: Error | null }> {
+async function collectByteBoundV1Events(url: string): Promise<{ events: Array<Record<string, unknown>>; thrown: Error | null }> {
   const { createClient } = await import("./sdk.ts")
   const client = createClient({ baseUrl: url, api: "v1" })
   const events: Array<Record<string, unknown>> = []
@@ -912,7 +912,7 @@ test("A6 (#331 over XHR): under-cap 2.5 Mi-char event direct-applies capped, no 
   })
   const srv = await startSseBodyServer(`data: ${payload}\n\n`)
   try {
-    const { events, thrown } = await collectV1Events(srv.url)
+    const { events, thrown } = await collectByteBoundV1Events(srv.url)
     assert.equal(thrown, null, "clean stream end must return, not throw")
     const types = events.map((e) => e.type)
     assert.ok(!types.includes(SSE_OVERSIZE_DROPPED_EVENT_TYPE), `under-cap event must not sentinel, got: ${types.join(",")}`)
@@ -942,7 +942,7 @@ test("A6 (#331 over XHR): stream ending mid-line yields the oversize sentinel", 
   // rather than dropping it silently.
   const srv = await startSseBodyServer(`data: {"type":"message.part.updated","properties":{"part":{"id":"prt_cut"`)
   try {
-    const { events, thrown } = await collectV1Events(srv.url)
+    const { events, thrown } = await collectByteBoundV1Events(srv.url)
     assert.equal(thrown, null, "clean stream end must return, not throw")
     const types = events.map((e) => e.type)
     // The partial-line chunk legitimately yields liveness (bytes did
