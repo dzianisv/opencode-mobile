@@ -39,25 +39,32 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
     timeout: 60000
 - takeScreenshot: hp1-history-open
 # Deep-scroll to the oldest message (3,000 rows; load-older pages as
-# flings cross the end threshold).
+# flings cross the end threshold). Traversal is harness transit, not
+# an assertion (run 47888885355: paging reached m0000 but swipe-based
+# traversal + insert-jump compensation left the viewport ~2,700 rows
+# short of the oldest, and scrollUntilVisible's per-iteration
+# hierarchy dump traverses tall rows too slowly to close the gap).
+# Fast flings (100 ms drags carry momentum) traverse without a
+# hierarchy dump per swipe; the scrollUntilVisible below then only
+# has to settle at the edge and find the oldest row.
 - repeat:
-    times: 13
+    times: 60
     commands:
       - repeat:
-          times: 10
+          times: 25
           commands:
             - swipe:
                 direction: DOWN
-                duration: 200
+                duration: 100
       - waitForAnimationToEnd:
-          timeout: 30000
+          timeout: 15000
 - scrollUntilVisible:
     element:
       text: ".*HP hp-history user 0.*"
     direction: UP
     speed: 100
-    waitToSettleTimeoutMs: 500
-    timeout: 3600000
+    waitToSettleTimeoutMs: 1000
+    timeout: 1200000
 - takeScreenshot: hp1-history-oldest
 # Return to the newest message via the Latest nav action (scrolling
 # 3,000 rows back by swipe is harness transit, not an assertion).
@@ -69,13 +76,26 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
     timeout: 120000
 # A mid-history tool part is stubbed by the retention ladder; Load must
 # restore its tail (END is absent from the 256-char stub preview).
+# Same fling traversal toward the oldest region first (t2000 sits
+# ~1,000 rows older than the newest).
+- repeat:
+    times: 24
+    commands:
+      - repeat:
+          times: 25
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 100
+      - waitForAnimationToEnd:
+          timeout: 15000
 - scrollUntilVisible:
     element:
       id: "part-stub-hp-history-t2000"
     direction: UP
     speed: 100
-    waitToSettleTimeoutMs: 500
-    timeout: 3600000
+    waitToSettleTimeoutMs: 1000
+    timeout: 900000
 - tapOn:
     id: "part-load-hp-history-t2000"
 - extendedWaitUntil:

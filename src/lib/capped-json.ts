@@ -212,13 +212,19 @@ class ByteCounter {
 class WindowAccumulator {
   headChunks: string[] = []
   headLen = 0
-  // Tail kept as one bounded string plus a small append buffer: trimming
-  // per segment (slice/shift on a chunk list) is quadratic on escape-dense
-  // input, where every escape is its own segment. The buffer flushes into
-  // the tail at 64 Ki chars, so each flush copies O(tailCap) per 64 Ki
-  // input chars — linear with a small constant.
-  private tailText = ""
-  private tailBuf = ""
+  // Tail kept as a segment list with a front offset (design residual 2:
+  // chunk-array joins at tokenize, never sliced-string retention). The
+  // previous single-string tail re-joined and re-sliced O(tailCap) chars
+  // per 64 Ki input chars and chained sliced strings to every flushed
+  // buffer — on a 50 Mi-char field that copied ~16x the input and held
+  // rope parents for the whole value, which is the hp4 resync transient
+  // (slow consumption starves the native reader queue). Segments are
+  // dropped whole from the front; the front offset advances without
+  // slicing, so trimming copies nothing and retention overhead is at
+  // most one segment past the cap. finish() joins once.
+  private tailSegs: string[] = []
+  private tailOffset = 0
+  private tailLen = 0
   originalChars = 0
   private counter = new ByteCounter()
 
@@ -242,11 +248,19 @@ class WindowAccumulator {
       rest = rest.slice(take)
     }
     if (rest && this.tailCap > 0) {
-      this.tailBuf += rest
-      if (this.tailBuf.length >= 64 * Ki) {
-        const joined = this.tailText + this.tailBuf
-        this.tailText = joined.length > this.tailCap ? joined.slice(joined.length - this.tailCap) : joined
-        this.tailBuf = ""
+      this.tailSegs.push(rest)
+      this.tailLen += rest.length
+      while (this.tailLen > this.tailCap) {
+        const excess = this.tailLen - this.tailCap
+        const avail = this.tailSegs[0].length - this.tailOffset
+        if (avail <= excess) {
+          this.tailSegs.shift()
+          this.tailLen -= avail
+          this.tailOffset = 0
+        } else {
+          this.tailOffset += excess
+          this.tailLen -= excess
+        }
       }
     }
   }
@@ -254,8 +268,9 @@ class WindowAccumulator {
   finish(): { value: string; meta: TruncationMeta | null } {
     const originalBytes = this.counter.finish()
     const head = this.headChunks.join("")
-    const joined = this.tailText + this.tailBuf
-    const tail = joined.length > this.tailCap ? joined.slice(joined.length - this.tailCap) : joined
+    const tail = this.tailSegs
+      .map((seg, i) => (i === 0 && this.tailOffset > 0 ? seg.slice(this.tailOffset) : seg))
+      .join("")
     const retained = head.length + tail.length
     if (this.originalChars <= retained) return { value: head + tail, meta: null }
     return {
@@ -278,9 +293,13 @@ interface TargetBlock {
 class TargetTracker {
   private headUsed = 0
   private tailSegs: Array<{ block: TargetBlock; text: string }> = []
-  // Offset into tailSegs[0].text already trimmed away. Advancing an offset
-  // (and slicing only once it passes 64 Ki) keeps trimming linear on
-  // escape-dense input; slicing the first segment per escape is quadratic.
+  // Offset into tailSegs[0].text already trimmed away. Segments are
+  // capped at 64 Ki chars and dropped whole from the front; the offset
+  // advances without slicing, so trimming copies nothing. The previous
+  // shape appended every segment onto one rope string and sliced it at
+  // 64 Ki offsets — the rope retained every fed piece of a huge field
+  // and each slice copied the rope remainder (hp4 resync transient).
+  // finish() slices the front segment once and joins.
   private tailOffset = 0
   private tailUsed = 0
   blocks: TargetBlock[] = []
@@ -312,7 +331,7 @@ class TargetTracker {
     }
     if (rest && this.tailCap > 0) {
       const last = this.tailSegs[this.tailSegs.length - 1]
-      if (last && last.block === block) last.text += rest
+      if (last && last.block === block && last.text.length < 64 * Ki) last.text += rest
       else this.tailSegs.push({ block, text: rest })
       this.tailUsed += rest.length
       while (this.tailUsed > this.tailCap) {
@@ -326,10 +345,6 @@ class TargetTracker {
         } else {
           this.tailOffset += excess
           this.tailUsed -= excess
-          if (this.tailOffset >= 64 * Ki) {
-            first.text = first.text.slice(this.tailOffset)
-            this.tailOffset = 0
-          }
         }
       }
     }

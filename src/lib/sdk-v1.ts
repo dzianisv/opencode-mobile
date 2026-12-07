@@ -511,6 +511,16 @@ export function createV1Client(config: ClientConfig) {
           if (yielded === 0) {
             yield { type: SSE_LIVENESS_EVENT_TYPE, properties: {} }
           }
+          // Parser-cap drop: end the stream now instead of discard-
+          // scanning the rest of the oversize frame. Returning exits
+          // the transport generator, whose finally aborts the XHR —
+          // native responseText accumulation stops at the cap crossing
+          // instead of running ahead behind queued progress events
+          // (hp4 native peak). The sentinel above already scheduled
+          // the resync; the reconnect loop's stream-end resync is the
+          // same reconciliation, and any payloads after the dropped
+          // frame in this slice were yielded above.
+          if (pushed.oversizeDropped) return
           // Cooperative macrotask yield every 4 Mi chars pushed: bounds
           // JS blocking while an oversize frame streams past, so XHR
           // progress callbacks interleave and slices stay small.

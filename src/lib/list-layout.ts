@@ -209,6 +209,31 @@ export function indexAtOffset(table: LayoutTable, offset: number): number {
 }
 
 /**
+ * Load-older trigger from live scroll metrics (#331 parked-edge
+ * recovery). The scroll-event engagement flag alone can deadlock:
+ * a prepend or a fast fling can sample a distance-to-end past the
+ * disengage threshold, the throttled trailing scroll event that
+ * would re-engage at the edge never arrives, and at the pinned edge
+ * further swipes produce no offset change and no scroll events —
+ * paging stalls with older pages still on the server (hp5/hp7b).
+ * This predicate is evaluated from refs (content size, offset,
+ * viewport) on a timer, so it recovers without a scroll event:
+ * within 1.5 viewports of the end always triggers; a reader parked
+ * (offset stable across timer ticks) within 8 viewports triggers
+ * too, covering a stale offset reading after a lost trailing event
+ * while never prefetching for a reader parked mid-transcript.
+ */
+export function loadOlderDistTrigger(
+  distToEndPx: number,
+  viewportHeightPx: number,
+  stableTicks: number,
+): boolean {
+  if (viewportHeightPx <= 0 || distToEndPx < 0) return false
+  if (distToEndPx < viewportHeightPx * 1.5) return true
+  return stableTicks >= 2 && distToEndPx < viewportHeightPx * 8
+}
+
+/**
  * How far `anchorId`'s table offset moved between two table snapshots
  * (#262 round 2 insert-jump compensation): the amount the scroll
  * offset must shift to keep the anchor row stationary on screen when

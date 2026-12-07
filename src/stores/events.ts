@@ -143,15 +143,52 @@ export async function refreshPending(client: Client, sessionID: string) {
   }
 }
 
-async function refreshAllPending() {
-  const connectionState = useConnections.getState()
-  const clients = new Set<Client>()
-  if (connectionState.client) clients.add(connectionState.client)
-  for (const session of useSessions.getState().sessions) {
-    if (!session.directory) continue
-    const client = connectionState.clientForDirectory(session.directory)
-    if (client) clients.add(client)
+// Single-flight for refreshAllPending: the oversize resync, the SSE
+// reconnect path, and AppState activation can all request a reconcile
+// in the same tick, and each run fans out per-client list fetches.
+// Concurrent runs multiply identical fetches and contend with the
+// resync body parse on the JS thread (hp4: ten concurrent reconcile
+// timeouts during the resync stream). Calls during a flight set the
+// dirty flag and share one trailing re-run, mirroring
+// createOversizeResync's coalescing.
+let pendingRefreshFlight: Promise<void> | null = null
+let pendingRefreshDirty = false
+
+function refreshAllPending(): Promise<void> {
+  if (pendingRefreshFlight) {
+    pendingRefreshDirty = true
+    return pendingRefreshFlight
   }
+  pendingRefreshFlight = (async () => {
+    try {
+      do {
+        pendingRefreshDirty = false
+        await refreshAllPendingOnce()
+      } while (pendingRefreshDirty)
+    } finally {
+      pendingRefreshFlight = null
+    }
+  })()
+  return pendingRefreshFlight
+}
+
+async function refreshAllPendingOnce() {
+  const connectionState = useConnections.getState()
+  // Dedupe by directory, not client identity: clientForDirectory mints
+  // a fresh client per call, so an identity Set holds one client per
+  // session and fans out duplicate list fetches for the same directory
+  // (hp4: ~10 clients for one mock directory). One client per distinct
+  // directory preserves the wholesale-replace semantics exactly.
+  const clientsByDirectory = new Map<string, Client>()
+  if (connectionState.client) {
+    clientsByDirectory.set(connectionState.activeConnection?.directory ?? "", connectionState.client)
+  }
+  for (const session of useSessions.getState().sessions) {
+    if (!session.directory || clientsByDirectory.has(session.directory)) continue
+    const client = connectionState.clientForDirectory(session.directory)
+    if (client) clientsByDirectory.set(session.directory, client)
+  }
+  const clients = [...clientsByDirectory.values()]
   // Server truth replaces per-session pending lists wholesale (#331 §5):
   // collect every client's lists first, then set — sessions absent from
   // all responses are cleared, so a dropped oversize permission/question

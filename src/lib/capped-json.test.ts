@@ -417,3 +417,85 @@ test("A2: batched string feeding is exact across the 64 Ki batch boundary (escap
   assert.deepEqual(streamed.truncations.get(JSON.stringify(["s"])), meta)
   assert.equal((streamed.value as { s: string }).s, value)
 })
+
+test("A2: segment-list tails stay exact under many-segment trimming (content + target)", async () => {
+  // Tail windows are segment lists trimmed by whole-segment drops plus
+  // a front offset (hp4 fix: no per-flush re-join/re-slice of the tail).
+  // Feed a value whose tail trims thousands of times — escape-dense
+  // filler in tiny stream chunks — and assert the retained head/tail
+  // and meta are byte-identical to the single-feed parse, for both the
+  // content window and the target tracker.
+  const unit = "abcdefghij".repeat(3) + "\n" // 31 decoded chars
+  const body = "HEAD" + unit.repeat(20000) + "TAIL"
+  const escUnit = "abcdefghij".repeat(3) + "\\n"
+  const text = `{"s":"HEAD${escUnit.repeat(20000)}TAIL"}`
+  const whole = parseCappedString(text)
+  const meta = whole.truncations.get(JSON.stringify(["s"]))!
+  assert.equal(meta.originalChars, body.length)
+  assert.equal((whole.value as { s: string }).s, body.slice(0, meta.headChars) + body.slice(body.length - meta.tailChars))
+  for (const chunkSize of [97, 1024, 64 * Ki]) {
+    const streamed = await streamParse(text, chunkSize)
+    assert.deepEqual(streamed.truncations.get(JSON.stringify(["s"])), meta)
+    assert.equal((streamed.value as { s: string }).s, (whole.value as { s: string }).s)
+  }
+  // Target tracker: joined blocks share the reservation; the tail
+  // trims across block boundaries under tiny-chunk feeding.
+  const half = Math.floor(body.length / 2)
+  const row = {
+    id: "seg-tail",
+    type: "assistant",
+    content: [
+      {
+        type: "tool",
+        id: "c1",
+        name: "bash",
+        state: {
+          status: "completed",
+          content: [
+            { type: "text", text: body.slice(0, half) },
+            { type: "text", text: body.slice(half) },
+          ],
+        },
+      },
+    ],
+  }
+  const rowText = JSON.stringify([row])
+  const opts: CappedParseOptions = {
+    onMessageRow: () => {},
+    target: { messageID: "seg-tail", partID: "seg-tail-tool-c1", headChars: 3 * Mi, tailChars: 1 * Mi },
+  }
+  const rowsWhole: any[] = []
+  parseCappedString(rowText, { ...opts, onMessageRow: (r) => rowsWhole.push(r) })
+  const rowsStreamed: any[] = []
+  await streamParse(rowText, 131, { ...opts, onMessageRow: (r) => rowsStreamed.push(r) })
+  const joinedWhole = rowsWhole[0].content[0].state.content.map((b: any) => b.text).join("")
+  const joinedStreamed = rowsStreamed[0].content[0].state.content.map((b: any) => b.text).join("")
+  assert.equal(joinedStreamed, joinedWhole)
+  // body is ~620 Ki chars: under the 4 Mi reservation, retained whole.
+  assert.equal(joinedWhole, body)
+  // Over-reservation: 6 Mi joined across the blocks trims to head 3 + tail 1.
+  const bigBody = unit.repeat(210000) // ~6.5 Mi chars
+  const bigHalf = Math.floor(bigBody.length / 2)
+  const bigRow = {
+    id: "seg-tail",
+    type: "assistant",
+    content: [
+      {
+        type: "tool",
+        id: "c1",
+        name: "bash",
+        state: {
+          status: "completed",
+          content: [
+            { type: "text", text: bigBody.slice(0, bigHalf) },
+            { type: "text", text: bigBody.slice(bigHalf) },
+          ],
+        },
+      },
+    ],
+  }
+  const bigRows: any[] = []
+  await streamParse(JSON.stringify([bigRow]), 131, { ...opts, onMessageRow: (r) => bigRows.push(r) })
+  const bigJoined = bigRows[0].content[0].state.content.map((b: any) => b.text).join("")
+  assert.equal(bigJoined, bigBody.slice(0, 3 * Mi) + bigBody.slice(bigBody.length - 1 * Mi))
+})

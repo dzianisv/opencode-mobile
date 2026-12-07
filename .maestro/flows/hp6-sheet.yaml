@@ -35,13 +35,27 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
     visible:
       id: "text-sheet-copy"
     timeout: 5000
+# The sheet mounts a bounded initial window (5 chunks) with a
+# Show-more affordance; the truncation marker sits at the 256 Ki
+# sheet cap, past the initial window, so it is not in the hierarchy
+# until Show more mounts the rest (run 47888885355: the marker search
+# scrolled for 300 s against an unmounted element, and its regex
+# "Truncated — original" never matched the sheet marker text
+# "Truncated — the rest of this message was not loaded.").
 - scrollUntilVisible:
     element:
-      text: ".*Truncated — original.*"
+      id: "text-sheet-show-more"
+    direction: DOWN
+    timeout: 120000
+- tapOn:
+    id: "text-sheet-show-more"
+- scrollUntilVisible:
+    element:
+      text: ".*Truncated — the rest.*"
     direction: DOWN
     speed: 100
     centerElement: true
-    timeout: 300000
+    timeout: 600000
 - takeScreenshot: hp6-sheet-marker
 - tapOn:
     id: "text-sheet-close"

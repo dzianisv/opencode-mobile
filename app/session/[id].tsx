@@ -59,6 +59,7 @@ import {
   buildMessageRows,
   indexAtOffset,
   layoutForIndex,
+  loadOlderDistTrigger,
   recordMeasuredHeight,
   type MessageRow,
 } from "../../src/lib/list-layout"
@@ -266,6 +267,15 @@ export default function SessionScreen() {
   // re-render the screen.
   const scrollOffsetRef = useRef(0)
   const nearEndRef = useRef(false)
+  // Live list metrics for the parked-edge load-older recovery (#331):
+  // content size and viewport height tracked outside scroll events
+  // (onContentSizeChange / onLayout are not throttled), so the chain
+  // trigger can compute distance-to-end on a timer even when the
+  // trailing scroll event was throttled away at the pinned edge.
+  const contentSizeRef = useRef(0)
+  const viewportHeightRef = useRef(0)
+  const parkedOffsetRef = useRef(0)
+  const parkedTicksRef = useRef(0)
 
   // Stable list metrics (#262, see src/lib/list-layout.ts): row wrappers
   // keep identity per message id across streamed tokens, measured heights
@@ -914,6 +924,8 @@ export default function SessionScreen() {
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent
       scrollOffsetRef.current = contentOffset.y
+      contentSizeRef.current = contentSize.height
+      viewportHeightRef.current = layoutMeasurement.height
       // End engagement for the load-older chain: entering the
       // onEndReached threshold engages; scrolling more than four
       // viewports away from the end disengages. Engagement is sticky
@@ -1008,10 +1020,23 @@ export default function SessionScreen() {
   // when already at its edge), stalling history paging mid-way. While
   // the reader stays near the end, chain the next page whenever a
   // load actually grew the list; a failed load (no growth) does not
-  // rechain, and scrolling away from the end stops the chain.
+  // rechain, and scrolling away from the end stops the chain. Nearness
+  // is read from live metrics as well as the engagement flag: the
+  // flag can be lost to a disengaging scroll sample during a prepend
+  // or fling (hp5/hp7b), while the metrics still show the reader at
+  // the edge.
   const chainedCountRef = useRef(-1)
   useEffect(() => {
-    if (!nearEndRef.current || !hasMore || loadingMore) return
+    if (!hasMore || loadingMore) return
+    const distToEnd =
+      contentSizeRef.current - scrollOffsetRef.current - viewportHeightRef.current
+    // stableTicks=2 (the parked band): this effect only rechains on
+    // actual growth, and growth means the reader was at the edge when
+    // the load fired — post-prepend distance is the prepend height,
+    // which must not stall the chain (fallback window growth prepends
+    // ~6 viewports per step). Scrolling away grows the distance past
+    // the band and stops the chain.
+    if (!nearEndRef.current && !loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2)) return
     if (messageData.length === chainedCountRef.current) return
     chainedCountRef.current = messageData.length
     loadOlderMessages()
@@ -1021,16 +1046,30 @@ export default function SessionScreen() {
   // the flight) leaves the list length unchanged, so neither the
   // chain effect nor onEndReached refires, and at the pinned edge no
   // scroll events arrive to re-trigger either — paging would stall
-  // with older pages still on the server. While the reader stays
-  // engaged at the end, re-attempt periodically; the store's
-  // single-flight + loading guards make redundant calls no-ops.
+  // with older pages still on the server. Re-attempt periodically
+  // while the reader is engaged OR the live metrics place them at
+  // the edge (loadOlderDistTrigger, incl. parked-offset detection
+  // for a lost trailing scroll event); the store's single-flight +
+  // loading guards make redundant calls no-ops.
   useEffect(() => {
     if (!hasMore) return
     const timer = setInterval(() => {
       // No loadingMore guard here: the store single-flights healthy
       // calls and its stuck-flight watchdog needs the call to arrive
       // to abandon a wedged flight.
-      if (nearEndRef.current) loadOlderMessages()
+      const offset = scrollOffsetRef.current
+      if (Math.abs(offset - parkedOffsetRef.current) <= 1) parkedTicksRef.current++
+      else {
+        parkedOffsetRef.current = offset
+        parkedTicksRef.current = 0
+      }
+      const distToEnd = contentSizeRef.current - offset - viewportHeightRef.current
+      if (
+        nearEndRef.current ||
+        loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current)
+      ) {
+        loadOlderMessages()
+      }
     }, 3000)
     return () => clearInterval(timer)
   }, [hasMore, loadingMore, loadOlderMessages])
@@ -1039,10 +1078,15 @@ export default function SessionScreen() {
   // render and re-run VirtualizedList's window update per streamed token.
   const handleListLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      viewportHeightRef.current = event.nativeEvent.layout.height
       nav.observe(nav.offset, event.nativeEvent.layout.height)
     },
     [nav],
   )
+
+  const handleContentSizeChange = useCallback((_width: number, height: number) => {
+    contentSizeRef.current = height
+  }, [])
 
   const handleScrollBeginDrag = useCallback(() => {
     // The user took over: drop any pending seek/advance and re-anchor
@@ -1589,6 +1633,7 @@ export default function SessionScreen() {
               CellRendererComponent={MessageCell}
               getItemLayout={getItemLayout}
               onLayout={handleListLayout}
+              onContentSizeChange={handleContentSizeChange}
               onScrollBeginDrag={handleScrollBeginDrag}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               keyExtractor={messageKeyExtractor}
