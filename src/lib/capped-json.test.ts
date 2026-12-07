@@ -403,9 +403,9 @@ test("A2: batched string feeding is exact across the 64 Ki batch boundary (escap
   // must produce byte-identical retention and originalBytes to the
   // unbatched segment stream.
   const unit = "x".repeat(49) + "\n" // 50 decoded chars
-  const body = unit.repeat(1310) + "x".repeat(35) + "𝄞" + unit.repeat(3000)
+  const body = unit.repeat(1310) + "x".repeat(35) + "𝄞" + unit.repeat(6000)
   const escUnit = "x".repeat(49) + "\\n"
-  const text = `{"s":"${escUnit.repeat(1310)}${"x".repeat(35)}\\uD83D\\uDE00${escUnit.repeat(3000)}"}`
+  const text = `{"s":"${escUnit.repeat(1310)}${"x".repeat(35)}\\uD83D\\uDE00${escUnit.repeat(6000)}"}`
   const r = parseCappedString(text)
   const meta = r.truncations.get(JSON.stringify(["s"]))!
   assert.equal(meta.originalChars, body.length)
