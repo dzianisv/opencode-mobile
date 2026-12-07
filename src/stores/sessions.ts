@@ -158,6 +158,11 @@ interface SessionsState {
   ) => Promise<void>
   abortSession: () => Promise<void>
   refreshMessages: () => Promise<void>
+  // Oversize-drop resync entry (#331 §5): refreshes the current
+  // session, or — when no session is committed yet (cold load in
+  // flight) — queues the resync to run at the select commit, so a
+  // drop that lands during hydration is never lost.
+  requestOversizeResync: () => Promise<void>
   // Load full / Load part / Load message (#331 §2.4): target-mode
   // hydration of a truncated or stubbed part (or the whole message).
   hydrateMessage: (messageID: string, partID?: string) => Promise<void>
@@ -196,6 +201,12 @@ const hydrating = new Set<string>()
 // chat screen's chain effect, nav Previous) share one flight instead
 // of racing duplicate page fetches whose commits discard each other.
 let olderFlight: Promise<void> | null = null
+
+// Oversize-drop resync requested while no session was committed
+// (cold load in flight, or no selection yet): drained by the next
+// selectSession commit, which refreshes against the post-drop
+// server state instead of trusting its pre-drop snapshot.
+let pendingOversizeResync = false
 
 // Get the right client for a session's directory
 function clientFor(directory?: string): Client | null {
@@ -419,6 +430,14 @@ export const useSessions = create<SessionsState>((set, get) => ({
         couldntLoad: {},
         ...counterFields(enforced.counter),
       })
+
+      // An oversize SSE drop landed while this load was in flight:
+      // the snapshot above may predate the dropped event, so
+      // reconcile now that a session is committed (#331 §5).
+      if (pendingOversizeResync) {
+        pendingOversizeResync = false
+        void get().refreshMessages()
+      }
     } catch (err) {
       if (seq !== selectSeq) return
       console.error("Failed to load session:", err)
@@ -628,7 +647,22 @@ export const useSessions = create<SessionsState>((set, get) => ({
     }
   },
 
+  requestOversizeResync: async () => {
+    if (!get().currentSession || get().isLoading) {
+      pendingOversizeResync = true
+      return
+    }
+    await get().refreshMessages()
+  },
+
   refreshMessages: async () => {
+    // A cold select is in flight: its snapshot may predate the event
+    // this refresh reconciles, and the select commit would land over
+    // the refresh. Queue instead — the commit drains the flag.
+    if (get().isLoading) {
+      pendingOversizeResync = true
+      return
+    }
     const client = clientFor(get().currentSession?.directory)
     const session = get().currentSession
     if (!client || !session) return

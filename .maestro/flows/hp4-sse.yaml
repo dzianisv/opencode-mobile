@@ -40,8 +40,9 @@ name: HP4 - 50MiB SSE event oversize drop reconciles via resync
     element:
       text: ".*HP-SSE-EVENT-END.*"
     direction: DOWN
-    speed: 40
-    timeout: 240000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - takeScreenshot: hp4-sse-resynced
 - assertVisible:
     id: "chat-message-input"

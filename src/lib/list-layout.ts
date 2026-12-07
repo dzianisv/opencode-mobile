@@ -14,10 +14,13 @@
 //     so offsets cannot flip-flop as cells recycle) and only real changes
 //     past a sub-pixel epsilon update the cache;
 //   - getItemLayout offsets are monotonic prefix sums over that cache,
-//     computed once per render pass, with a CONSTANT estimate for
-//     unmeasured rows (#262 round 2: an average-of-measured estimate made
-//     every new measurement shift the offsets of all unmeasured rows —
-//     estimate drift — so the window math kept moving as cells mounted).
+//     computed once per render pass, with a per-row content-derived
+//     estimate for unmeasured rows (#262 round 2: an average-of-measured
+//     estimate made every new measurement shift the offsets of all
+//     unmeasured rows — estimate drift — so the window math kept moving
+//     as cells mounted; a content-derived estimate moves only with its
+//     own row's content, preserving the invariant while keeping huge
+//     bubbles' first-measurement jump small).
 //     Measured frames still win inside VirtualizedList for mounted cells;
 //     this table covers unmounted and index-shifted cells deterministically.
 //
@@ -119,24 +122,32 @@ export interface LayoutTable {
 
 /**
  * Prefix-sum layout table over `ids` (list data order). Measured heights
- * come from the id cache; unmeasured rows use the constant fallback
- * estimate. The estimate must NOT be derived from measured heights
- * (#262 round 2): an average-based estimate shifts every unmeasured
- * row's offset on each new measurement, so mounting cells moves the
- * window boundary, which mounts more cells — an unbounded feedback
- * input to VirtualizedList's window update. With a constant estimate a
- * row's table length changes exactly once (fallback → measured) and
- * never moves another row's offset. Offsets start at `leadingOffset`
- * (content-container top padding) so they line up with measured cell
- * frames, and are monotonic because every length is > 0. The table is a
- * snapshot: it stays consistent for a whole render pass even if layout
- * callbacks record new heights mid-commit.
+ * come from the id cache; unmeasured rows use their per-row content
+ * estimate when one is supplied, else the constant fallback estimate.
+ * Estimates must NOT be derived from measured heights (#262 round 2):
+ * an average-based estimate shifts every unmeasured row's offset on
+ * each new measurement, so mounting cells moves the window boundary,
+ * which mounts more cells — an unbounded feedback input to
+ * VirtualizedList's window update. A per-row estimate derived only
+ * from that row's own content preserves the invariant: it changes
+ * only when the row's content changes (the same event class as its
+ * measured height changing), never when another row measures. It
+ * exists because a constant 120px estimate for a multi-thousand-pixel
+ * bubble (a capped huge part, #331) makes the content size jump by
+ * the full bubble height on first measurement, and the insert-jump
+ * compensation then scrolls past content the reader never saw.
+ * Offsets start at `leadingOffset` (content-container top padding) so
+ * they line up with measured cell frames, and are monotonic because
+ * every length is > 0. The table is a snapshot: it stays consistent
+ * for a whole render pass even if layout callbacks record new heights
+ * mid-commit.
  */
 export function buildLayoutTable(
   ids: readonly string[],
   heights: ReadonlyMap<string, number>,
   leadingOffset: number,
   fallbackEstimate: number = FALLBACK_MESSAGE_HEIGHT_PX,
+  estimates?: ReadonlyMap<string, number>,
 ): LayoutTable {
   const estimate = fallbackEstimate
   const lengths: number[] = []
@@ -144,7 +155,9 @@ export function buildLayoutTable(
   let offset = leadingOffset
   for (const id of ids) {
     const cached = heights.get(id)
-    const length = cached !== undefined && cached > 0 ? cached : estimate
+    const seeded = estimates?.get(id)
+    const length =
+      cached !== undefined && cached > 0 ? cached : seeded !== undefined && seeded > 0 ? seeded : estimate
     lengths.push(length)
     offsets.push(offset)
     offset += length

@@ -395,3 +395,25 @@ test("duplicate keys: cumulative budget accounting, meta follows last occurrence
   const tMeta = r2.truncations.get(JSON.stringify(["data"]))!
   assert.equal(tMeta.headChars + tMeta.tailChars, 2 * Mi - 320 * Ki)
 })
+
+test("A2: batched string feeding is exact across the 64 Ki batch boundary (escapes + surrogate split)", async () => {
+  // Tool-output shape: a \n escape every ~50 chars, with an astral
+  // character positioned so its surrogate pair straddles the batch
+  // flush boundary (decoded offset 65535/65536). Batched feeding
+  // must produce byte-identical retention and originalBytes to the
+  // unbatched segment stream.
+  const unit = "x".repeat(49) + "\n" // 50 decoded chars
+  const body = unit.repeat(1310) + "x".repeat(35) + "𝄞" + unit.repeat(3000)
+  const escUnit = "x".repeat(49) + "\\n"
+  const text = `{"s":"${escUnit.repeat(1310)}${"x".repeat(35)}\\uD83D\\uDE00${escUnit.repeat(3000)}"}`
+  const r = parseCappedString(text)
+  const meta = r.truncations.get(JSON.stringify(["s"]))!
+  assert.equal(meta.originalChars, body.length)
+  assert.equal(meta.originalBytes, new TextEncoder().encode(body).byteLength)
+  const value = (r.value as { s: string }).s
+  assert.equal(value, body.slice(0, meta.headChars) + body.slice(body.length - meta.tailChars))
+  // Chunk-split invariance through the streaming entry point.
+  const streamed = await streamParse(text, 7 * Ki)
+  assert.deepEqual(streamed.truncations.get(JSON.stringify(["s"])), meta)
+  assert.equal((streamed.value as { s: string }).s, value)
+})

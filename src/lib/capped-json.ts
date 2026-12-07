@@ -1027,6 +1027,40 @@ class CappedParser {
     return () => {}
   }
 
+  // Decoded string text is batched before feeding: escape-dense input
+  // (a \n every ~50 chars in tool output) otherwise pays a
+  // feedStringSegment + ByteCounter encodeInto call per escape — over
+  // a million calls on a 50 MiB part, which dominated hydration time
+  // on device. Batching to 64 Ki chars keeps every downstream
+  // consumer (window accumulator, byte counter, key/structural
+  // accumulators) on the same segment stream, just coarser: all of
+  // them are segment-boundary invariant (the byte counter carries a
+  // split surrogate pair across segments). Plain (unescaped) segments
+  // are still control-char validated individually before batching;
+  // escape outputs are exempt exactly as before.
+  private strBatch: string[] = []
+  private strBatchLen = 0
+
+  private batchPlainSegment(seg: string): void {
+    this.validateSegment(seg)
+    this.batchDecoded(seg)
+  }
+
+  private batchDecoded(seg: string): void {
+    if (!seg) return
+    this.strBatch.push(seg)
+    this.strBatchLen += seg.length
+    if (this.strBatchLen >= 64 * Ki) this.flushStrBatch()
+  }
+
+  private flushStrBatch(): void {
+    if (this.strBatchLen === 0) return
+    const joined = this.strBatch.length === 1 ? this.strBatch[0] : this.strBatch.join("")
+    this.strBatch = []
+    this.strBatchLen = 0
+    this.feedStringSegment(joined)
+  }
+
   private feedStringSegment(seg: string): void {
     const st = this.str!
     if (!seg) return
@@ -1058,7 +1092,10 @@ class CappedParser {
 
   private stepString(): boolean | typeof NEED_MORE {
     for (;;) {
-      if (this.pos >= this.buf.length) return NEED_MORE
+      if (this.pos >= this.buf.length) {
+        this.flushStrBatch()
+        return NEED_MORE
+      }
       // A special already at pos (the escape-dense case) skips the scan.
       let idx = this.pos
       const atPos = this.buf[this.pos]
@@ -1075,9 +1112,9 @@ class CappedParser {
           if (q === -1) {
             // No special in buffer: consume the rest as a segment (validate).
             const seg = this.buf.slice(this.pos)
-            this.validateSegment(seg)
-            this.feedStringSegment(seg)
+            this.batchPlainSegment(seg)
             this.pos = this.buf.length
+            this.flushStrBatch()
             return NEED_MORE
           }
           idx = q
@@ -1085,8 +1122,7 @@ class CappedParser {
           const seg = this.buf.slice(this.pos, bs)
           const q = seg.indexOf('"')
           if (q === -1) {
-            this.validateSegment(seg)
-            this.feedStringSegment(seg)
+            this.batchPlainSegment(seg)
             this.pos = bs
             idx = bs
           } else {
@@ -1097,18 +1133,21 @@ class CappedParser {
 
       if (idx > this.pos) {
         const seg = this.buf.slice(this.pos, idx)
-        this.validateSegment(seg)
-        this.feedStringSegment(seg)
+        this.batchPlainSegment(seg)
         this.pos = idx
       }
       const c = this.buf[this.pos]
       if (c === '"') {
         this.pos++
+        this.flushStrBatch()
         this.finishString()
         return true
       }
       // Escape sequence.
-      if (this.pos + 1 >= this.buf.length) return NEED_MORE
+      if (this.pos + 1 >= this.buf.length) {
+        this.flushStrBatch()
+        return NEED_MORE
+      }
       const esc = this.buf[this.pos + 1]
       // Escape-run fast path: a maximal run of simple (non-\u) escapes
       // decodes in one feed. Per-escape feeding makes escape-dense
@@ -1120,28 +1159,29 @@ class CappedParser {
         if (end - this.pos >= 16) {
           const decoded: string[] = []
           for (let j = this.pos; j < end; j += 2) decoded.push(SIMPLE_ESCAPES[this.buf[j + 1]])
-          this.feedStringSegment(decoded.join(""))
+          this.batchDecoded(decoded.join(""))
           this.pos = end
           continue
         }
       }
       switch (esc) {
-        case '"': this.feedStringSegment('"'); this.pos += 2; break
-        case "\\": this.feedStringSegment("\\"); this.pos += 2; break
-        case "/": this.feedStringSegment("/"); this.pos += 2; break
-        case "b": this.feedStringSegment("\b"); this.pos += 2; break
-        case "f": this.feedStringSegment("\f"); this.pos += 2; break
-        case "n": this.feedStringSegment("\n"); this.pos += 2; break
-        case "r": this.feedStringSegment("\r"); this.pos += 2; break
-        case "t": this.feedStringSegment("\t"); this.pos += 2; break
+        case '"': this.batchDecoded('"'); this.pos += 2; break
+        case "\\": this.batchDecoded("\\"); this.pos += 2; break
+        case "/": this.batchDecoded("/"); this.pos += 2; break
+        case "b": this.batchDecoded("\b"); this.pos += 2; break
+        case "f": this.batchDecoded("\f"); this.pos += 2; break
+        case "n": this.batchDecoded("\n"); this.pos += 2; break
+        case "r": this.batchDecoded("\r"); this.pos += 2; break
+        case "t": this.batchDecoded("\t"); this.pos += 2; break
         case "u": {
           if (this.pos + 5 >= this.buf.length) {
             if (this.ended) throw malformed("truncated \\u escape")
+            this.flushStrBatch()
             return NEED_MORE
           }
           const hex = this.buf.slice(this.pos + 2, this.pos + 6)
           if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw malformed("invalid \\u escape")
-          this.feedStringSegment(String.fromCharCode(parseInt(hex, 16)))
+          this.batchDecoded(String.fromCharCode(parseInt(hex, 16)))
           this.pos += 6
           break
         }
@@ -1517,13 +1557,15 @@ export async function parseCappedStream(
     for (let off = 0; off < chunk.byteLength; off += 1024 * 1024) {
       parser.feed(decoder.decode(chunk.subarray(off, off + 1024 * 1024), { stream: true }))
     }
-    // Cooperative macrotask yield every 4 MiB: native transport
-    // events (expo/fetch didReceiveResponseData) queue on the JS
-    // event loop's macrotask side; a microtask-only consume loop
-    // starves them while a fast producer fills the Java-side queue
-    // (harness hp2/hp4 Java peaks). Yielding bounds the native
-    // queue by drain rate instead of body size.
-    if (bytesRead - yieldedAt >= 4 * 1024 * 1024) {
+    // Cooperative macrotask yield every 1 MiB: native transport
+    // events (expo/fetch didReceiveResponseData, XHR progress) queue
+    // on the JS event loop's macrotask side; a microtask-only consume
+    // loop starves them while a fast producer fills the Java-side
+    // queue (harness hp2/hp4 Java peaks). Yielding bounds the native
+    // queue by drain rate instead of body size; 1 MiB keeps each
+    // JS-blocking parse stretch short against a concurrent SSE
+    // stream's progress events.
+    if (bytesRead - yieldedAt >= 1024 * 1024) {
       yieldedAt = bytesRead
       await new Promise((resolve) => setTimeout(resolve, 0))
     }

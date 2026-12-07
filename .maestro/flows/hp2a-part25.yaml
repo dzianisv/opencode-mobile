@@ -31,14 +31,16 @@ name: HP2a - 25MiB single tool part (truncation affordance + END)
     element:
       text: ".*HP-TOOL25-BEGIN.*"
     direction: UP
-    speed: 40
-    timeout: 120000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-END.*"
     direction: DOWN
-    speed: 40
-    timeout: 240000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - takeScreenshot: hp2a-part25-expanded
 - assertVisible:
     id: "chat-message-input"

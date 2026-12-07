@@ -68,7 +68,7 @@ import {
   keyboardPadding,
   keyboardVerticalOffset,
 } from "../../src/lib/keyboard-offset"
-import { composerMaxHeight } from "../../src/lib/session-layout"
+import { composerMaxHeight, estimateMessageRowHeightPx } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
 
 // --- Builtin slash commands ---
@@ -367,9 +367,16 @@ export default function SessionScreen() {
   // unmounted and index-shifted cells deterministic instead of estimate-
   // and jitter-driven, so the window update bails instead of nesting.
   const layoutIds = useMemo(() => messageData.map((row) => row.message.id), [messageData])
+  // Per-row content-derived height estimates for unmeasured rows
+  // (#331): a capped huge bubble estimated at the constant fallback
+  // jumps the content size by its full height on first measurement.
+  const rowEstimates = useMemo(
+    () => new Map(messageData.map((row) => [row.message.id, estimateMessageRowHeightPx(row.message, row.parts)])),
+    [messageData],
+  )
   const layoutTable = useMemo(
-    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING),
-    [layoutIds, layoutVersion, heightCache],
+    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING, undefined, rowEstimates),
+    [layoutIds, layoutVersion, heightCache, rowEstimates],
   )
   const getItemLayout = useCallback(
     (_data: ArrayLike<Row> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
@@ -883,6 +890,21 @@ export default function SessionScreen() {
     }
   }
 
+  // Debounce: onEndReached can fire multiple times during a single scroll gesture
+  const loadingTriggered = useRef(false)
+  const handleLoadMore = useCallback(() => {
+    nearEndRef.current = true
+    if (hasMore && !loadingMore && !loadingTriggered.current) {
+      loadingTriggered.current = true
+      loadOlderMessages()
+    }
+  }, [hasMore, loadingMore, loadOlderMessages])
+
+  // Reset trigger when loading finishes
+  useEffect(() => {
+    if (!loadingMore) loadingTriggered.current = false
+  }, [loadingMore])
+
   // In inverted mode, offset 0 = bottom (newest message). The live
   // offset lives in scrollOffsetRef (declared with the nav refs above):
   // the auto-scroll effect needs the current position without taking
@@ -899,8 +921,18 @@ export default function SessionScreen() {
       // own height, so a plain distance check would disengage after
       // every page and stall paging at the parked edge).
       const distToEnd = contentSize.height - contentOffset.y - layoutMeasurement.height
-      if (distToEnd < layoutMeasurement.height * 0.5) nearEndRef.current = true
-      else if (distToEnd > layoutMeasurement.height * 4) nearEndRef.current = false
+      if (distToEnd < layoutMeasurement.height * 0.5) {
+        nearEndRef.current = true
+        // Scroll-driven load trigger: VirtualizedList fires
+        // onEndReached once per content length, and a prepend can
+        // consume that one firing while a load is still in flight
+        // (guard-blocked) or before engagement re-arms — after
+        // which no further scroll event re-fires it and paging
+        // stalls at the parked edge. Triggering from the scroll
+        // stream itself (same guards) makes re-engagement by
+        // scrolling sufficient to resume paging.
+        handleLoadMore()
+      } else if (distToEnd > layoutMeasurement.height * 4) nearEndRef.current = false
       nav.observe(contentOffset.y, layoutMeasurement.height)
       // The strip and auto-follow share one threshold
       // (AT_BOTTOM_THRESHOLD_PX inside shouldShowScrollButton) — the strip
@@ -929,7 +961,7 @@ export default function SessionScreen() {
       // through scheduleSeek's RAF), not from a polling timer.
       if (nav.target) scheduleSeek()
     },
-    [nav, dispatchNavIndex, scheduleSeek],
+    [nav, dispatchNavIndex, scheduleSeek, handleLoadMore],
   )
 
   const moveMessage = (direction: 1 | -1) => {
@@ -969,21 +1001,6 @@ export default function SessionScreen() {
   useEffect(() => {
     dispatchNavIndex()
   }, [messageData, dispatchNavIndex])
-
-  // Debounce: onEndReached can fire multiple times during a single scroll gesture
-  const loadingTriggered = useRef(false)
-  const handleLoadMore = useCallback(() => {
-    nearEndRef.current = true
-    if (hasMore && !loadingMore && !loadingTriggered.current) {
-      loadingTriggered.current = true
-      loadOlderMessages()
-    }
-  }, [hasMore, loadingMore, loadOlderMessages])
-
-  // Reset trigger when loading finishes
-  useEffect(() => {
-    if (!loadingMore) loadingTriggered.current = false
-  }, [loadingMore])
 
   // Load-older chaining (#331): onEndReached fires once per content
   // length, and a prepend can leave the viewport parked at the end

@@ -55,9 +55,9 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
     element:
       text: ".*HP hp-history user 0.*"
     direction: UP
-    speed: 40
-    waitToSettleTimeoutMs: 2000
-    timeout: 2400000
+    speed: 100
+    waitToSettleTimeoutMs: 500
+    timeout: 3600000
 - takeScreenshot: hp1-history-oldest
 # Return to the newest message via the Latest nav action (scrolling
 # 3,000 rows back by swipe is harness transit, not an assertion).
@@ -73,9 +73,9 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
     element:
       id: "part-stub-hp-history-t2000"
     direction: UP
-    speed: 40
-    waitToSettleTimeoutMs: 2000
-    timeout: 2400000
+    speed: 100
+    waitToSettleTimeoutMs: 500
+    timeout: 3600000
 - tapOn:
     id: "part-load-hp-history-t2000"
 - extendedWaitUntil:

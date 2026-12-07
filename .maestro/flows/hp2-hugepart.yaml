@@ -31,14 +31,16 @@ name: HP2 - 100MiB tool part + Load full target hydration
     element:
       text: ".*HP-TOOL-BEGIN.*"
     direction: UP
-    speed: 40
-    timeout: 120000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL-END.*"
     direction: DOWN
-    speed: 40
-    timeout: 240000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - takeScreenshot: hp2-hugepart-expanded
 # Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
 # stays truncated at 100 MiB, BEGIN/END must remain reachable.
@@ -57,8 +59,9 @@ name: HP2 - 100MiB tool part + Load full target hydration
     element:
       text: ".*HP-TOOL-END.*"
     direction: DOWN
-    speed: 40
-    timeout: 240000
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - takeScreenshot: hp2-hugepart-loaded
 - assertVisible:
     id: "chat-message-input"

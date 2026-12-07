@@ -927,13 +927,16 @@ test("A6 (#331 over XHR): under-cap 2.5 Mi-char event direct-applies capped, no 
 })
 
 test("A6 (#331 over XHR): transport soft limit sits above the parser cap", async () => {
-  const { SSE_BUFFER_RECONNECT_LIMIT_CHARS } = await import("./sse-xhr.ts")
+  const { SSE_BUFFER_RECONNECT_LIMIT_CHARS, SSE_BUFFER_HARD_LIMIT_CHARS } = await import("./sse-xhr.ts")
   const { SSE_MAX_BUFFER_CHARS } = await import("./sse.ts")
   assert.ok(
     SSE_BUFFER_RECONNECT_LIMIT_CHARS > SSE_MAX_BUFFER_CHARS,
     "transport must not cut an under-cap event before the parser cap binds",
   )
   assert.equal(SSE_BUFFER_RECONNECT_LIMIT_CHARS, SSE_MAX_BUFFER_CHARS + 1_048_576)
+  // Hard cap: one frame-boundary search past the soft limit, no more —
+  // a wider cap only grows the native buffer behind a busy JS thread.
+  assert.equal(SSE_BUFFER_HARD_LIMIT_CHARS, SSE_BUFFER_RECONNECT_LIMIT_CHARS + 512 * 1024)
 })
 
 test("A6 (#331 over XHR): stream ending mid-line yields the oversize sentinel", async () => {

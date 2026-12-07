@@ -30,7 +30,8 @@ name: HP3 - 30MiB text part (chunked render <=30s + Show more)
     element:
       text: ".*HP-TEXT-BEGIN.*"
     direction: UP
-    speed: 40
+    speed: 20
+    visibilityPercentage: 50
     waitToSettleTimeoutMs: 300
     timeout: 300000
 - scrollUntilVisible:

@@ -245,8 +245,9 @@ async function resyncBusySessions() {
 const oversizeResync = createOversizeResync({
   resyncBusySessions,
   refreshAllPending,
-  refreshCurrentSession: () =>
-    useSessions.getState().currentSession ? useSessions.getState().refreshMessages() : Promise.resolve(),
+  // Queues behind a cold load instead of no-oping: a drop during
+  // hydration reconciles at the select commit (#331 §5).
+  refreshCurrentSession: () => useSessions.getState().requestOversizeResync(),
 })
 
 export const useEvents = create<EventsState>((set, get) => ({

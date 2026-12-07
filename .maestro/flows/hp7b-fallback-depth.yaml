@@ -38,8 +38,8 @@ name: HP7b - fallback small-message depth reaches oldest (row-streaming transien
     element:
       text: ".*HP fallback 0 fb.*"
     direction: UP
-    speed: 40
-    waitToSettleTimeoutMs: 2000
+    speed: 100
+    waitToSettleTimeoutMs: 500
     timeout: 1800000
 - takeScreenshot: hp7b-fallback-oldest
 - assertVisible:
