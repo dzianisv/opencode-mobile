@@ -1,8 +1,5 @@
-v0.4.29 — Crash fix, landscape, Japanese
+v0.4.30 — Freeze fix and steadier streaming
 
-• Fixed a crash that could hit long chats while a reply was streaming and you scrolled or jumped between messages.
-• Replies now stream in smoothly, word by word.
-• Landscape mode works across the app.
-• Japanese language added (Settings → Language).
-• Long chats load older messages on demand instead of all at once.
-• Sessions and messages deleted on the server now disappear right away.
+• Fixed a freeze when opening very large messages.
+• Live replies now stream more reliably on unstable connections.
+• The F-Droid build now matches the app's rotation settings.
