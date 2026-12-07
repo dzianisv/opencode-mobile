@@ -27,17 +27,20 @@ name: HP2a - 25MiB single tool part (truncation affordance + END)
     text: ".*Output truncated.*"
 - tapOn:
     text: ".*HP part25 bash.*"
+# END first: the expanded card's tail sits at the initial (bottom)
+# viewport; BEGIN is a full card-height above it. Checking END
+# before the long upward scroll avoids re-crossing the card.
 - scrollUntilVisible:
     element:
-      text: ".*HP-TOOL25-BEGIN.*"
-    direction: UP
+      text: ".*HP-TOOL25-END.*"
+    direction: DOWN
     speed: 20
     visibilityPercentage: 50
     timeout: 300000
 - scrollUntilVisible:
     element:
-      text: ".*HP-TOOL25-END.*"
-    direction: DOWN
+      text: ".*HP-TOOL25-BEGIN.*"
+    direction: UP
     speed: 20
     visibilityPercentage: 50
     timeout: 300000

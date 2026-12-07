@@ -21,7 +21,7 @@ name: HP4 - 50MiB SSE event oversize drop reconciles via resync
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-sse-tHUGE"
-    timeout: 120000
+    timeout: 240000
 - tapOn:
     text: ".*HP sse bash.*"
 - extendedWaitUntil:

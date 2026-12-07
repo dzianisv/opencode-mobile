@@ -284,7 +284,10 @@ const REQUEST_TIMEOUT_MS = 30_000
 // Message pages can carry 100 MiB parts: transfer + capped parse on a
 // slow device legitimately exceeds the general request timeout. The
 // time-to-marker bounds are asserted separately (harness A7).
-const PAGE_TIMEOUT_MS = 120_000
+// Message-page bodies can legitimately exceed 100 MB (a single
+// capped huge part); the bound is a stall guard for the whole
+// page fetch, sized for slow links streaming such bodies.
+const PAGE_TIMEOUT_MS = 300_000
 
 // Thrown by request() on a non-2xx, non-auth response. Carries the HTTP status
 // so callers can distinguish e.g. 404 (older server, endpoint missing) or 409

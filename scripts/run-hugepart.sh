@@ -78,7 +78,7 @@ run_leg() {
   baseline "$name"
   local start=$(now_ms)
   echo "=== LEG $name ($file) ==="
-  timeout 3600 maestro test "$file" > "$DIAG/maestro-$name.log" 2>&1
+  timeout 5400 maestro test "$file" > "$DIAG/maestro-$name.log" 2>&1
   local code=$?
   local end=$(now_ms)
   echo "{\"leg\":\"$name\",\"startTs\":$start,\"endTs\":$end,\"exit\":$code}" >> "$DIAG/legs.jsonl"

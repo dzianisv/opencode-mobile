@@ -1017,6 +1017,21 @@ export default function SessionScreen() {
     loadOlderMessages()
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
+  // Parked-at-edge re-trigger: a discarded load (anchor moved under
+  // the flight) leaves the list length unchanged, so neither the
+  // chain effect nor onEndReached refires, and at the pinned edge no
+  // scroll events arrive to re-trigger either — paging would stall
+  // with older pages still on the server. While the reader stays
+  // engaged at the end, re-attempt periodically; the store's
+  // single-flight + loading guards make redundant calls no-ops.
+  useEffect(() => {
+    if (!hasMore) return
+    const timer = setInterval(() => {
+      if (nearEndRef.current && !loadingMore) loadOlderMessages()
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [hasMore, loadingMore, loadOlderMessages])
+
   // Stable FlatList callbacks (#262): inline props change identity every
   // render and re-run VirtualizedList's window update per streamed token.
   const handleListLayout = useCallback(

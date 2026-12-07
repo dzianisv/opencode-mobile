@@ -201,6 +201,14 @@ const hydrating = new Set<string>()
 // chat screen's chain effect, nav Previous) share one flight instead
 // of racing duplicate page fetches whose commits discard each other.
 let olderFlight: Promise<void> | null = null
+let olderFlightStartedAt = 0
+// A load-older flight that has not settled in this long is wedged
+// (its page fetches are individually timeout-bounded, so a healthy
+// flight settles far sooner): abandon it so paging can resume
+// instead of stalling at the parked edge forever. The abandoned
+// flight's late commit is still safe — planOlder's anchor check
+// discards it if a newer flight already advanced the window.
+const OLDER_FLIGHT_STUCK_MS = 180_000
 
 // Oversize-drop resync requested while no session was committed
 // (cold load in flight, or no selection yet): drained by the next
@@ -446,7 +454,12 @@ export const useSessions = create<SessionsState>((set, get) => ({
   },
 
   loadOlderMessages: async () => {
+    if (olderFlight && Date.now() - olderFlightStartedAt > OLDER_FLIGHT_STUCK_MS) {
+      olderFlight = null
+      set({ loadingMore: false })
+    }
     if (olderFlight) return olderFlight
+    olderFlightStartedAt = Date.now()
     olderFlight = loadOlderFlight(set, get)
     try {
       await olderFlight

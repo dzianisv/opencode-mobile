@@ -1040,9 +1040,14 @@ class CappedParser {
   // escape outputs are exempt exactly as before.
   private strBatch: string[] = []
   private strBatchLen = 0
+  // Plain (unescaped) text accumulated alongside the batch, validated
+  // once at flush: control-char detection over the concatenation is
+  // equivalent to per-segment checks, without a regex call per
+  // ~50-char segment on escape-dense input.
+  private strPlainBatch: string[] = []
 
   private batchPlainSegment(seg: string): void {
-    this.validateSegment(seg)
+    this.strPlainBatch.push(seg)
     this.batchDecoded(seg)
   }
 
@@ -1058,6 +1063,10 @@ class CappedParser {
     const joined = this.strBatch.length === 1 ? this.strBatch[0] : this.strBatch.join("")
     this.strBatch = []
     this.strBatchLen = 0
+    if (this.strPlainBatch.length > 0) {
+      this.validateSegment(this.strPlainBatch.length === 1 ? this.strPlainBatch[0] : this.strPlainBatch.join(""))
+      this.strPlainBatch = []
+    }
     this.feedStringSegment(joined)
   }
 

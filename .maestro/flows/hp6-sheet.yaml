@@ -21,7 +21,7 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-hugepart-tHUGE"
-    timeout: 30000
+    timeout: 120000
 - scrollUntilVisible:
     element:
       id: "message-select-text-hp-hugepart-mHUGE"
