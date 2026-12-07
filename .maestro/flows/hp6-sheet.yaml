@@ -1,0 +1,50 @@
+appId: cc.agentlabs.opencode
+name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visible)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Huge Part Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Huge Part Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "message-select-text-hp-hugepart-mHUGE"
+    direction: UP
+    speed: 40
+    timeout: 120000
+- tapOn:
+    id: "message-select-text-hp-hugepart-mHUGE"
+# Sheet must open within 5 s (design A12).
+- extendedWaitUntil:
+    visible:
+      id: "text-sheet-copy"
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      text: ".*Truncated — original.*"
+    direction: DOWN
+    speed: 40
+    centerElement: true
+    timeout: 120000
+- takeScreenshot: hp6-sheet-marker
+- tapOn:
+    id: "text-sheet-close"
+- assertVisible:
+    id: "chat-message-input"
+- back

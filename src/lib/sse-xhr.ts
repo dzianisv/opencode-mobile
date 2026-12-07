@@ -22,7 +22,7 @@
 // comments included), parent AbortSignal -> abort(), non-2xx ->
 // apiErrorFor(status, ...) before any data is yielded, and a
 // mid-stream network drop surfaces as a clean stream end.
-import { SSE_DIAL_TIMEOUT_MS, SSE_IDLE_TIMEOUT_MS } from "./sse"
+import { SSE_DIAL_TIMEOUT_MS, SSE_IDLE_TIMEOUT_MS, SSE_MAX_BUFFER_CHARS } from "./sse"
 import { apiErrorFor } from "./api-error"
 
 /**
@@ -31,20 +31,33 @@ import { apiErrorFor } from "./api-error"
  * limit. At this many chars (counted at a frame boundary, see below)
  * the transport ends the stream cleanly; the events store's existing
  * reconnect loop redials and resyncs, exactly as for a normal stream
- * end. 1M chars is ~1MB of Hermes 1-byte string for ASCII SSE JSON
- * (~2MB worst case UTF-16): heartbeat-only traffic (~13 chars per 15s)
- * never reaches it, and busy delta streaming reaches it only after
- * minutes of generation, so the reconnect cost (one redial + resync)
- * stays negligible while retained memory stays bounded.
+ * end.
+ *
+ * The limit sits just above the SSE parser's 4 Mi-char payload cap
+ * (#331 §5) plus 1 Mi of prior stream traffic: the parser — not the
+ * transport — must be the binding oversize bound, so any single
+ * under-cap event direct-applies without a transport reconnect
+ * cutting it mid-frame (the hp4b composition: subscribe frame +
+ * heartbeats, then one multi-MiB event). Oversize events still drop
+ * at the parser's cap crossing and reconcile via the oversize
+ * sentinel. ~5.24M chars is ~5MB of Hermes 1-byte string for ASCII
+ * SSE JSON (~10MB worst case UTF-16): heartbeat-only traffic
+ * (~13 chars per 15s) never reaches it, and busy delta streaming
+ * reaches it only after minutes of generation, so the reconnect cost
+ * (one redial + resync) stays negligible while retained memory stays
+ * bounded.
  */
-export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = 1_048_576
+export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = SSE_MAX_BUFFER_CHARS + 1_048_576
 
 // Hard cap (2x the soft limit, applied in streamSseText): a single
 // frame larger than the soft limit must not hold the stream open
 // indefinitely waiting for a frame boundary. Past the hard cap the
 // stream ends mid-frame; the partial frame is dropped and the
 // post-reconnect resync recovers state — the same loss class as any
-// mid-frame disconnect.
+// mid-frame disconnect. When the end truncates a line the parser
+// still holds, the generators yield the oversize-drop sentinel so
+// the drop reconciles even before the reconnect resync runs (#331
+// reconciliation amendment).
 
 /** Minimal structural shape of XMLHttpRequest this transport needs. */
 export interface SseXhrLike {

@@ -1,0 +1,45 @@
+appId: cc.agentlabs.opencode
+name: HP2b - 50MiB single tool part (truncation affordance + END)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Part50 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Part50 Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-part50-tHUGE"
+    timeout: 30000
+- takeScreenshot: hp2b-part50-open
+- assertVisible:
+    text: ".*Output truncated.*"
+- tapOn:
+    text: ".*HP part50 bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL50-BEGIN.*"
+    direction: UP
+    speed: 40
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL50-END.*"
+    direction: DOWN
+    speed: 40
+    timeout: 240000
+- takeScreenshot: hp2b-part50-expanded
+- assertVisible:
+    id: "chat-message-input"
+- back

@@ -1,0 +1,83 @@
+appId: cc.agentlabs.opencode
+name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
+---
+# Fresh connect so server detection re-runs against the v2 mock.
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      text: "HP V2 Huge Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP V2 Huge Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+# Deep-scroll through 2,000 marker rows to the oldest (huge) row.
+- repeat:
+    times: 13
+    commands:
+      - repeat:
+          times: 10
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 200
+      - waitForAnimationToEnd:
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "part-truncated-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+    direction: UP
+    speed: 40
+    waitToSettleTimeoutMs: 2000
+    timeout: 1800000
+- takeScreenshot: hp5-v2-oldest
+- tapOn:
+    id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP v2 huge bash.*"
+    timeout: 300000
+- tapOn:
+    text: ".*HP v2 huge bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-BEGIN.*"
+    direction: UP
+    speed: 40
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-END.*"
+    direction: DOWN
+    speed: 40
+    timeout: 240000
+- takeScreenshot: hp5-v2-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

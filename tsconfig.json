@@ -1,11 +1,1 @@
-{
-  "extends": "expo/tsconfig.base",
-  "compilerOptions": {
-    "strict": true,
-    "paths": {
-      "@/*": ["./src/*"]
-    }
-  },
-  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["**/*.test.ts", "**/*.test.tsx", "website"]
-}
+{"compilerOptions":{"allowImportingTsExtensions":true,"paths":{"@/*":["./src/*"]},"strict":true},"exclude":["**/*.test.ts","**/*.test.tsx","website"],"extends":"expo/tsconfig.base","include":["**/*.ts","**/*.tsx",".expo/types/**/*.ts","expo-env.d.ts"]}

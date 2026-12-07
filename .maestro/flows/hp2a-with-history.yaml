@@ -1,0 +1,63 @@
+appId: cc.agentlabs.opencode
+name: HP2a-with-history - history retention loaded, then 25MiB part
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP History Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP History Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 120000
+- swipe:
+    direction: DOWN
+    duration: 400
+- swipe:
+    direction: DOWN
+    duration: 400
+- swipe:
+    direction: DOWN
+    duration: 400
+- back
+- scrollUntilVisible:
+    element:
+      text: "HP Part25 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Part25 Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-part25-tHUGE"
+    timeout: 30000
+- tapOn:
+    text: ".*HP part25 bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL25-BEGIN.*"
+    direction: UP
+    speed: 40
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL25-END.*"
+    direction: DOWN
+    speed: 40
+    timeout: 240000
+- takeScreenshot: hp2a-with-history-expanded
+- assertVisible:
+    id: "chat-message-input"
+- back

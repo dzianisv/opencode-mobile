@@ -1,9 +1,13 @@
-import { cloneElement, isValidElement, useMemo, type ReactElement, type ReactNode } from "react"
-import { View, Text, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
+import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react"
+import { View, Text, TouchableOpacity, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
 import { useMarkdown, Renderer } from "react-native-marked"
+import { useTranslation } from "react-i18next"
 import { CodeBlock } from "./CodeBlock"
 import { MarkdownImage } from "./MarkdownImage"
 import { extractSingleUrl, openLink, splitTextWithUrls } from "./links"
+import { splitMarkdownChunks } from "../../lib/markdown-chunks"
+import { formatSize } from "../../lib/part-caps"
+import type { Part } from "../../lib/sdk"
 import { chunkText, MAX_TEXT_CHARS } from "../../lib/text-bounds"
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
@@ -24,10 +28,14 @@ export class CustomRenderer extends Renderer {
   // links: a URL inside backticks (codespan) and a bare URL GFM autolink
   // missed (text). The Parser passes the link style to link() itself.
   private linkStyle?: TextStyle
+  // Truncation marker for code copies (#331 §3): appended to every code
+  // block copy inside a truncated part.
+  private copyMarker?: string
 
-  constructor(linkStyle?: TextStyle) {
+  constructor(linkStyle?: TextStyle, copyMarker?: string) {
     super()
     this.linkStyle = linkStyle
+    this.copyMarker = copyMarker
   }
 
   // Base Renderer generates every React key via github-slugger, slugging the
@@ -157,7 +165,7 @@ export class CustomRenderer extends Renderer {
   code(text: string, language?: string, containerStyle?: ViewStyle, _textStyle?: TextStyle) {
     return (
       <View key={this.getKey()} style={containerStyle}>
-        <CodeBlock code={text} language={language} />
+        <CodeBlock code={text} language={language} copyMarker={this.copyMarker} />
       </View>
     )
   }
@@ -339,37 +347,171 @@ export const darkTheme = {
 
 interface Props {
   children: string
+  // Byte-bound truncation affordance (#331 §3): when the part was
+  // truncated, the head renders as markdown, then a marker row with a
+  // Load-full action, then the retained tail as plain text.
+  truncated?: Part["truncated"]
+  partID?: string
+  onLoadFull?: (partID: string) => void
 }
 
-export function Markdown({ children }: Props) {
-  const isDark = useColorScheme() === "dark"
-  const theme = isDark ? darkTheme : lightTheme
-
-  // A module-scope singleton renderer would share one CustomRenderer across
-  // every Markdown instance and every streamed token forever, so the emitted
-  // React keys would change on every token and remount the whole subtree
-  // (resetting code-block scroll position, flashing content). Scoping the
-  // renderer to `children` restarts the key counter per parse, so keys are
-  // deterministic (and stable) for a given value, while re-renders with an
-  // unchanged value stay memoized instead of creating a new renderer.
-  const renderer = useMemo(() => new CustomRenderer(theme.link), [children, theme.link])
-
-  // react-native-marked's default <RNMarkdown> export renders blocks inside a
-  // FlatList. Chat messages are rendered inside app/session/[id].tsx's own
-  // *inverted* FlatList (each row a MessageBubble) — nesting one
-  // VirtualizedList inside another, especially an inverted one, is a known
-  // React Native footgun where the inner list's content can fail to lay out
-  // (renders zero height) instead of just warning. We already force
-  // scrollEnabled: false and a large initialNumToRender here, which defeats
-  // virtualization anyway, so there's nothing to lose by rendering the parsed
-  // blocks directly with the useMarkdown hook instead (issue #104).
-  const elements = useMarkdown(children ?? "", {
+// One fence-aware markdown chunk (#331 §3). react-native-marked's default
+// <RNMarkdown> export renders blocks inside a FlatList; chat messages are
+// rendered inside app/session/[id].tsx's own *inverted* FlatList — nesting
+// one VirtualizedList inside another is a known React Native footgun where
+// the inner list's content can fail to lay out (issue #104), so the parsed
+// blocks render directly with the useMarkdown hook instead.
+function MarkdownChunk({
+  text,
+  theme,
+  isDark,
+  copyMarker,
+}: {
+  text: string
+  theme: typeof lightTheme
+  isDark: boolean
+  copyMarker?: string
+}) {
+  // Scoping the renderer to `text` restarts the key counter per parse, so
+  // keys are deterministic (and stable) for a given value, while
+  // re-renders with an unchanged value stay memoized instead of creating
+  // a new renderer (see CustomRenderer.getKey, issue #255).
+  const renderer = useMemo(() => new CustomRenderer(theme.link, copyMarker), [text, theme.link, copyMarker])
+  const elements = useMarkdown(text, {
     renderer,
     styles: theme,
     colorScheme: isDark ? "dark" : "light",
   })
+  return <>{elements}</>
+}
 
-  if (!children?.trim()) return null
+// 32 Ki chunks (design cap is <=128 Ki): first-chunk parse+render is
+// the 30 MiB text leg's 30 s bound on emulator-class hardware.
+const CHUNK_CAP = 32 * 1024
+const TAIL_LINE_STEP = 40
 
-  return <View style={{ backgroundColor: "transparent" }}>{elements}</View>
+// Retained tail as bounded line blocks (#331 §3): last 100 lines first
+// (+100 per tap revealing earlier lines), so the tail's end is
+// reachable without mounting thousands of lines at once.
+function TailText({ text, theme, partID }: { text: string; theme: typeof lightTheme; partID?: string }) {
+  const { t } = useTranslation()
+  const [visibleLines, setVisibleLines] = useState(TAIL_LINE_STEP)
+  const lines = text.split("\n")
+  const shown = lines.slice(lines.length - visibleLines)
+  return (
+    <View>
+      {lines.length > visibleLines && (
+        <TouchableOpacity
+          onPress={() => setVisibleLines((n) => n + TAIL_LINE_STEP)}
+          hitSlop={8}
+          testID={partID ? `markdown-tail-more-${partID}` : undefined}
+        >
+          <Text style={{ color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingVertical: 6 }}>
+            {t("session.showMore")}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {shown.map((line, idx) =>
+        // Bounded measure (#335) inside the #331 tail window: each line
+        // renders as lossless chunks so no single Text measures more
+        // than MAX_TEXT_CHARS, however long the retained line is.
+        chunkText(line).map((chunk, chunkIdx) => (
+          <Text key={`${idx}-${chunkIdx}`} style={theme.text} selectable={Platform.OS === "ios"}>
+            {chunk.length > 0 ? chunk : " "}
+          </Text>
+        )),
+      )}
+    </View>
+  )
+}
+
+export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
+  const { t } = useTranslation()
+  const isDark = useColorScheme() === "dark"
+  const theme = isDark ? darkTheme : lightTheme
+
+  const text = children ?? ""
+  const headChars = truncated && !truncated.stub ? truncated.headChars : undefined
+  const head = headChars !== undefined ? text.slice(0, Math.min(headChars, text.length)) : text
+  const tail = headChars !== undefined && headChars < text.length ? text.slice(headChars) : ""
+
+  // Render cap (#331 §3): fence-aware chunks of at most 128 Ki chars,
+  // revealed progressively. Follow mode auto-advances while a streaming
+  // part grows; a manual Show-more disables follow until the truncation
+  // signature or part changes.
+  const chunks = useMemo(() => splitMarkdownChunks(head, CHUNK_CAP), [head])
+  const [visible, setVisible] = useState(1)
+  const followRef = useRef(true)
+  const signature = `${partID ?? ""}:${truncated?.originalBytes ?? 0}:${truncated?.headChars ?? -1}:${truncated?.stub ? 1 : 0}`
+  const signatureRef = useRef(signature)
+  const chunkCountRef = useRef(chunks.length)
+
+  useEffect(() => {
+    if (signatureRef.current !== signature) {
+      // Hydration / part swap: follow re-arms, reveal restarts.
+      signatureRef.current = signature
+      followRef.current = true
+      chunkCountRef.current = chunks.length
+      setVisible(1)
+      return
+    }
+    // Follow mode: auto-advance only when a streaming part grows past
+    // the chunk count seen at mount / last reveal.
+    if (followRef.current && chunks.length > chunkCountRef.current) {
+      setVisible(chunks.length)
+    }
+    chunkCountRef.current = chunks.length
+  }, [chunks.length, signature])
+
+  if (!text.trim() && !truncated) return null
+
+  const copyMarker = truncated ? t("session.partTruncatedCopy", { size: formatSize(truncated.originalBytes) }) : undefined
+  const shown = chunks.slice(0, Math.max(1, visible))
+
+  return (
+    <View style={{ backgroundColor: "transparent" }}>
+      {shown.map((chunk, i) => (
+        <MarkdownChunk key={i} text={chunk} theme={theme} isDark={isDark} copyMarker={copyMarker} />
+      ))}
+      {visible < chunks.length && (
+        <TouchableOpacity
+          onPress={() => {
+            followRef.current = false
+            setVisible((n) => n + 1)
+          }}
+          hitSlop={8}
+          testID={partID ? `markdown-show-more-${partID}` : undefined}
+        >
+          <Text style={{ color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingVertical: 6 }}>
+            {t("session.showMore")}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {truncated && (
+        <View
+          testID={partID ? `part-truncated-${partID}` : undefined}
+          style={{
+            marginVertical: 8,
+            padding: 10,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: isDark ? "#404040" : "#d4d4d4",
+            backgroundColor: isDark ? "#1a1a1a" : "#fafafa",
+          }}
+        >
+          <Text style={{ color: isDark ? "#d4d4d4" : "#525252", fontSize: 13 }}>
+            {t("session.partTruncated", { size: formatSize(truncated.originalBytes) })}
+          </Text>
+          {partID && onLoadFull && (
+            <TouchableOpacity onPress={() => onLoadFull(partID)} hitSlop={8} testID={`part-load-full-${partID}`}>
+              <Text style={{ color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 6 }}>
+                {t("session.loadFull")}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+      {tail.length > 0 && <TailText text={tail} theme={theme} partID={partID} />}
+    </View>
+  )
 }

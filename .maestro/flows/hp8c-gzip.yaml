@@ -1,0 +1,30 @@
+appId: cc.agentlabs.opencode
+name: HP8c - A15c gzip fallback body over cap errors (decompressed count)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Part9 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Part9 Session"
+# Gzip: Content-Length is the small compressed size, but the capped
+# reader counts decompressed chars and trips the 8 MiB cap.
+- extendedWaitUntil:
+    visible:
+      text: ".*Failed to load session.*"
+    timeout: 120000
+- takeScreenshot: hp8c-gzip-error
+- assertVisible:
+    id: "chat-message-input"
+- back

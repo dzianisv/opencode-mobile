@@ -1,11 +1,13 @@
 import { memo } from "react"
 import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
+import { useTranslation } from "react-i18next"
 import { Markdown, LinkifiedText } from "../markdown"
 import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
+import { formatSize } from "../../lib/part-caps"
 import { boundForDisplay, chunkText } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
@@ -26,20 +28,81 @@ interface Props {
   // if the memo below bails on a stale render.
   onSelectText?: (messageID: string) => void
   onEdit?: (messageID: string) => void
+  // Byte-bound affordances (#331 §2.5): dropped-part count for this
+  // message, hydration actions, and failed-hydration notes.
+  droppedCount?: number
+  onLoadFull?: (messageID: string, partID: string) => void
+  onLoadPart?: (messageID: string, partID: string) => void
+  onLoadMessage?: (messageID: string) => void
+  couldntLoad?: Record<string, boolean>
+}
+
+// Stub / placeholder row (#331 §2.5): preview is rendered by the caller;
+// this row carries the "not loaded" note, the Load action, and a
+// couldn't-load note after a failed hydration.
+function StubRow({
+  part,
+  isDark,
+  onLoad,
+  couldntLoad,
+}: {
+  part: Part
+  isDark: boolean
+  onLoad?: (partID: string) => void
+  couldntLoad?: boolean
+}) {
+  const { t } = useTranslation()
+  const trunc = part.truncated
+  if (!trunc) return null
+  const label =
+    part.type === "file"
+      ? t("session.imageTooLarge", { size: formatSize(trunc.originalBytes) })
+      : t("session.partStub", { size: formatSize(trunc.originalBytes) })
+  return (
+    <View testID={`part-stub-${part.id}`} style={[s.stubRow, isDark && s.stubRowDark]}>
+      <Text style={[s.stubText, isDark && s.stubTextDark]}>
+        {part.type === "file" && part.filename ? `${part.filename} — ${label}` : label}
+      </Text>
+      {onLoad && (
+        <TouchableOpacity onPress={() => onLoad(part.id)} hitSlop={8} testID={`part-load-${part.id}`}>
+          <Text style={s.loadText}>{t("session.loadPart")}</Text>
+        </TouchableOpacity>
+      )}
+      {couldntLoad && (
+        <Text style={[s.stubText, isDark && s.stubTextDark]}>{t("session.couldntLoadPart")}</Text>
+      )}
+    </View>
+  )
 }
 
 // TODO: Replace with streamdown-rn once React 19 types PR lands - it has
 // built-in block-level memoization that eliminates re-renders for stable blocks
 export const MessageBubble = memo(
-  function MessageBubble({ message, parts, isDark, onSelectText, onEdit }: Props) {
+  function MessageBubble({
+    message,
+    parts,
+    isDark,
+    onSelectText,
+    onEdit,
+    droppedCount = 0,
+    onLoadFull,
+    onLoadPart,
+    onLoadMessage,
+    couldntLoad,
+  }: Props) {
+    const { t } = useTranslation()
     const isUser = message.role === "user"
 
+    // Per-part rendering (#331 §3): each part renders with its own
+    // truncation/stub affordance instead of joining text across parts.
     const textParts = parts.filter((p) => p.type === "text")
     const reasoningParts = parts.filter((p) => p.type === "reasoning")
     const toolParts = parts.filter((p) => p.type === "tool")
-    const fileParts = parts.filter((p) => p.type === "file" && isImageMime(p.mime))
-    const text = textParts.map((p) => p.text).join("\n") || ""
-    const reasoning = reasoningParts.map((p) => p.text).join("\n") || ""
+    const imageParts = parts.filter((p) => p.type === "file" && isImageMime(p.mime) && !!p.url)
+    const placeholderParts = parts.filter((p) => p.type === "file" && !p.url && !!p.truncated)
+
+    const loadFull = onLoadFull ? (partID: string) => onLoadFull(message.id, partID) : undefined
+    const loadPart = onLoadPart ? (partID: string) => onLoadPart(message.id, partID) : undefined
 
     return (
       <View
@@ -105,14 +168,14 @@ export const MessageBubble = memo(
         </View>
 
         {/* Image attachments */}
-        {fileParts.length > 0 && (
+        {imageParts.length > 0 && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.imageRow}
             style={s.imageScroll}
           >
-            {fileParts.map((fp) => (
+            {imageParts.map((fp) => (
               <View key={fp.id} style={s.imageWrap}>
                 <Image source={{ uri: fp.url }} style={s.attachedImage} resizeMode="cover" />
                 {fp.filename && (
@@ -125,28 +188,108 @@ export const MessageBubble = memo(
           </ScrollView>
         )}
 
-        {/* Reasoning (collapsible) */}
-        {reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
+        {/* File placeholders (payload not retained, #331 §2.5) */}
+        {placeholderParts.map((fp) => (
+          <StubRow key={fp.id} part={fp} isDark={isDark} onLoad={loadPart} couldntLoad={!!couldntLoad?.[fp.id]} />
+        ))}
 
-        {/* Message text */}
-        {text.length > 0 &&
-          (isUser ? (
-            // Android: inline selection in a list row is unreliable (RN#46999)
-            // and competes with the bubble's long-press, so user text selects
-            // through the "Select text" sheet. iOS has no such conflict.
-            // Bare URLs in user text linkify through LinkifiedText (issue
-            // #284) — same open/copy treatment as assistant markdown links.
-            <LinkifiedText text={text} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
-          ) : (
-            <View style={s.markdownWrap}>
-              <Markdown>{text}</Markdown>
+        {/* Reasoning (collapsible, per part) */}
+        {reasoningParts.map((part) =>
+          part.truncated?.stub ? (
+            <View key={part.id}>
+              {!!part.text && <ReasoningBlock text={part.text} isDark={isDark} />}
+              <StubRow part={part} isDark={isDark} onLoad={loadPart} couldntLoad={!!couldntLoad?.[part.id]} />
             </View>
-          ))}
+          ) : (
+            <ReasoningBlock
+              key={part.id}
+              text={part.text ?? ""}
+              isDark={isDark}
+              truncated={part.truncated}
+              partID={part.id}
+              onLoadFull={loadFull}
+            />
+          ),
+        )}
+
+        {/* Message text (per part, #331 §3) */}
+        {textParts.map((part) => {
+          const text = part.text ?? ""
+          if (part.truncated?.stub) {
+            return (
+              <View key={part.id}>
+                {text.length > 0 &&
+                  (isUser ? (
+                    <LinkifiedText text={text} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
+                  ) : (
+                    <View style={s.markdownWrap}>
+                      <Markdown>{text}</Markdown>
+                    </View>
+                  ))}
+                <StubRow part={part} isDark={isDark} onLoad={loadPart} couldntLoad={!!couldntLoad?.[part.id]} />
+              </View>
+            )
+          }
+          if (!isUser) {
+            return (
+              <View key={part.id} style={s.markdownWrap}>
+                <Markdown truncated={part.truncated} partID={part.id} onLoadFull={loadFull}>
+                  {text}
+                </Markdown>
+              </View>
+            )
+          }
+          // User text: head + marker + tail split (Android selection in a
+          // list row is unreliable, RN#46999 — selection goes through the
+          // "Select text" sheet; bare URLs linkify, issue #284).
+          const headChars = part.truncated?.headChars
+          const head = headChars !== undefined ? text.slice(0, Math.min(headChars, text.length)) : text
+          const tail = headChars !== undefined && headChars < text.length ? text.slice(headChars) : ""
+          return (
+            <View key={part.id}>
+              {head.length > 0 && (
+                <LinkifiedText text={head} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
+              )}
+              {part.truncated && (
+                <View testID={`part-truncated-${part.id}`} style={[s.stubRow, isDark && s.stubRowDark]}>
+                  <Text style={[s.stubText, isDark && s.stubTextDark]}>
+                    {t("session.partTruncated", { size: formatSize(part.truncated.originalBytes) })}
+                  </Text>
+                  {loadFull && (
+                    <TouchableOpacity onPress={() => loadFull(part.id)} hitSlop={8} testID={`part-load-full-${part.id}`}>
+                      <Text style={s.loadText}>{t("session.loadFull")}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+              {tail.length > 0 && (
+                <LinkifiedText text={tail} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
+              )}
+            </View>
+          )
+        })}
 
         {/* Tool calls */}
         {toolParts.map((tool) => (
-          <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
+          <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? loadPart : loadFull} />
         ))}
+
+        {/* Parts dropped by the per-message cap (#331 §2.5) */}
+        {droppedCount > 0 && (
+          <View testID={`parts-dropped-${message.id}`} style={[s.stubRow, isDark && s.stubRowDark]}>
+            <Text style={[s.stubText, isDark && s.stubTextDark]}>
+              {t("session.partsDropped", { count: droppedCount })}
+            </Text>
+            {onLoadMessage && (
+              <TouchableOpacity onPress={() => onLoadMessage(message.id)} hitSlop={8} testID={`parts-load-${message.id}`}>
+                <Text style={s.loadText}>{t("session.loadPart")}</Text>
+              </TouchableOpacity>
+            )}
+            {!!couldntLoad?.[message.id] && (
+              <Text style={[s.stubText, isDark && s.stubTextDark]}>{t("session.couldntLoadPart")}</Text>
+            )}
+          </View>
+        )}
 
         {/* Run-level failure (assistant message carries `error` when the agent
             errored out — provider failure, aborted stream, etc.). Without this
@@ -186,6 +329,11 @@ export const MessageBubble = memo(
     if (prev.isDark !== next.isDark) return false
     if (prev.onSelectText !== next.onSelectText) return false
     if (prev.onEdit !== next.onEdit) return false
+    if (prev.droppedCount !== next.droppedCount) return false
+    if (prev.onLoadFull !== next.onLoadFull) return false
+    if (prev.onLoadPart !== next.onLoadPart) return false
+    if (prev.onLoadMessage !== next.onLoadMessage) return false
+    if (prev.couldntLoad !== next.couldntLoad) return false
     if (prev.parts.length !== next.parts.length) return false
     for (let i = 0; i < prev.parts.length; i++) {
       if (prev.parts[i] !== next.parts[i]) return false
@@ -240,6 +388,20 @@ const s = StyleSheet.create({
 
   messageText: { fontSize: 15, lineHeight: 22, color: "#0a0a0a" },
   markdownWrap: { marginHorizontal: -4 },
+
+  // Stub / truncation rows (#331 §2.5)
+  stubRow: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#d4d4d4",
+    backgroundColor: "#fafafa",
+  },
+  stubRowDark: { borderColor: "#404040", backgroundColor: "#1a1a1a" },
+  stubText: { fontSize: 13, color: "#525252" },
+  stubTextDark: { color: "#d4d4d4" },
+  loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 6 },
 
   tokens: { fontSize: 11, color: "#999999", marginTop: 8 },
   tokensDark: { color: "#666666" },

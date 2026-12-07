@@ -1,0 +1,123 @@
+name: Validate 331 byte-bound (fix verification)
+
+# #331 Stage 3: byte-bound fix verification harness (design §6.1).
+# Builds the normal APK and the EXPO_PUBLIC_FORCE_CAPPED_FALLBACK=1
+# fallback APK (A15 seam), then runs the hp1-hp8 legs against
+# tests/fixtures/mock-331-hugepart-server.mjs across mock modes
+# (v1 cursor / chunked / v2 envelope / v1 fallback / gzip).
+# scripts/assert-hugepart.mjs grades the numeric bounds and fails the
+# run on any violation.
+
+on:
+  push:
+    branches: [fix/331-byte-bound]
+  workflow_dispatch: {}
+
+jobs:
+  validate-331-byte-bound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Add emulator to PATH
+        run: echo "$ANDROID_HOME/emulator" >> $GITHUB_PATH
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Purge stale generated sources
+        run: rm -rf android/app/build/generated android/build/generated android/app/build/intermediates
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies & build APKs (normal + capped-fallback)
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          npm install --legacy-peer-deps
+          npx expo prebuild --platform android --no-install
+          keytool -genkey -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cd android && ./gradlew assembleRelease
+          cd ..
+          mkdir -p android/app/build/outputs/apk/fallback
+          # Fallback variant: EXPO_PUBLIC_FORCE_CAPPED_FALLBACK=1 forces the
+          # no-reader capped path (A15 seam). EXPO_PUBLIC values inline at
+          # Metro transform time and Metro caches transforms across builds,
+          # so wipe every cache + build dir between variants or the env
+          # value silently stays stale (run 47642252124: fallback APK ran
+          # the streaming path).
+          rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
+          EXPO_PUBLIC_FORCE_CAPPED_FALLBACK=1 ./android/gradlew -p android assembleRelease
+          mkdir -p fallback-apk
+          cp android/app/build/outputs/apk/release/app-release.apk fallback-apk/app-fallback.apk
+          # Rebuild the normal APK (env unset) so the release path holds it.
+          rm -rf /tmp/metro-* /tmp/haste-* node_modules/.cache android/app/build android/build
+          ./android/gradlew -p android assembleRelease
+
+      - name: Record APK identity
+        run: |
+          for APK in android/app/build/outputs/apk/release/app-release.apk fallback-apk/app-fallback.apk; do
+            sha256sum "$APK"
+            AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}" -path '*/build-tools/*/aapt2' -type f 2>/dev/null | sort -V | tail -1)
+            "$AAPT2" dump badging "$APK" | head -3
+            "$AAPT2" dump badging "$APK" | grep -q "package: name='cc.agentlabs.opencode'"
+          done
+
+      - name: Run byte-bound legs on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: bash scripts/run-hugepart.sh
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bytebound-331-screenshots-${{ github.run_number }}
+          path: artifacts/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Upload diagnostics (flows + logcat + meminfo + requests)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bytebound-331-diag-${{ github.run_number }}
+          path: artifacts/diag/
+          if-no-files-found: warn

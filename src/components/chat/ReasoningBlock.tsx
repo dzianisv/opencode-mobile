@@ -1,55 +1,81 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
-import { chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
+import { formatSize } from "../../lib/part-caps"
+import { chunkText } from "../../lib/text-bounds"
+import type { Part } from "../../lib/sdk"
 
 interface Props {
   text: string
   isDark: boolean
+  // Byte-bound truncation affordance (#331 §3): 32 Ki reveal steps; the
+  // marker row appears once the reveal crosses into the retained tail.
+  truncated?: Part["truncated"]
+  partID?: string
+  onLoadFull?: (partID: string) => void
 }
 
-export function ReasoningBlock({ text, isDark }: Props) {
+const STEP = 32 * 1024
+
+export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const [showAll, setShowAll] = useState(false)
+  const [visible, setVisible] = useState(STEP)
 
-  // Bounded measure (issue #335): the expanded reasoning text used to mount
-  // as one selectable <Text> of unbounded length — expanding a long
-  // reasoning trace was one full-string measure. It now renders as bounded
-  // chunks, at most MAX_INITIAL_CHUNKS initially, with a "Show more"
-  // affordance mounting the rest. Chunking is lossless, so no reasoning
-  // text is ever hidden permanently.
-  const chunks = chunkText(text)
-  const visibleChunks = showAll ? chunks : chunks.slice(0, MAX_INITIAL_CHUNKS)
-  const hasMore = chunks.length > MAX_INITIAL_CHUNKS
+  useEffect(() => {
+    setVisible(STEP)
+  }, [partID])
+
+  const headChars = truncated && !truncated.stub ? truncated.headChars : undefined
+  const crossedHead = headChars !== undefined && visible > headChars
+  const shown = text.slice(0, visible)
 
   return (
-    <TouchableOpacity
-      style={[s.block, isDark && s.blockDark]}
-      onPress={() => setExpanded(!expanded)}
-      activeOpacity={0.7}
-    >
-      <View style={s.header}>
-        <Ionicons name="bulb-outline" size={14} color="#f59e0b" />
-        <Text style={[s.label, isDark && s.labelDark]}>{t("chat.reasoningBlock.label")}</Text>
-        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={isDark ? "#666666" : "#999999"} />
-      </View>
+    <View style={[s.block, isDark && s.blockDark]}>
+      <TouchableOpacity onPress={() => setExpanded(!expanded)} activeOpacity={0.7}>
+        <View style={s.header}>
+          <Ionicons name="bulb-outline" size={14} color="#f59e0b" />
+          <Text style={[s.label, isDark && s.labelDark]}>{t("chat.reasoningBlock.label")}</Text>
+          <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={isDark ? "#666666" : "#999999"} />
+        </View>
+      </TouchableOpacity>
       {expanded && (
-        <View style={s.textWrap}>
-          {visibleChunks.map((chunk, index) => (
-            <Text key={index} style={[s.text, isDark && s.textDark]} selectable>
-              {chunk}
-            </Text>
-          ))}
-          {hasMore && !showAll && (
-            <TouchableOpacity onPress={() => setShowAll(true)} testID="reasoning-show-more" hitSlop={8}>
-              <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+        <>
+          {/* Bounded measure (#335) inside the #331 reveal window: the
+              revealed text renders as lossless chunks so no single Text
+              measures more than MAX_TEXT_CHARS. */}
+          <View style={s.textWrap}>
+            {chunkText(shown).map((chunk, index) => (
+              <Text key={index} style={[s.text, isDark && s.textDark]} selectable>
+                {chunk}
+              </Text>
+            ))}
+          </View>
+          {truncated && (crossedHead || visible >= text.length) && (
+            <View testID={partID ? `part-truncated-${partID}` : undefined} style={s.marker}>
+              <Text style={[s.markerText, isDark && s.markerTextDark]}>
+                {t("session.partTruncated", { size: formatSize(truncated.originalBytes) })}
+              </Text>
+              {partID && onLoadFull && (
+                <TouchableOpacity onPress={() => onLoadFull(partID)} hitSlop={8} testID={`part-load-full-${partID}`}>
+                  <Text style={s.loadText}>{t("session.loadFull")}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+          {visible < text.length && (
+            <TouchableOpacity
+              onPress={() => setVisible((n) => n + STEP)}
+              hitSlop={8}
+              testID={partID ? `reasoning-show-more-${partID}` : "reasoning-show-more"}
+            >
+              <Text style={s.loadText}>{t("session.showMore")}</Text>
             </TouchableOpacity>
           )}
-        </View>
+        </>
       )}
-    </TouchableOpacity>
+    </View>
   )
 }
 
@@ -69,6 +95,8 @@ const s = StyleSheet.create({
   textWrap: { marginTop: 8 },
   text: { fontSize: 13, lineHeight: 20, color: "#78350f" },
   textDark: { color: "#d4a574" },
-  showMore: { fontSize: 12, fontWeight: "600", color: "#92400e", marginTop: 6 },
-  showMoreDark: { color: "#f59e0b" },
+  marker: { marginTop: 8 },
+  markerText: { fontSize: 12, color: "#92400e" },
+  markerTextDark: { color: "#d4a574" },
+  loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 6 },
 })

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
+import { boundedStringify, displaySliceParts, displaySliceToolOutput, formatSize } from "../../lib/part-caps"
 import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 import { DiffView } from "./DiffView"
 
@@ -34,37 +35,107 @@ function statusColor(status: string): string {
 }
 
 // --- Tool-specific detail renderers ---
-// Bounded measure (issue #335): numberOfLines alone does not bound measure
-// cost — a single line still has to be line-broken before it can be
-// ellipsized — so every numberOfLines site below receives boundForDisplay
-// input, and the previously uncapped sites (bash command, pattern meta,
-// task description) chunk or bound their text. Full tool input/output
-// stays reachable through the message selection sheet.
+// Render caps composed (#331 §3 + #335): #331's display slices decide
+// the reveal window for tool bodies; #335's per-Text bounds decide the
+// measure inside it (chunked lines, bounded meta inputs). Meta sites
+// (file, URL, pattern, title, error) keep boundForDisplay inputs —
+// numberOfLines alone does not bound measure cost, since a single line
+// still has to be line-broken before it can be ellipsized. Full tool
+// input/output stays reachable through the message selection sheet.
+
+// Display slice (#331 §3): every tool string renders at most 64 Ki
+// chars (head 32 + marker + tail 32); the marker names the truncation.
+// The slice replaces the old numberOfLines caps on detail texts: the
+// retained tail must stay reachable, not ellipsized away.
+function useDisplaySlice(): (text: string) => string {
+  const { t } = useTranslation()
+  return (text: string) => displaySliceToolOutput(text, t("session.toolOutputTruncated", { size: formatSize(text.length) }))
+}
+
+// Bounded line rendering for sliced tool strings (#331 §3): head shows
+// its first 100 lines (+100 per tap), tail shows its last 100 lines
+// (+100 per tap revealing earlier lines), so both ends of a 64 Ki
+// slice are reachable without mounting thousands of lines at once.
+const LINE_STEP = 100
+
+function LineBlock({ lines, isDark }: { lines: string[]; isDark: boolean }) {
+  return (
+    <>
+      {lines.map((line, idx) =>
+        // Bounded measure (#335): each line renders as lossless chunks
+        // so no single Text measures more than MAX_TEXT_CHARS.
+        chunkText(line).map((chunk, chunkIdx) => (
+          <Text key={`${idx}-${chunkIdx}`} style={[s.codePre, isDark && s.codePteDark]} selectable>
+            {chunk.length > 0 ? chunk : " "}
+          </Text>
+        )),
+      )}
+    </>
+  )
+}
+
+function SlicedText({ text, isDark }: { text: string; isDark: boolean }) {
+  const { t } = useTranslation()
+  const [headLines, setHeadLines] = useState(20)
+  const [tailLines, setTailLines] = useState(40)
+  const marker = t("session.toolOutputTruncated", { size: formatSize(text.length) })
+  const parts = displaySliceParts(text, marker)
+  const showMore = (onPress: () => void) => (
+    <TouchableOpacity onPress={onPress} hitSlop={8}>
+      <Text style={s.loadText}>{t("session.showMore")}</Text>
+    </TouchableOpacity>
+  )
+  if (!parts) {
+    const lines = text.split("\n")
+    return (
+      <>
+        <LineBlock lines={lines.slice(0, headLines)} isDark={isDark} />
+        {lines.length > headLines && showMore(() => setHeadLines((n) => n + LINE_STEP))}
+      </>
+    )
+  }
+  const head = parts.head.split("\n")
+  const tail = parts.tail.split("\n")
+  return (
+    <>
+      <LineBlock lines={head.slice(0, headLines)} isDark={isDark} />
+      {head.length > headLines && showMore(() => setHeadLines((n) => n + LINE_STEP))}
+      <Text style={[s.codePre, isDark && s.codePteDark]} selectable>
+        {parts.marker}
+      </Text>
+      {tail.length > tailLines && showMore(() => setTailLines((n) => n + LINE_STEP))}
+      <LineBlock lines={tail.slice(tail.length - tailLines)} isDark={isDark} />
+    </>
+  )
+}
+
+const CMD_CHUNK_STEP = 16
 
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
   const out = typeof output === "string" ? output : undefined
-  const [showAllCmd, setShowAllCmd] = useState(false)
-  // Bounded measure (issue #335): the command used to mount as one
-  // unbounded <Text> (a heredoc is one huge measure). It now renders as
-  // bounded chunks — the "$ " prompt on the first chunk — with at most
-  // MAX_INITIAL_CHUNKS mounted initially and a "Show more" affordance for
-  // the rest. Chunking is lossless; the full command also stays reachable
-  // through the message selection sheet.
+  const [visibleCmdChunks, setVisibleCmdChunks] = useState(MAX_INITIAL_CHUNKS)
+  // Bounded measure (#335) with a stepped reveal (#331): the command
+  // renders as lossless chunks — the "$ " prompt on the first chunk —
+  // at most MAX_INITIAL_CHUNKS initially, +CMD_CHUNK_STEP per tap. The
+  // full command also stays reachable through the selection sheet.
   const cmdChunks = typeof cmd === "string" ? chunkText(cmd) : []
-  const visibleCmdChunks = showAllCmd ? cmdChunks : cmdChunks.slice(0, MAX_INITIAL_CHUNKS)
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          {visibleCmdChunks.map((chunk, index) => (
+          {cmdChunks.slice(0, visibleCmdChunks).map((chunk, index) => (
             <Text key={index} style={[s.codePre, isDark && s.codePteDark]} selectable>
               {index === 0 ? <Text style={s.codePrompt}>$ </Text> : null}
               {chunk}
             </Text>
           ))}
-          {cmdChunks.length > MAX_INITIAL_CHUNKS && !showAllCmd && (
-            <TouchableOpacity onPress={() => setShowAllCmd(true)} testID="tool-bash-cmd-expand" hitSlop={8}>
+          {cmdChunks.length > visibleCmdChunks && (
+            <TouchableOpacity
+              onPress={() => setVisibleCmdChunks((n) => n + CMD_CHUNK_STEP)}
+              testID="tool-bash-cmd-expand"
+              hitSlop={8}
+            >
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}
@@ -72,9 +143,7 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {out !== undefined && out.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={80}>
-            {boundForDisplay(out)}
-          </Text>
+          <SlicedText text={out} isDark={isDark} />
         </View>
       )}
     </View>
@@ -100,7 +169,8 @@ function ReadDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 
 function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
   const file = typeof input === "object" && input !== null ? (input as Record<string, unknown>).filePath : undefined
-  const content = typeof input === "object" && input !== null ? (input as Record<string, unknown>).content : undefined
+  const rawContent = typeof input === "object" && input !== null ? (input as Record<string, unknown>).content : undefined
+  const content = typeof rawContent === "string" ? rawContent : undefined
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -110,9 +180,7 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
       )}
       {typeof content === "string" && content.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
-            {boundForDisplay(content)}
-          </Text>
+          <SlicedText text={content} isDark={isDark} />
         </View>
       )}
     </View>
@@ -120,12 +188,14 @@ function WriteDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function EditDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
+  const slice = useDisplaySlice()
   const file = typeof input === "object" && input !== null ? (input as Record<string, unknown>).filePath : undefined
   const old = typeof input === "object" && input !== null ? (input as Record<string, unknown>).oldString : undefined
   const replacement =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).newString : undefined
 
-  // If we have old/new strings, show as diff
+  // If we have old/new strings, show as diff (inputs display-sliced,
+  // #331 §3 — the diff computation itself is bounded by the slice).
   if (typeof old === "string" && typeof replacement === "string") {
     return (
       <View style={s.detailSection}>
@@ -134,13 +204,13 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
             {boundForDisplay(file, 1000)}
           </Text>
         )}
-        <DiffView before={old} after={replacement} isDark={isDark} />
+        <DiffView before={slice(old)} after={slice(replacement)} isDark={isDark} />
       </View>
     )
   }
 
   // Fallback: show raw output
-  const text = typeof output === "string" ? output : JSON.stringify(output, null, 2)
+  const text = typeof output === "string" ? output : boundedStringify(output)
   return (
     <View style={s.detailSection}>
       {typeof file === "string" && (
@@ -150,9 +220,7 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
       )}
       {text && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={40}>
-            {boundForDisplay(text)}
-          </Text>
+          <SlicedText text={text} isDark={isDark} />
         </View>
       )}
     </View>
@@ -160,14 +228,13 @@ function EditDetail({ input, output, isDark }: { input: unknown; output: unknown
 }
 
 function PatchDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
-  const patch = typeof input === "object" && input !== null ? (input as Record<string, unknown>).patch : undefined
+  const rawPatch = typeof input === "object" && input !== null ? (input as Record<string, unknown>).patch : undefined
+  const patch = typeof rawPatch === "string" ? rawPatch : undefined
   return (
     <View style={s.detailSection}>
       {typeof patch === "string" && patch.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={60}>
-            {boundForDisplay(patch)}
-          </Text>
+          <SlicedText text={patch} isDark={isDark} />
         </View>
       )}
     </View>
@@ -183,9 +250,9 @@ function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unk
     <View style={s.detailSection}>
       {typeof pattern === "string" && (
         <Text style={[s.detailMeta, isDark && s.detailMetaDark]}>
-          {/* Bounded display input (issue #335): the meta line had no cap,
-              so a huge pattern/path was one unbounded measure. The full
-              pattern stays reachable in the selection sheet's tool input. */}
+          {/* Bounded display input (#335): the meta line had no cap, so
+              a huge pattern/path was one unbounded measure. The full
+              pattern stays reachable in the selection sheet. */}
           {typeof path === "string"
             ? t("chat.toolCallCard.patternWithPath", { pattern: boundForDisplay(pattern, 1000), path: boundForDisplay(path, 1000) })
             : t("chat.toolCallCard.patternOnly", { pattern: boundForDisplay(pattern, 1000) })}
@@ -193,9 +260,7 @@ function GlobGrepDetail({ input, output, isDark }: { input: unknown; output: unk
       )}
       {results && results.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
-            {boundForDisplay(results)}
-          </Text>
+          <SlicedText text={results} isDark={isDark} />
         </View>
       )}
     </View>
@@ -218,11 +283,12 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
-  const prompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const rawPrompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const prompt = typeof rawPrompt === "string" ? rawPrompt : undefined
   return (
     <View style={s.detailSection}>
       {typeof description === "string" &&
-        // Bounded split rendering (issue #335): the description had no cap.
+        // Bounded split rendering (#335): the description had no cap.
         // Chunks stack as sibling Texts, so the full description stays
         // visible while each measure stays bounded.
         chunkText(description).map((chunk, index) => (
@@ -232,9 +298,7 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
         ))}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
-          <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={20}>
-            {boundForDisplay(prompt)}
-          </Text>
+          <SlicedText text={prompt} isDark={isDark} />
         </View>
       )}
     </View>
@@ -244,9 +308,12 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
   const todos = typeof input === "object" && input !== null ? (input as Record<string, unknown>).todos : undefined
   if (!Array.isArray(todos)) return null
+  // Render cap (#331 §3): node budgets bound the array, but rows are
+  // still capped so a hostile list cannot flood the layout pass.
+  const shown = todos.slice(0, 100)
   return (
     <View style={s.detailSection}>
-      {todos.map((t, i) => {
+      {shown.map((t, i) => {
         const item = t as Record<string, unknown>
         const done = item.status === "completed"
         return (
@@ -267,21 +334,22 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function GenericDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
-  const text =
+  // Bounded stringify (#331 §3): ≤256 Ki total, per-string/array/object
+  // caps — never JSON.stringify on unbounded retained values.
+  const raw =
     typeof output === "string"
       ? output
       : output !== undefined && output !== null
-        ? JSON.stringify(output, null, 2)
+        ? boundedStringify(output)
         : typeof input === "object" && input !== null
-          ? JSON.stringify(input, null, 2)
+          ? boundedStringify(input)
           : undefined
+  const text = raw
   if (!text || text.length === 0) return null
   return (
     <View style={s.detailSection}>
       <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-        <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={30}>
-          {boundForDisplay(text)}
-        </Text>
+        <SlicedText text={text} isDark={isDark} />
       </View>
     </View>
   )
@@ -291,6 +359,13 @@ function ToolDetail({ tool, isDark }: { tool: Part; isDark: boolean }) {
   const name = tool.tool || ""
   const input = tool.state?.input
   const output = tool.state?.output
+
+  // Truncated input (#331 §3): the tool-specific renderers read fields
+  // that may have been sliced away — dispatch to the generic bounded
+  // view before the tool-name switch.
+  if (tool.truncated?.inputTruncated) {
+    return <GenericDetail input={input} output={output} isDark={isDark} />
+  }
 
   switch (name) {
     case "bash":
@@ -344,9 +419,11 @@ function duration(start?: number, end?: number): string | null {
 interface Props {
   tool: Part
   isDark: boolean
+  // Load full / Load part (#331 §2.4) for truncated or stubbed tool parts.
+  onLoadFull?: (partID: string) => void
 }
 
-export function ToolCallCard({ tool, isDark }: Props) {
+export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const icon = (tool.tool && TOOL_ICONS[tool.tool]) || "extension-puzzle-outline"
@@ -394,12 +471,36 @@ export function ToolCallCard({ tool, isDark }: Props) {
         </View>
       </View>
 
+      {/* Truncation / stub affordance (#331 §2.5): always visible so a
+          bounded part never passes as complete. */}
+      {tool.truncated && (
+        <View
+          testID={tool.truncated.stub ? `part-stub-${tool.id}` : `part-truncated-${tool.id}`}
+          style={s.truncFooter}
+        >
+          <Text style={[s.truncText, isDark && s.truncTextDark]}>
+            {tool.truncated.stub
+              ? t("session.partStub", { size: formatSize(tool.truncated.originalBytes) })
+              : t("session.toolOutputTruncated", { size: formatSize(tool.truncated.originalBytes) })}
+          </Text>
+          {onLoadFull && (
+            <TouchableOpacity
+              onPress={() => onLoadFull(tool.id)}
+              hitSlop={8}
+              testID={tool.truncated.stub ? `part-load-${tool.id}` : `part-load-full-${tool.id}`}
+            >
+              <Text style={s.loadText}>{tool.truncated.stub ? t("session.loadPart") : t("session.loadFull")}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       {/* Error banner */}
       {error && !expanded && <ErrorBanner message={error} isDark={isDark} />}
 
       {/* Expanded detail */}
       {expanded && (
-        <ScrollView style={s.detailScroll} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+        <ScrollView style={s.detailScroll} nestedScrollEnabled showsVerticalScrollIndicator={false} testID={`tool-detail-${tool.id}`}>
           {error && <ErrorBanner message={error} isDark={isDark} />}
           <ToolDetail tool={tool} isDark={isDark} />
         </ScrollView>
@@ -478,8 +579,15 @@ const s = StyleSheet.create({
   },
   codePteDark: { color: "#e5e5e5" },
   codePrompt: { color: "#8b5cf6", fontWeight: "700" },
+
   showMore: { fontSize: 11, color: "#8b5cf6", fontWeight: "600", marginTop: 6 },
   showMoreDark: { color: "#a78bfa" },
+
+  // Truncation footer
+  truncFooter: { marginTop: 8 },
+  truncText: { fontSize: 12, color: "#666666" },
+  truncTextDark: { color: "#888888" },
+  loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 4 },
 
   // Todo
   todoRow: {

@@ -33,10 +33,10 @@ import {
 import { loadSessionList, legacySessionQuery, type SessionListTransport } from "./session-list.ts"
 import { formatSessionCost, sessionCost, sessionCostText } from "./session-cost.ts"
 import { selectChildren } from "./session-children.ts"
-import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse.ts"
+import { SSEParser, SSE_LIVENESS_EVENT_TYPE, SSE_OVERSIZE_DROPPED_EVENT_TYPE } from "./sse.ts"
 import type { Client } from "./sdk"
 
-// Bridge for the generator-level SSE tests below. Two platform gaps keep
+// Bridge for the generator-level SSE tests below. Three platform gaps keep
 // the SDK from importing under plain `node --test` as-is:
 //
 // 1. sdk.ts / sdk-v1.ts use extensionless Metro-style relative imports.
@@ -51,10 +51,13 @@ import type { Client } from "./sdk"
 //    responseText, readyState/status at headers, progress/load/error/abort
 //    events — so the tests exercise the production transport, parser, and
 //    generators against the real mock server. Only the platform object is
-//    supplied by the test environment, the same role the previous fetch
-//    redirect played for the old transport.
+//    supplied by the test environment.
+// 3. Guarded API reads ride `expo/fetch` (#331 §1.6), which has no resolver
+//    outside Metro. The hook redirects it to a module re-exporting the
+//    global fetch (WinterCG-compatible, streams ReadableStream), exactly
+//    what the guarded transport needs under Node.
 register(
-  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
+  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { if (specifier === 'expo/fetch') { return { url: 'data:text/javascript,export const fetch = globalThis.fetch;', shortCircuit: true }; } try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
 )
 
 class NodeXMLHttpRequest {
@@ -356,7 +359,7 @@ async function collectSse(
         if (done) break
         const text = decoder.decode(value, { stream: true })
         raw += text
-        for (const data of parser.push(text)) frames.push(JSON.parse(data) as Record<string, unknown>)
+        for (const data of parser.push(text).payloads) frames.push(JSON.parse(data) as Record<string, unknown>)
       }
     } catch {
       // Expected: aborting the fetch below rejects the pending read.
@@ -845,6 +848,117 @@ test("F1 (#336): RN error sequence produces no liveness yield from the productio
   } finally {
     ;(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = platformXhr
     await drop.close()
+  }
+})
+
+// --- #331 byte-bound over the XHR transport (reconciliation amendment) ---
+//
+// The parser cap and oversize sentinel ride the XHR transport: an
+// under-cap event direct-applies (no sentinel, no reconnect), and a
+// stream that ends mid-line reconciles via the sentinel instead of
+// losing the truncated event silently. Both legs run the production
+// transport, parser, and v1 generator against real HTTP servers; only
+// the platform XHR primitive is supplied by the test environment.
+
+async function startSseBodyServer(body: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" })
+    res.end(body)
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+async function collectV1Events(url: string): Promise<{ events: Array<Record<string, unknown>>; thrown: Error | null }> {
+  const { createClient } = await import("./sdk.ts")
+  const client = createClient({ baseUrl: url, api: "v1" })
+  const events: Array<Record<string, unknown>> = []
+  let thrown: Error | null = null
+  const collect = (async () => {
+    try {
+      for await (const event of client.global.events(new AbortController().signal)) {
+        events.push(event as unknown as Record<string, unknown>)
+      }
+    } catch (err) {
+      thrown = err as Error
+    }
+  })()
+  await Promise.race([
+    collect,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("generator never ended")), 15000)),
+  ])
+  return { events, thrown }
+}
+
+test("A6 (#331 over XHR): under-cap 2.5 Mi-char event direct-applies capped, no sentinel", async () => {
+  const bigText = "x".repeat(2_500_000)
+  const payload = JSON.stringify({
+    type: "message.part.updated",
+    properties: {
+      part: { id: "prt_big", sessionID: "ses_1", messageID: "msg_1", type: "text", text: bigText },
+    },
+  })
+  const srv = await startSseBodyServer(`data: ${payload}\n\n`)
+  try {
+    const { events, thrown } = await collectV1Events(srv.url)
+    assert.equal(thrown, null, "clean stream end must return, not throw")
+    const types = events.map((e) => e.type)
+    assert.ok(!types.includes(SSE_OVERSIZE_DROPPED_EVENT_TYPE), `under-cap event must not sentinel, got: ${types.join(",")}`)
+    const partEvent = events.find((e) => e.type === "message.part.updated")
+    assert.ok(partEvent, "the under-cap event must direct-apply")
+    const part = (partEvent.properties as Record<string, unknown>).part as Record<string, unknown>
+    assert.ok(typeof part.text === "string" && part.text.length <= 256 * 1024, "yielded part text is capped at parse")
+    assert.ok(part.truncated, "yielded part carries truncation metadata")
+  } finally {
+    await srv.close()
+  }
+})
+
+test("A6 (#331 over XHR): transport soft limit sits above the parser cap", async () => {
+  const { SSE_BUFFER_RECONNECT_LIMIT_CHARS } = await import("./sse-xhr.ts")
+  const { SSE_MAX_BUFFER_CHARS } = await import("./sse.ts")
+  assert.ok(
+    SSE_BUFFER_RECONNECT_LIMIT_CHARS > SSE_MAX_BUFFER_CHARS,
+    "transport must not cut an under-cap event before the parser cap binds",
+  )
+  assert.equal(SSE_BUFFER_RECONNECT_LIMIT_CHARS, SSE_MAX_BUFFER_CHARS + 1_048_576)
+})
+
+test("A6 (#331 over XHR): stream ending mid-line yields the oversize sentinel", async () => {
+  // A data line truncated by the stream end (no newline): the event
+  // never completes, so the generator must reconcile via the sentinel
+  // rather than dropping it silently.
+  const srv = await startSseBodyServer(`data: {"type":"message.part.updated","properties":{"part":{"id":"prt_cut"`)
+  try {
+    const { events, thrown } = await collectV1Events(srv.url)
+    assert.equal(thrown, null, "clean stream end must return, not throw")
+    const types = events.map((e) => e.type)
+    // The partial-line chunk legitimately yields liveness (bytes did
+    // arrive); the stream-end sentinel must follow exactly once, and
+    // no session event may be fabricated from the truncated line.
+    assert.equal(
+      types.filter((t) => t === SSE_OVERSIZE_DROPPED_EVENT_TYPE).length,
+      1,
+      `mid-line stream end must sentinel exactly once, got: ${types.join(",")}`,
+    )
+    assert.ok(
+      types.every((t) => t === SSE_LIVENESS_EVENT_TYPE || t === SSE_OVERSIZE_DROPPED_EVENT_TYPE),
+      `no fabricated session event from a truncated line, got: ${types.join(",")}`,
+    )
+  } finally {
+    await srv.close()
   }
 })
 
