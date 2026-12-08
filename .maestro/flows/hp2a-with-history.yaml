@@ -49,14 +49,14 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
     element:
       text: ".*HP-TOOL25-BEGIN.*"
     direction: UP
-    speed: 100
+    speed: 40
     visibilityPercentage: 50
     timeout: 900000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-END.*"
     direction: DOWN
-    speed: 100
+    speed: 40
     visibilityPercentage: 50
     timeout: 900000
 - takeScreenshot: hp2a-with-history-expanded
