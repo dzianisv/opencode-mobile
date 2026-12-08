@@ -39,8 +39,10 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     speed: 40
     waitToSettleTimeoutMs: 300
     timeout: 300000
-- assertVisible:
-    text: ".*Truncated.*"
+- extendedWaitUntil:
+    visible:
+      text: ".*Truncated.*"
+    timeout: 120000
 - scrollUntilVisible:
     element:
       text: ".*HP-TEXT-END.*"

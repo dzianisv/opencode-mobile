@@ -227,9 +227,14 @@ export function loadOlderDistTrigger(
   distToEndPx: number,
   viewportHeightPx: number,
   stableTicks: number,
+  offsetPx: number,
 ): boolean {
-  if (viewportHeightPx <= 0 || distToEndPx < 0) return false
-  if (distToEndPx < viewportHeightPx * 1.5) return true
+  // No prefetch at rest at the newest end: the reader must have scrolled
+  // toward older content at least once (offset > 0). Without this, a
+  // short session whose content barely exceeds the viewport prefetches
+  // older pages on open (hp4b spurious GET, run 47934540362).
+  if (viewportHeightPx <= 0 || distToEndPx < 0 || offsetPx <= 0) return false
+  if (distToEndPx < viewportHeightPx * 2.5) return true
   return stableTicks >= 2 && distToEndPx < viewportHeightPx * 8
 }
 

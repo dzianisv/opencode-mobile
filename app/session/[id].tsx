@@ -926,14 +926,18 @@ export default function SessionScreen() {
       scrollOffsetRef.current = contentOffset.y
       contentSizeRef.current = contentSize.height
       viewportHeightRef.current = layoutMeasurement.height
-      // End engagement for the load-older chain: entering the
-      // onEndReached threshold engages; scrolling more than four
-      // viewports away from the end disengages. Engagement is sticky
-      // across prepends (a prepend grows the distance-to-end by its
-      // own height, so a plain distance check would disengage after
-      // every page and stall paging at the parked edge).
+      // End engagement for the load-older chain, wide hysteresis:
+      // engage within 2 viewports of the end, disengage only beyond
+      // 12 viewports. A prepend grows the distance-to-end by its own
+      // height (~4 viewports per page) with no native compensation in
+      // an inverted list; the old 0.5/4 bands dropped the engagement
+      // on that growth and the chain stalled with hasMore=true
+      // (hp5/hp7b, runs 47888885355 + 47934540362: viewport parked
+      // ~3.5 viewports from the end, zero fetches for 30 min). The
+      // 12-viewport disengage keeps the latch across prepends while
+      // still releasing a reader who scrolls back to newer content.
       const distToEnd = contentSize.height - contentOffset.y - layoutMeasurement.height
-      if (distToEnd < layoutMeasurement.height * 0.5) {
+      if (distToEnd < layoutMeasurement.height * 2) {
         nearEndRef.current = true
         // Scroll-driven load trigger: VirtualizedList fires
         // onEndReached once per content length, and a prepend can
@@ -944,7 +948,7 @@ export default function SessionScreen() {
         // stream itself (same guards) makes re-engagement by
         // scrolling sufficient to resume paging.
         handleLoadMore()
-      } else if (distToEnd > layoutMeasurement.height * 4) nearEndRef.current = false
+      } else if (distToEnd > layoutMeasurement.height * 12) nearEndRef.current = false
       nav.observe(contentOffset.y, layoutMeasurement.height)
       // The strip and auto-follow share one threshold
       // (AT_BOTTOM_THRESHOLD_PX inside shouldShowScrollButton) — the strip
@@ -1036,7 +1040,11 @@ export default function SessionScreen() {
     // which must not stall the chain (fallback window growth prepends
     // ~6 viewports per step). Scrolling away grows the distance past
     // the band and stops the chain.
-    if (!nearEndRef.current && !loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2)) return
+    if (
+      !nearEndRef.current &&
+      !loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2, scrollOffsetRef.current)
+    )
+      return
     if (messageData.length === chainedCountRef.current) return
     chainedCountRef.current = messageData.length
     loadOlderMessages()
@@ -1064,10 +1072,15 @@ export default function SessionScreen() {
         parkedTicksRef.current = 0
       }
       const distToEnd = contentSizeRef.current - offset - viewportHeightRef.current
-      if (
+      const fire =
         nearEndRef.current ||
-        loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current)
-      ) {
+        loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current, offset)
+      // #331 validation diagnostics (hp5/hp7b chain stall): one line per
+      // tick so a stalled leg shows which trigger input never fired.
+      console.warn(
+        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} parked=${parkedTicksRef.current} fire=${fire}`,
+      )
+      if (fire) {
         loadOlderMessages()
       }
     }, 3000)

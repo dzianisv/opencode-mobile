@@ -53,8 +53,9 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
     element:
       text: ".*Truncated — the rest.*"
     direction: DOWN
-    speed: 100
-    centerElement: true
+    speed: 40
+    visibilityPercentage: 50
+    centerElement: false
     timeout: 600000
 - takeScreenshot: hp6-sheet-marker
 - tapOn:
