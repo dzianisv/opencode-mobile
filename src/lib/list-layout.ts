@@ -260,6 +260,34 @@ export function isOldestRowViewable(
 }
 
 /**
+ * Reader intent to keep paging toward older messages (#331 hp7b,
+ * run 48050495239): once any edge trigger engages, intent holds
+ * across prepends — a fallback prepend can add ~66 viewports of
+ * content in one step, so every distance band reads "far from the
+ * end" after the prepend and the chain stalls until the reader
+ * re-traverses the whole prepend (measured: 6 fires in 1,800 s,
+ * window stopped at limit=400 of 4,000). Intent clears only when
+ * the reader scrolls back toward newer messages past a 2-viewport
+ * deadband from the anchor offset where intent engaged, or when
+ * no older pages remain. Traversal toward older (offset growing)
+ * never clears it.
+ */
+export function edgeIntentNext(
+  prevIntent: boolean,
+  engaged: boolean,
+  offsetPx: number,
+  anchorOffsetPx: number,
+  viewportHeightPx: number,
+  hasMore: boolean,
+): boolean {
+  if (!hasMore) return false
+  if (engaged) return true
+  if (!prevIntent) return false
+  if (viewportHeightPx <= 0) return prevIntent
+  return offsetPx >= anchorOffsetPx - viewportHeightPx * 2
+}
+
+/**
  * How far `anchorId`'s table offset moved between two table snapshots
  * (#262 round 2 insert-jump compensation): the amount the scroll
  * offset must shift to keep the anchor row stationary on screen when

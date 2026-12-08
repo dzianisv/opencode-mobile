@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { loadOlderDistTrigger, isOldestRowViewable } from "./list-layout.ts"
+import { loadOlderDistTrigger, isOldestRowViewable, edgeIntentNext } from "./list-layout.ts"
 
 // #331 Stage 3: distance-based load-older trigger (hp5/hp7b chain stall).
 // Viewport 1000px, offset 5000px (reader has scrolled toward older).
@@ -38,4 +38,25 @@ test("isOldestRowViewable: oldest data index viewable means reader at older edge
   assert.equal(isOldestRowViewable([], 1500), false)
   assert.equal(isOldestRowViewable([0], 0), false)
   assert.equal(isOldestRowViewable([0], 1), true)
+})
+
+// #331 Stage 3 round 6: edge intent holds across prepends (hp7b).
+// Viewport 355px; intent engaged at offset 100000.
+test("edgeIntentNext: engagement sets intent", () => {
+  assert.equal(edgeIntentNext(false, true, 100000, 100000, 355, true), true)
+})
+test("edgeIntentNext: holds while traversing toward older after a prepend", () => {
+  assert.equal(edgeIntentNext(true, false, 130000, 100000, 355, true), true)
+})
+test("edgeIntentNext: holds inside the 2-viewport deadband", () => {
+  assert.equal(edgeIntentNext(true, false, 99500, 100000, 355, true), true)
+})
+test("edgeIntentNext: clears when the reader scrolls back toward newer", () => {
+  assert.equal(edgeIntentNext(true, false, 99000, 100000, 355, true), false)
+})
+test("edgeIntentNext: never engages without a trigger", () => {
+  assert.equal(edgeIntentNext(false, false, 100000, 100000, 355, true), false)
+})
+test("edgeIntentNext: clears when no older pages remain", () => {
+  assert.equal(edgeIntentNext(true, true, 100000, 100000, 355, false), false)
 })

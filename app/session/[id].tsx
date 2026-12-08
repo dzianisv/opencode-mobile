@@ -61,6 +61,7 @@ import {
   layoutForIndex,
   loadOlderDistTrigger,
   isOldestRowViewable,
+  edgeIntentNext,
   recordMeasuredHeight,
   type MessageRow,
 } from "../../src/lib/list-layout"
@@ -298,6 +299,17 @@ export default function SessionScreen() {
   )
   const parkedOffsetRef = useRef(0)
   const parkedTicksRef = useRef(0)
+  // Edge intent (#331 hp7b, run 48050495239): once an edge trigger
+  // engages, paging intent holds across prepends (a fallback prepend
+  // adds ~66 viewports, so distance bands alone stall the chain
+  // until full re-traversal). Anchor = offset at engagement; intent
+  // clears when the reader scrolls back toward newer past the
+  // deadband, when older pages run out, or when interval retries
+  // stop producing growth (refused/stalled load).
+  const edgeIntentRef = useRef(false)
+  const edgeIntentAnchorRef = useRef(0)
+  const edgeIntentStallRef = useRef(0)
+  const edgeIntentLengthRef = useRef(-1)
 
   // Stable list metrics (#262, see src/lib/list-layout.ts): row wrappers
   // keep identity per message id across streamed tokens, measured heights
@@ -991,6 +1003,20 @@ export default function SessionScreen() {
         // scrolling sufficient to resume paging.
         handleLoadMore()
       } else if (distToEnd > layoutMeasurement.height * 24) nearEndRef.current = false
+      if (
+        edgeIntentRef.current &&
+        !edgeIntentNext(
+          true,
+          false,
+          contentOffset.y,
+          edgeIntentAnchorRef.current,
+          layoutMeasurement.height,
+          true,
+        )
+      ) {
+        edgeIntentRef.current = false
+        edgeIntentStallRef.current = 0
+      }
       if (nav.expected === undefined || Math.abs(nav.expected - contentOffset.y) > 1) {
         lastUserScrollAtRef.current = Date.now()
       }
@@ -1084,14 +1110,30 @@ export default function SessionScreen() {
     // which must not stall the chain (fallback window growth prepends
     // ~6 viewports per step). Scrolling away grows the distance past
     // the band and stops the chain.
+    const engaged =
+      nearEndRef.current ||
+      oldestViewableRef.current ||
+      loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2, scrollOffsetRef.current)
+    if (engaged) {
+      edgeIntentRef.current = true
+      edgeIntentAnchorRef.current = scrollOffsetRef.current
+      edgeIntentStallRef.current = 0
+    }
     if (
-      !nearEndRef.current &&
-      !oldestViewableRef.current &&
-      !loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2, scrollOffsetRef.current)
+      !edgeIntentNext(
+        edgeIntentRef.current,
+        engaged,
+        scrollOffsetRef.current,
+        edgeIntentAnchorRef.current,
+        viewportHeightRef.current,
+        hasMore,
+      )
     )
       return
     if (messageData.length === chainedCountRef.current) return
     chainedCountRef.current = messageData.length
+    edgeIntentLengthRef.current = messageData.length
+    edgeIntentStallRef.current = 0
     loadOlderMessages()
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
@@ -1121,14 +1163,38 @@ export default function SessionScreen() {
         parkedTicksRef.current = 0
       }
       const distToEnd = distToEndRef.current
-      const fire =
+      const engaged =
         nearEndRef.current ||
         oldestViewableRef.current ||
         loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current, offset)
+      if (engaged) {
+        edgeIntentRef.current = true
+        edgeIntentAnchorRef.current = offset
+        edgeIntentStallRef.current = 0
+      }
+      // Intent retries stop when they stop producing growth (refused
+      // fallback estimate, wedged flight): two growth-free interval
+      // fires clear intent; the growth-keyed chain effect remains
+      // the primary driver while loads land.
+      if (edgeIntentRef.current && messageCountRef.current !== edgeIntentLengthRef.current) {
+        edgeIntentLengthRef.current = messageCountRef.current
+        edgeIntentStallRef.current = 0
+      }
+      const intentFire =
+        edgeIntentNext(
+          edgeIntentRef.current,
+          engaged,
+          offset,
+          edgeIntentAnchorRef.current,
+          viewportHeightRef.current,
+          true,
+        ) && edgeIntentStallRef.current < 2
+      const fire = engaged || intentFire
+      if (fire && !engaged) edgeIntentStallRef.current++
       // #331 validation diagnostics (hp5/hp7b chain stall): one line per
       // tick so a stalled leg shows which trigger input never fired.
       console.warn(
-        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} oldestViewable=${oldestViewableRef.current} parked=${parkedTicksRef.current} fire=${fire}`,
+        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} oldestViewable=${oldestViewableRef.current} parked=${parkedTicksRef.current} intent=${edgeIntentRef.current} fire=${fire}`,
       )
       if (fire) {
         loadOlderMessages()

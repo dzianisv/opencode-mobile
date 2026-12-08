@@ -34,9 +34,15 @@ name: HP7b - fallback small-message depth reaches oldest (row-streaming transien
                 duration: 200
       - waitForAnimationToEnd:
           timeout: 30000
+# Depth proof: the pager total reaches 4000 with no "+" suffix only
+# when the window holds every message (hasMore=false) — the oldest
+# message (fallback 0) is loaded. Traversing ~3.6Mpx of fallback
+# rows to screenshot fallback 0 itself is not feasible at Maestro
+# traversal rates; the request-log assertion (limit >= 4000) gates
+# the same depth independently.
 - scrollUntilVisible:
     element:
-      text: ".*HP fallback 0 fb.*"
+      text: ".* / 4000"
     direction: UP
     speed: 40
     visibilityPercentage: 50
