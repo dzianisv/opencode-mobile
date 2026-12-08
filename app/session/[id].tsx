@@ -1134,7 +1134,33 @@ export default function SessionScreen() {
     chainedCountRef.current = messageData.length
     edgeIntentLengthRef.current = messageData.length
     edgeIntentStallRef.current = 0
-    loadOlderMessages()
+    if (engaged) {
+      loadOlderMessages()
+      return
+    }
+    // Intent-only chaining is paced (#331 hp1, run 48114941906):
+    // firing the next fetch the instant a prepend lands overlaps
+    // its parse + retention pass with rendering the prepended
+    // cells, and the burst composition pushed native peak to
+    // 207.5 MiB (settled 171) vs 144.1 with traversal-paced
+    // chaining. A short settle delay keeps intent chaining
+    // (hp7b reaches exhaustion in ~160 steps) without stacking
+    // transients; intent is re-checked at fire time.
+    const timer = setTimeout(() => {
+      if (
+        edgeIntentNext(
+          edgeIntentRef.current,
+          false,
+          scrollOffsetRef.current,
+          edgeIntentAnchorRef.current,
+          viewportHeightRef.current,
+          true,
+        )
+      ) {
+        loadOlderMessages()
+      }
+    }, 800)
+    return () => clearTimeout(timer)
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
   useEffect(() => {
