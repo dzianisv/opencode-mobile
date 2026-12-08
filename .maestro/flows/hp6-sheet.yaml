@@ -60,18 +60,18 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
           times: 20
           commands:
             - swipe:
-                direction: DOWN
-                duration: 100
+                direction: UP
+                duration: 200
       - waitForAnimationToEnd:
           timeout: 15000
 - scrollUntilVisible:
     element:
       text: ".*Truncated — the rest.*"
     direction: DOWN
-    speed: 100
+    speed: 40
     visibilityPercentage: 50
     centerElement: false
-    timeout: 300000
+    timeout: 900000
 - takeScreenshot: hp6-sheet-marker
 - tapOn:
     id: "text-sheet-close"

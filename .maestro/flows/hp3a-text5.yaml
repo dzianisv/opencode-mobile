@@ -28,7 +28,7 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     element:
       text: ".*HP-TEXT-BEGIN.*"
     direction: UP
-    speed: 100
+    speed: 40
     visibilityPercentage: 50
     waitToSettleTimeoutMs: 300
     timeout: 900000
