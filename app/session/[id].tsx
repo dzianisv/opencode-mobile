@@ -60,6 +60,7 @@ import {
   indexAtOffset,
   layoutForIndex,
   loadOlderDistTrigger,
+  isOldestRowViewable,
   recordMeasuredHeight,
   type MessageRow,
 } from "../../src/lib/list-layout"
@@ -274,6 +275,24 @@ export default function SessionScreen() {
   // trailing scroll event was throttled away at the pinned edge.
   const contentSizeRef = useRef(0)
   const viewportHeightRef = useRef(0)
+  // Event-consistent distance-to-end (from the last scroll event's own
+  // metrics) and native viewability of the oldest row. Content-size
+  // arithmetic across separately-updated refs overstates the distance
+  // by the cumulative row-height estimate error (run 47966596556
+  // [331diag]: dist=8095px at the pinned edge), which starved every
+  // distance band; viewability is native-measured and cannot drift.
+  const distToEndRef = useRef(Number.POSITIVE_INFINITY)
+  const oldestViewableRef = useRef(false)
+  const messageCountRef = useRef(0)
+  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 1 })
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
+      oldestViewableRef.current = isOldestRowViewable(
+        viewableItems.map((v) => v.index ?? -1),
+        messageCountRef.current,
+      )
+    },
+  )
   const parkedOffsetRef = useRef(0)
   const parkedTicksRef = useRef(0)
 
@@ -926,6 +945,7 @@ export default function SessionScreen() {
       scrollOffsetRef.current = contentOffset.y
       contentSizeRef.current = contentSize.height
       viewportHeightRef.current = layoutMeasurement.height
+      distToEndRef.current = contentSize.height - contentOffset.y - layoutMeasurement.height
       // End engagement for the load-older chain, wide hysteresis:
       // engage within 2 viewports of the end, disengage only beyond
       // 12 viewports. A prepend grows the distance-to-end by its own
@@ -934,7 +954,7 @@ export default function SessionScreen() {
       // on that growth and the chain stalled with hasMore=true
       // (hp5/hp7b, runs 47888885355 + 47934540362: viewport parked
       // ~3.5 viewports from the end, zero fetches for 30 min). The
-      // 12-viewport disengage keeps the latch across prepends while
+      // 24-viewport disengage keeps the latch across prepends while
       // still releasing a reader who scrolls back to newer content.
       const distToEnd = contentSize.height - contentOffset.y - layoutMeasurement.height
       if (distToEnd < layoutMeasurement.height * 2) {
@@ -948,7 +968,7 @@ export default function SessionScreen() {
         // stream itself (same guards) makes re-engagement by
         // scrolling sufficient to resume paging.
         handleLoadMore()
-      } else if (distToEnd > layoutMeasurement.height * 12) nearEndRef.current = false
+      } else if (distToEnd > layoutMeasurement.height * 24) nearEndRef.current = false
       nav.observe(contentOffset.y, layoutMeasurement.height)
       // The strip and auto-follow share one threshold
       // (AT_BOTTOM_THRESHOLD_PX inside shouldShowScrollButton) — the strip
@@ -1032,8 +1052,7 @@ export default function SessionScreen() {
   const chainedCountRef = useRef(-1)
   useEffect(() => {
     if (!hasMore || loadingMore) return
-    const distToEnd =
-      contentSizeRef.current - scrollOffsetRef.current - viewportHeightRef.current
+    const distToEnd = distToEndRef.current
     // stableTicks=2 (the parked band): this effect only rechains on
     // actual growth, and growth means the reader was at the edge when
     // the load fired — post-prepend distance is the prepend height,
@@ -1042,6 +1061,7 @@ export default function SessionScreen() {
     // the band and stops the chain.
     if (
       !nearEndRef.current &&
+      !oldestViewableRef.current &&
       !loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2, scrollOffsetRef.current)
     )
       return
@@ -1049,6 +1069,10 @@ export default function SessionScreen() {
     chainedCountRef.current = messageData.length
     loadOlderMessages()
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
+
+  useEffect(() => {
+    messageCountRef.current = messageData.length
+  }, [messageData.length])
 
   // Parked-at-edge re-trigger: a discarded load (anchor moved under
   // the flight) leaves the list length unchanged, so neither the
@@ -1071,14 +1095,15 @@ export default function SessionScreen() {
         parkedOffsetRef.current = offset
         parkedTicksRef.current = 0
       }
-      const distToEnd = contentSizeRef.current - offset - viewportHeightRef.current
+      const distToEnd = distToEndRef.current
       const fire =
         nearEndRef.current ||
+        oldestViewableRef.current ||
         loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current, offset)
       // #331 validation diagnostics (hp5/hp7b chain stall): one line per
       // tick so a stalled leg shows which trigger input never fired.
       console.warn(
-        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} parked=${parkedTicksRef.current} fire=${fire}`,
+        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} oldestViewable=${oldestViewableRef.current} parked=${parkedTicksRef.current} fire=${fire}`,
       )
       if (fire) {
         loadOlderMessages()
@@ -1647,6 +1672,8 @@ export default function SessionScreen() {
               getItemLayout={getItemLayout}
               onLayout={handleListLayout}
               onContentSizeChange={handleContentSizeChange}
+        onViewableItemsChanged={onViewableItemsChangedRef.current}
+        viewabilityConfig={viewabilityConfigRef.current}
               onScrollBeginDrag={handleScrollBeginDrag}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               keyExtractor={messageKeyExtractor}

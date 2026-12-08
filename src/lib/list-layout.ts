@@ -239,6 +239,27 @@ export function loadOlderDistTrigger(
 }
 
 /**
+ * Whether the oldest loaded row is among the viewable rows (#331
+ * hp5/hp7b chain stall, run 47966596556 diagnostics): distance-to-end
+ * derived from content-size arithmetic overstates the true distance
+ * by the cumulative row-height estimate error (measured: 8,095px /
+ * 22 viewports on hp5, 19,719px / 55 viewports on hp7b with the
+ * reader pinned at the native max offset), so every distance band
+ * saw the reader far from the end and never fired. Viewability is
+ * native-measured and immune to estimate error: when the oldest row
+ * is on screen the reader is at the older edge by definition.
+ * `viewableIndices` are data indices (newest first), so the oldest
+ * loaded row is index totalCount - 1.
+ */
+export function isOldestRowViewable(
+  viewableIndices: readonly number[],
+  totalCount: number,
+): boolean {
+  if (totalCount <= 0) return false
+  return viewableIndices.some((i) => i >= totalCount - 1)
+}
+
+/**
  * How far `anchorId`'s table offset moved between two table snapshots
  * (#262 round 2 insert-jump compensation): the amount the scroll
  * offset must shift to keep the anchor row stationary on screen when

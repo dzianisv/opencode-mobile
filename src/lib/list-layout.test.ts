@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { loadOlderDistTrigger } from "./list-layout.ts"
+import { loadOlderDistTrigger, isOldestRowViewable } from "./list-layout.ts"
 
 // #331 Stage 3: distance-based load-older trigger (hp5/hp7b chain stall).
 // Viewport 1000px, offset 5000px (reader has scrolled toward older).
@@ -30,4 +30,12 @@ test("loadOlderDistTrigger: no prefetch at rest at newest (offset 0)", () => {
   assert.equal(loadOlderDistTrigger(100, 1000, 5, 0), false)
   assert.equal(loadOlderDistTrigger(0, 1000, 5, 0), false)
   assert.equal(loadOlderDistTrigger(100, 1000, 0, 1), true)
+})
+
+test("isOldestRowViewable: oldest data index viewable means reader at older edge", () => {
+  assert.equal(isOldestRowViewable([0, 1, 2], 1500), false)
+  assert.equal(isOldestRowViewable([1495, 1496, 1499], 1500), true)
+  assert.equal(isOldestRowViewable([], 1500), false)
+  assert.equal(isOldestRowViewable([0], 0), false)
+  assert.equal(isOldestRowViewable([0], 1), true)
 })

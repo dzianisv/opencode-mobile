@@ -90,9 +90,13 @@ name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores E
     timeout: 180000
 - tapOn:
     id: "part-load-hp-history-t2997"
+# The loaded part is whole (118Ki chars < retention cap), so no
+# truncation footer appears; the stub footer disappearing is the
+# load-completed signal (run 47966596556 waited for a footer that
+# never renders).
 - extendedWaitUntil:
-    visible:
-      id: "part-truncated-hp-history-t2997"
+    notVisible:
+      id: "part-stub-hp-history-t2997"
     timeout: 120000
 - tapOn:
     text: ".*hp bulk 2997.*"
