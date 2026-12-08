@@ -1146,9 +1146,10 @@ export default function SessionScreen() {
     // chaining. A short settle delay keeps intent chaining
     // (hp7b reaches exhaustion in ~160 steps) without stacking
     // transients; intent is re-checked at fire time.
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const attempt = () => {
       if (
-        edgeIntentNext(
+        !edgeIntentNext(
           edgeIntentRef.current,
           false,
           scrollOffsetRef.current,
@@ -1156,10 +1157,22 @@ export default function SessionScreen() {
           viewportHeightRef.current,
           true,
         )
-      ) {
-        loadOlderMessages()
+      )
+        return
+      // Pause intent fetching while the reader is actively
+      // scrolling (#331 hp1, runs 48114941906/48142580329):
+      // intent prepends landing mid-fling stack parse +
+      // retention + layout-table rebuilds on top of traversal
+      // rendering (native peak 213 MiB vs 118-144 pre-intent).
+      // Fetch when the scroll settles; engaged-at-edge fires
+      // stay immediate.
+      if (Date.now() - lastUserScrollAtRef.current < 1000) {
+        timer = setTimeout(attempt, 800)
+        return
       }
-    }, 800)
+      loadOlderMessages()
+    }
+    timer = setTimeout(attempt, 800)
     return () => clearTimeout(timer)
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
@@ -1214,7 +1227,9 @@ export default function SessionScreen() {
           edgeIntentAnchorRef.current,
           viewportHeightRef.current,
           true,
-        ) && edgeIntentStallRef.current < 2
+        ) &&
+        edgeIntentStallRef.current < 2 &&
+        Date.now() - lastUserScrollAtRef.current >= 1000
       const fire = engaged || intentFire
       if (fire && !engaged) edgeIntentStallRef.current++
       // #331 validation diagnostics (hp5/hp7b chain stall): one line per
