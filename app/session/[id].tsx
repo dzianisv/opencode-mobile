@@ -282,6 +282,9 @@ export default function SessionScreen() {
   // [331diag]: dist=8095px at the pinned edge), which starved every
   // distance band; viewability is native-measured and cannot drift.
   const distToEndRef = useRef(Number.POSITIVE_INFINITY)
+  // Last user-driven scroll event time: insert-jump compensation must
+  // not fight an active user scroll (see compensation effect).
+  const lastUserScrollAtRef = useRef(0)
   const oldestViewableRef = useRef(false)
   const messageCountRef = useRef(0)
   const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 1 })
@@ -432,6 +435,22 @@ export default function SessionScreen() {
     if (!prev || !anchorRef.current) return
     if (nav.target) return
     if (isAtBottom(scrollOffsetRef.current)) return
+    // Never fight an active user scroll: measurement refinements
+    // (estimate -> actual) of rows above the anchor shrink the
+    // anchor's table offset on every fast-scroll batch, and
+    // compensating each batch pulls the offset back by the swipe's
+    // own progress — the list freezes short of the older edge
+    // (hp5/hp7b, run 47991072663: offset pinned 6021px from the end
+    // for 30 min under continuous swipes). While the user is
+    // scrolling the native offset is user-owned; re-anchor at the
+    // current offset so the next stationary compensation (insertion
+    // / streaming growth) measures from here.
+    if (Date.now() - lastUserScrollAtRef.current < 600) {
+      const index = indexAtOffset(layoutTable, scrollOffsetRef.current)
+      const id = layoutIds[index]
+      if (id) anchorRef.current = { id, offset: layoutTable.offsets[index] }
+      return
+    }
     const delta = anchorOffsetDelta(prev.ids, prev.table, layoutIds, layoutTable, anchorRef.current.id)
     if (delta === null) {
       // Anchor row was deleted: re-anchor at the current offset and let
@@ -451,6 +470,9 @@ export default function SessionScreen() {
     if (nav.anchor && nav.anchor.id === anchorRef.current.id) {
       nav.anchor = { ...nav.anchor, offset: nextOffset }
     }
+    console.warn(
+      `[331diag] compensate delta=${Math.round(delta)} off=${Math.round(scrollOffsetRef.current)}->${Math.round(nextOffset)}`,
+    )
     flatListRef.current?.scrollToOffset({ offset: nextOffset, animated: false })
   }, [layoutTable, layoutIds, nav])
 
@@ -969,6 +991,9 @@ export default function SessionScreen() {
         // scrolling sufficient to resume paging.
         handleLoadMore()
       } else if (distToEnd > layoutMeasurement.height * 24) nearEndRef.current = false
+      if (nav.expected === undefined || Math.abs(nav.expected - contentOffset.y) > 1) {
+        lastUserScrollAtRef.current = Date.now()
+      }
       nav.observe(contentOffset.y, layoutMeasurement.height)
       // The strip and auto-follow share one threshold
       // (AT_BOTTOM_THRESHOLD_PX inside shouldShowScrollButton) — the strip

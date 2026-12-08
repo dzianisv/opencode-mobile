@@ -24,17 +24,6 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     timeout: 60000
 - takeScreenshot: hp3a-text5-open
 # BEGIN at bubble top (DOWN = toward older), marker/END below it (UP).
-- repeat:
-    times: 15
-    commands:
-      - repeat:
-          times: 20
-          commands:
-            - swipe:
-                direction: DOWN
-                duration: 100
-      - waitForAnimationToEnd:
-          timeout: 15000
 - scrollUntilVisible:
     element:
       text: ".*HP-TEXT-BEGIN.*"
@@ -42,7 +31,7 @@ name: HP3a - 5MiB text part (BEGIN + marker + END)
     speed: 100
     visibilityPercentage: 50
     waitToSettleTimeoutMs: 300
-    timeout: 600000
+    timeout: 900000
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-text5-pHUGE"

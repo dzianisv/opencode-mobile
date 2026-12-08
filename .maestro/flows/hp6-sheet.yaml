@@ -49,6 +49,21 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
     timeout: 120000
 - tapOn:
     id: "text-sheet-show-more"
+# Raw coordinate swipes inside the sheet: scrollUntilVisible's
+# scrollable-container detection can pick the underlying list
+# behind the modal sheet, leaving the sheet unmoved (runs
+# 47934540362/47966596556/47991072663: sheet frozen mid-filler).
+- repeat:
+    times: 30
+    commands:
+      - repeat:
+          times: 20
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 100
+      - waitForAnimationToEnd:
+          timeout: 15000
 - scrollUntilVisible:
     element:
       text: ".*Truncated — the rest.*"
@@ -56,7 +71,7 @@ name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visibl
     speed: 100
     visibilityPercentage: 50
     centerElement: false
-    timeout: 900000
+    timeout: 300000
 - takeScreenshot: hp6-sheet-marker
 - tapOn:
     id: "text-sheet-close"

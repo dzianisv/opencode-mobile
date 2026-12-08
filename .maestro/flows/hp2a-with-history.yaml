@@ -45,31 +45,20 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
     timeout: 30000
 - tapOn:
     text: ".*HP part25 bash.*"
-- repeat:
-    times: 6
-    commands:
-      - repeat:
-          times: 20
-          commands:
-            - swipe:
-                direction: DOWN
-                duration: 100
-      - waitForAnimationToEnd:
-          timeout: 15000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-BEGIN.*"
     direction: UP
     speed: 100
     visibilityPercentage: 50
-    timeout: 600000
+    timeout: 900000
 - scrollUntilVisible:
     element:
       text: ".*HP-TOOL25-END.*"
     direction: DOWN
     speed: 100
     visibilityPercentage: 50
-    timeout: 600000
+    timeout: 900000
 - takeScreenshot: hp2a-with-history-expanded
 - assertVisible:
     id: "chat-message-input"
