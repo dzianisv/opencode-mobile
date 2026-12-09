@@ -14,6 +14,7 @@
       "chat": "チャット",
       "security": "セキュリティ",
       "notifications": "通知",
+      "display": "表示",
       "privacy": "プライバシー",
       "about": "このアプリについて"
     },
@@ -55,6 +56,12 @@
     },
     "notifications": {
       "disabledNotice": "通知がシステム設定でオフになっています。アラートを受け取るには、設定で通知をオンにしてください。"
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "メッセージの日時",
+        "description": "各メッセージの送信日時を表示します"
+      }
     },
     "privacy": {
       "crashReporting": {

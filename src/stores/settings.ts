@@ -14,6 +14,7 @@ interface Settings {
   locale: LocalePreference
   chatDisplayMode: ChatDisplayMode
   chatDisplayHintSeen: boolean
+  showMessageTimestamps: boolean
 }
 
 // chatDisplayMode "compact" here serves the fresh-install path; the explicit
@@ -25,6 +26,7 @@ const DEFAULTS: Settings = {
   locale: "system",
   chatDisplayMode: "compact",
   chatDisplayHintSeen: true,
+  showMessageTimestamps: false,
 }
 
 interface SettingsState extends Settings {
@@ -35,6 +37,7 @@ interface SettingsState extends Settings {
   setLocale: (locale: LocalePreference) => Promise<void>
   setChatDisplayMode: (mode: ChatDisplayMode) => Promise<void>
   dismissChatDisplayHint: () => Promise<void>
+  setShowMessageTimestamps: (show: boolean) => Promise<void>
 }
 
 function snapshot(get: () => SettingsState): Settings {
@@ -44,6 +47,7 @@ function snapshot(get: () => SettingsState): Settings {
     locale: get().locale,
     chatDisplayMode: get().chatDisplayMode,
     chatDisplayHintSeen: get().chatDisplayHintSeen,
+    showMessageTimestamps: get().showMessageTimestamps,
   }
 }
 
@@ -108,5 +112,10 @@ export const useSettings = create<SettingsState>((set, get) => ({
     if (get().chatDisplayHintSeen) return
     set({ chatDisplayHintSeen: true })
     await persist({ ...snapshot(get), chatDisplayHintSeen: true })
+  },
+
+  setShowMessageTimestamps: async (showMessageTimestamps) => {
+    set({ showMessageTimestamps })
+    await persist({ ...snapshot(get), showMessageTimestamps })
   },
 }))
