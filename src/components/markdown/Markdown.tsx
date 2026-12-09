@@ -380,8 +380,8 @@ export function countBlockViews(node: ReactNode): number {
     return 1 + countBlockViews((props.li as ReactNode[]).slice(0, MAX_INITIAL_LIST_ITEMS))
   }
   if (typeof props.code === "string") {
-    const lines = (props.code as string).split("\n").slice(0, MAX_INITIAL_LINES)
-    return 4 + lines.reduce((sum, line) => sum + chunkText(line).length, 0)
+    const totalRows = (props.code as string).split("\n").reduce((sum, line) => sum + chunkText(line).length, 0)
+    return 4 + Math.min(totalRows, MAX_INITIAL_LINES)
   }
   return 1 + countBlockViews(props.children as ReactNode)
 }
@@ -435,16 +435,30 @@ export function Markdown({ children, live }: Props) {
   // window by view budget: the first MAX_INITIAL_VIEWS views mount, each
   // "Show more" tap mounts another window. Lossless (#21): every block
   // stays reachable; Copy paths read raw strings, never this rendering.
-  const costs = useMemo(() => elements.map((element) => countBlockViews(element)), [elements])
-  if (live) liveBlocks.current = elements.length
-  const shown = live ? elements.length : Math.max(windowCount(costs, MAX_INITIAL_VIEWS, windows), Math.min(liveBlocks.current, elements.length))
-  const remaining = elements.length - shown
+  // A single block costlier than the budget (a blockquote wrapping
+  // thousands of paragraphs) flattens into its child blocks as window
+  // units, so no unit can mount an unbounded batch by itself; only such
+  // oversized wrappers lose their wrapper styling.
+  const units = useMemo(() => {
+    const flatten = (nodes: ReactNode[]): ReactNode[] =>
+      nodes.flatMap((node) => {
+        if (countBlockViews(node) <= MAX_INITIAL_VIEWS || !isValidElement(node)) return [node]
+        const kids = (node as ReactElement<{ children?: ReactNode }>).props.children
+        if (!Array.isArray(kids) || kids.length <= 1) return [node]
+        return flatten(kids)
+      })
+    return flatten(elements)
+  }, [elements])
+  const costs = useMemo(() => units.map((unit) => countBlockViews(unit)), [units])
+  if (live) liveBlocks.current = units.length
+  const shown = live ? units.length : Math.max(windowCount(costs, MAX_INITIAL_VIEWS, windows), Math.min(liveBlocks.current, units.length))
+  const remaining = units.length - shown
 
   if (!children?.trim()) return null
 
   return (
     <View style={{ backgroundColor: "transparent" }}>
-      {elements.slice(0, shown)}
+      {units.slice(0, shown)}
       {remaining > 0 && (
         <TouchableOpacity
           style={{ paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}

@@ -12,7 +12,7 @@ name: "DiffView + CodeBlock wrap + bounded large content + mount-batch windows (
 #     diff-view (DiffView).
 #   - Per-Text measure is bounded (src/lib/text-bounds.ts, #335): long
 #     paragraphs/lines split into bounded Texts, and a code block mounts
-#     its first 100 lines plus a "Show more lines (N more)" expand
+#     its first 100 lines plus a "Show more (N more)" expand
 #     affordance.
 #   - Mount-batch view count is bounded (#345): blocks window by a
 #     300-view budget, tables by a 160-cell budget, lists by 30 items, and
@@ -196,7 +196,7 @@ name: "DiffView + CodeBlock wrap + bounded large content + mount-batch windows (
     speed: 80
     centerElement: true
 - assertVisible:
-    text: "Show more lines .*"
+    text: "Show more .*"
 - assertNotVisible:
     text: ".*ZZZ_LARGE_MID_ZZZ.*"
 - assertNotVisible:
@@ -250,11 +250,11 @@ name: "DiffView + CodeBlock wrap + bounded large content + mount-batch windows (
     text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
 - takeScreenshot: diffscroll-S8_large_long_line_chunked
 
-# 18 more taps mount windows 3-20 (lines 201-2,000); the affordance then
+# 19 more taps mount windows 3-21 (rows 201-2,002; line 120 is 3 chunk-rows); the affordance then
 # disappears and the tail marker is present — every line reachable (#21),
 # no single batch larger than one window (#345).
 - repeat:
-    times: 18
+    times: 19
     commands:
       - scrollUntilVisible:
           element:

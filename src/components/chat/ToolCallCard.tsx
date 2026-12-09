@@ -216,20 +216,27 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 }
 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const [descWindows, setDescWindows] = useState(1)
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
   const prompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const descChunks = typeof description === "string" ? chunkText(description) : []
   return (
     <View style={s.detailSection}>
-      {typeof description === "string" &&
-        // Bounded split rendering (issue #335): the description had no cap.
-        // Chunks stack as sibling Texts, so the full description stays
-        // visible while each measure stays bounded.
-        chunkText(description).map((chunk, index) => (
-          <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
-            {chunk}
-          </Text>
-        ))}
+      {/* Bounded split rendering (issue #335): the description had no cap.
+          Chunks stack as sibling Texts, so the full description stays
+          visible while each measure stays bounded. Bounded mount batch
+          (issue #345): chunks window instead of mounting all at once. */}
+      {descChunks.slice(0, MAX_INITIAL_CHUNKS * descWindows).map((chunk, index) => (
+        <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
+          {chunk}
+        </Text>
+      ))}
+      {descChunks.length > MAX_INITIAL_CHUNKS * descWindows && (
+        <TouchableOpacity onPress={() => setDescWindows((w) => w + 1)} testID="tool-task-desc-expand" hitSlop={8}>
+          <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+        </TouchableOpacity>
+      )}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={20}>

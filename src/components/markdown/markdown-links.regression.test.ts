@@ -437,7 +437,7 @@ test("multi-thousand-line fenced block: raw code preserved, initial mount bounde
     .reduce((sum, line) => sum + bounds.chunkText(line).length, 0)
   assert.ok(initialTexts <= bounds.MAX_INITIAL_LINES, `initial mount is ${initialTexts} Texts, over the line window`)
   const src = read("CodeBlock.tsx")
-  assert.ok(src.includes("lines.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock mounts only bounded windows (#345: expand mounts one window per tap, never the whole rest)")
+  assert.ok(src.includes("rows.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock mounts only bounded row windows (#345: expand mounts one window per tap, never the whole rest)")
   assert.ok(src.includes('testID="code-block-expand"'), "CodeBlock offers the expand affordance")
   assert.ok(src.includes("chunkText(line)"), "CodeBlock chunks long lines")
 })
@@ -515,4 +515,28 @@ test("ordinary message mounts whole — windowing never engages below the budget
   const { elements } = renderMarkdown(md)
   const costs = elements.map((el) => countBlockViews(el))
   assert.equal(bounds.windowCount(costs, bounds.MAX_INITIAL_VIEWS, 1), elements.length)
+})
+
+test("oversized single block (2000-paragraph blockquote) flattens into bounded window units (#345)", () => {
+  const md = Array.from({ length: 2000 }, (_, i) => `> Quote paragraph ${i}.`).join("\n>\n")
+  const { elements } = renderMarkdown(md)
+  assert.equal(elements.length, 1, "fixture is one blockquote block")
+  const blockCost = countBlockViews(elements[0])
+  assert.ok(blockCost > bounds.MAX_INITIAL_VIEWS, `blockquote block costs ${blockCost} views, over one window`)
+  // The Markdown component's unit flattening (same rule as Markdown.tsx):
+  // a unit costlier than the budget with element children splits into its
+  // children, so no window unit mounts an unbounded batch by itself.
+  const flatten = (nodes: unknown[]): unknown[] =>
+    nodes.flatMap((node) => {
+      if (countBlockViews(node) <= bounds.MAX_INITIAL_VIEWS || !React.isValidElement(node)) return [node]
+      const kids = (node.props as { children?: unknown }).children
+      if (!Array.isArray(kids) || kids.length <= 1) return [node]
+      return flatten(kids)
+    })
+  const units = flatten(elements)
+  assert.ok(units.length > 100, `blockquote must flatten into many units, got ${units.length}`)
+  const costs = units.map((u) => countBlockViews(u))
+  assert.ok(Math.max(...costs) <= bounds.MAX_INITIAL_VIEWS, "no unit may exceed the window budget")
+  const shown = bounds.windowCount(costs, bounds.MAX_INITIAL_VIEWS, 1)
+  assert.ok(shown < units.length, "initial window must not mount the whole blockquote")
 })

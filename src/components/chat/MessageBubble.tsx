@@ -6,7 +6,7 @@ import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
-import { boundForDisplay, chunkText, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
 
@@ -34,6 +34,7 @@ export const MessageBubble = memo(
   function MessageBubble({ message, parts, isDark, onSelectText, onEdit }: Props) {
     const isUser = message.role === "user"
     const [toolWindows, setToolWindows] = useState(1)
+    const [errorWindows, setErrorWindows] = useState(1)
     // Still streaming (no completion time): render in full — new content
     // arrives incrementally and the user is watching the tail. Completed
     // messages window their mount batch (issue #345).
@@ -177,13 +178,21 @@ export const MessageBubble = memo(
         {message.error?.message && (
           <View style={[s.errorBlock, isDark && s.errorBlockDark]}>
             {/* Bounded split rendering (issue #335): provider error strings
-                can be arbitrarily long; chunks keep each measure bounded
-                while the full error stays visible. */}
-            {chunkText(message.error.message).map((chunk, index) => (
-              <Text key={index} style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
-                {chunk}
-              </Text>
-            ))}
+                can be arbitrarily long; chunks keep each measure bounded.
+                Bounded mount batch (issue #345): chunks window like the
+                other prose surfaces instead of mounting all at once. */}
+            {chunkText(message.error.message)
+              .slice(0, MAX_INITIAL_CHUNKS * errorWindows)
+              .map((chunk, index) => (
+                <Text key={index} style={[s.errorBlockText, isDark && s.errorBlockTextDark]} selectable={Platform.OS === "ios"}>
+                  {chunk}
+                </Text>
+              ))}
+            {chunkText(message.error.message).length > MAX_INITIAL_CHUNKS * errorWindows && (
+              <TouchableOpacity onPress={() => setErrorWindows((w) => w + 1)} testID="error-show-more" hitSlop={8}>
+                <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>Show more</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 

@@ -64,9 +64,9 @@ test("initial render is bounded and expand renders every logical line (issue #21
   const codeBlock = readComponent("markdown/CodeBlock.tsx")
   assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must still split code into logical lines")
   assert.ok(codeBlock.includes("MAX_INITIAL_LINES"), "CodeBlock initial window must use the shared line bound")
-  assert.ok(codeBlock.includes("lines.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock must mount only bounded line windows")
+  assert.ok(codeBlock.includes("rows.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock must mount only bounded row windows")
   assert.ok(codeBlock.includes('testID="code-block-expand"'), "CodeBlock must offer an expand affordance past the initial window")
-  assert.ok(codeBlock.includes("Show more lines (${remaining} more)"), "expand affordance must name the remaining line count")
+  assert.ok(codeBlock.includes("Show more (${remaining} more)"), "expand affordance must name the remaining row count")
   // Issue #345 supersedes the #335 "expand mounts every line" contract:
   // mounting the whole rest in one batch is the -17 mount/detach cost.
   // Each tap mounts one more bounded window; repeated taps still reach
