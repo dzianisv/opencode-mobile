@@ -1497,6 +1497,11 @@ export default function SessionScreen() {
               contentContainerStyle={s.messageList}
               onScroll={handleScroll}
               scrollEventThrottle={100}
+              // Bounded mount batch (issue #345): RN's default mounts 10
+              // rows per batch; with per-row views bounded (text-bounds),
+              // 5 rows keeps the worst-case mount/detach batch near
+              // 5 × MAX_INITIAL_VIEWS instead of twice that.
+              maxToRenderPerBatch={5}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
               // No maintainVisibleContentPosition (#262 round 2): its

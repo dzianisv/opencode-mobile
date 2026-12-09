@@ -12,17 +12,18 @@ interface Props {
 export function ReasoningBlock({ text, isDark }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const [showAll, setShowAll] = useState(false)
+  const [windows, setWindows] = useState(1)
 
   // Bounded measure (issue #335): the expanded reasoning text used to mount
   // as one selectable <Text> of unbounded length — expanding a long
   // reasoning trace was one full-string measure. It now renders as bounded
-  // chunks, at most MAX_INITIAL_CHUNKS initially, with a "Show more"
-  // affordance mounting the rest. Chunking is lossless, so no reasoning
-  // text is ever hidden permanently.
+  // chunks, at most MAX_INITIAL_CHUNKS initially. Bounded mount batch
+  // (issue #345): each "Show more" tap mounts another MAX_INITIAL_CHUNKS
+  // window instead of the whole rest in one batch. Chunking is lossless,
+  // so no reasoning text is ever hidden permanently.
   const chunks = chunkText(text)
-  const visibleChunks = showAll ? chunks : chunks.slice(0, MAX_INITIAL_CHUNKS)
-  const hasMore = chunks.length > MAX_INITIAL_CHUNKS
+  const visibleChunks = chunks.slice(0, MAX_INITIAL_CHUNKS * windows)
+  const hasMore = visibleChunks.length < chunks.length
 
   return (
     <TouchableOpacity
@@ -42,8 +43,8 @@ export function ReasoningBlock({ text, isDark }: Props) {
               {chunk}
             </Text>
           ))}
-          {hasMore && !showAll && (
-            <TouchableOpacity onPress={() => setShowAll(true)} testID="reasoning-show-more" hitSlop={8}>
+          {hasMore && (
+            <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="reasoning-show-more" hitSlop={8}>
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}

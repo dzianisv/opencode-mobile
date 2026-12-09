@@ -1,0 +1,4 @@
+v0.4.31 — Faster opening for very large chats
+
+• Fixed freezes when opening very large chats and big tables.
+• Long messages and tables now open faster, with a tap to expand the rest.

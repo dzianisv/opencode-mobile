@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
-import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_LIST_ITEMS } from "../../lib/text-bounds"
 import { DiffView } from "./DiffView"
 
 const TOOL_ICONS: Record<string, string> = {
@@ -44,7 +44,7 @@ function statusColor(status: string): string {
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
   const out = typeof output === "string" ? output : undefined
-  const [showAllCmd, setShowAllCmd] = useState(false)
+  const [cmdWindows, setCmdWindows] = useState(1)
   // Bounded measure (issue #335): the command used to mount as one
   // unbounded <Text> (a heredoc is one huge measure). It now renders as
   // bounded chunks — the "$ " prompt on the first chunk — with at most
@@ -52,7 +52,7 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
   // the rest. Chunking is lossless; the full command also stays reachable
   // through the message selection sheet.
   const cmdChunks = typeof cmd === "string" ? chunkText(cmd) : []
-  const visibleCmdChunks = showAllCmd ? cmdChunks : cmdChunks.slice(0, MAX_INITIAL_CHUNKS)
+  const visibleCmdChunks = cmdChunks.slice(0, MAX_INITIAL_CHUNKS * cmdWindows)
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
@@ -63,8 +63,8 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
               {chunk}
             </Text>
           ))}
-          {cmdChunks.length > MAX_INITIAL_CHUNKS && !showAllCmd && (
-            <TouchableOpacity onPress={() => setShowAllCmd(true)} testID="tool-bash-cmd-expand" hitSlop={8}>
+          {visibleCmdChunks.length < cmdChunks.length && (
+            <TouchableOpacity onPress={() => setCmdWindows((w) => w + 1)} testID="tool-bash-cmd-expand" hitSlop={8}>
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}
@@ -216,20 +216,27 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 }
 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const [descWindows, setDescWindows] = useState(1)
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
   const prompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
+  const descChunks = typeof description === "string" ? chunkText(description) : []
   return (
     <View style={s.detailSection}>
-      {typeof description === "string" &&
-        // Bounded split rendering (issue #335): the description had no cap.
-        // Chunks stack as sibling Texts, so the full description stays
-        // visible while each measure stays bounded.
-        chunkText(description).map((chunk, index) => (
-          <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
-            {chunk}
-          </Text>
-        ))}
+      {/* Bounded split rendering (issue #335): the description had no cap.
+          Chunks stack as sibling Texts, so the full description stays
+          visible while each measure stays bounded. Bounded mount batch
+          (issue #345): chunks window instead of mounting all at once. */}
+      {descChunks.slice(0, MAX_INITIAL_CHUNKS * descWindows).map((chunk, index) => (
+        <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
+          {chunk}
+        </Text>
+      ))}
+      {descChunks.length > MAX_INITIAL_CHUNKS * descWindows && (
+        <TouchableOpacity onPress={() => setDescWindows((w) => w + 1)} testID="tool-task-desc-expand" hitSlop={8}>
+          <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+        </TouchableOpacity>
+      )}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <Text style={[s.codePre, isDark && s.codePteDark]} selectable numberOfLines={20}>
@@ -242,11 +249,15 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const [windows, setWindows] = useState(1)
   const todos = typeof input === "object" && input !== null ? (input as Record<string, unknown>).todos : undefined
   if (!Array.isArray(todos)) return null
+  // Bounded mount batch (issue #345): todo count is server-controlled; rows
+  // mount in windows instead of all at once on card expand.
+  const visible = todos.slice(0, MAX_INITIAL_LIST_ITEMS * windows)
   return (
     <View style={s.detailSection}>
-      {todos.map((t, i) => {
+      {visible.map((t, i) => {
         const item = t as Record<string, unknown>
         const done = item.status === "completed"
         return (
@@ -262,6 +273,11 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
           </View>
         )
       })}
+      {visible.length < todos.length && (
+        <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="todos-show-more" hitSlop={8}>
+          <Text style={[s.showMore, isDark && s.showMoreDark]}>{`Show more (${todos.length - visible.length} more)`}</Text>
+        </TouchableOpacity>
+      )}
     </View>
   )
 }
