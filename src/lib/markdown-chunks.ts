@@ -103,11 +103,17 @@ export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CH
     const closesFence = fence ? isFenceClose(lineBody, fence) : false
     // Normalize an over-long fence open line to its bounded reopen form
     // so the first chunk carries the same bounded line every reopen
-    // does (the truncated info tail is not code content).
+    // does (the truncated info tail is not code content). Likewise an
+    // over-long close line (marker run past the cap) is emitted as the
+    // bounded marker: hard-splitting it would leave a close-then-reopen
+    // artifact in the chunk, and the bounded marker closes the bounded
+    // reopen fence exactly.
     const rawLine =
       opensFence && lineBody.length > opensFence.openLine.length
         ? opensFence.openLine + (rawInputLine.endsWith("\n") ? "\n" : "")
-        : rawInputLine
+        : closesFence && fence && lineBody.length > fence.marker.length + 3
+          ? fence.marker + (rawInputLine.endsWith("\n") ? "\n" : "")
+          : rawInputLine
 
     // Preference (1): blank-line boundary outside fences past 64 Ki.
     if (isBlank && !fence && chunk.length >= BLANK_SPLIT_MIN && chunk.length + rawLine.length <= limit()) {
