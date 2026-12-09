@@ -1808,7 +1808,9 @@ export default function SessionScreen() {
               // Bounded mount batch (issue #345): RN's default mounts 10
               // rows per batch; with per-row views bounded (text-bounds),
               // 5 rows keeps the worst-case mount/detach batch near
-              // 5 × MAX_INITIAL_VIEWS instead of twice that.
+              // 5 × MAX_INITIAL_VIEWS instead of twice that. Composed
+              // with the #331 mounted-window bound below (windowSize 7):
+              // the tighter batch (5) replaces #331's 10.
               maxToRenderPerBatch={5}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
@@ -1818,7 +1820,6 @@ export default function SessionScreen() {
               // viewports keeps scroll smooth with a third of the
               // mounted cells.
               windowSize={7}
-              maxToRenderPerBatch={10}
               // No maintainVisibleContentPosition (#262 round 2): its
               // pending-scroll freeze + native anchor shifts feed the
               // window-update cascade. Insert-jump compensation is the

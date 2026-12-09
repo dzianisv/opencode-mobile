@@ -125,7 +125,7 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark]}>
-          {cmdChunks.slice(0, visibleCmdChunks).map((chunk, index) => (
+          {visibleCmdChunks.map((chunk, index) => (
             <Text key={index} style={[s.codePre, isDark && s.codePteDark]} selectable>
               {index === 0 ? <Text style={s.codePrompt}>$ </Text> : null}
               {chunk}
