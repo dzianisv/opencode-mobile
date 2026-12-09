@@ -5,9 +5,12 @@ import { useTranslation } from "react-i18next"
 import { Markdown, LinkifiedText } from "../markdown"
 import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
+import { ActivityGroup } from "./ActivityGroup"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
 import { formatSize } from "../../lib/part-caps"
+import { activityPresentation, summarizeActivity, type ChatDisplayMode } from "../../lib/chat-activity-group"
+import { StubRow } from "./StubRow"
 import { formatMessageTimestamp } from "../../lib/message-timestamp"
 import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 
@@ -38,44 +41,15 @@ interface Props {
   onLoadPart?: (messageID: string, partID: string) => void
   onLoadMessage?: (messageID: string) => void
   couldntLoad?: Record<string, boolean>
-}
-
-// Stub / placeholder row (#331 §2.5): preview is rendered by the caller;
-// this row carries the "not loaded" note, the Load action, and a
-// couldn't-load note after a failed hydration.
-function StubRow({
-  part,
-  isDark,
-  onLoad,
-  couldntLoad,
-}: {
-  part: Part
-  isDark: boolean
-  onLoad?: (partID: string) => void
-  couldntLoad?: boolean
-}) {
-  const { t } = useTranslation()
-  const trunc = part.truncated
-  if (!trunc) return null
-  const label =
-    part.type === "file"
-      ? t("session.imageTooLarge", { size: formatSize(trunc.originalBytes) })
-      : t("session.partStub", { size: formatSize(trunc.originalBytes) })
-  return (
-    <View testID={`part-stub-${part.id}`} style={[s.stubRow, isDark && s.stubRowDark]}>
-      <Text style={[s.stubText, isDark && s.stubTextDark]}>
-        {part.type === "file" && part.filename ? `${part.filename} — ${label}` : label}
-      </Text>
-      {onLoad && (
-        <TouchableOpacity onPress={() => onLoad(part.id)} hitSlop={8} testID={`part-load-${part.id}`}>
-          <Text style={s.loadText}>{t("session.loadPart")}</Text>
-        </TouchableOpacity>
-      )}
-      {couldntLoad && (
-        <Text style={[s.stubText, isDark && s.stubTextDark]}>{t("session.couldntLoadPart")}</Text>
-      )}
-    </View>
-  )
+  // Chat display mode (issue #320). "full" is the pre-#320 rendering,
+  // untouched; "compact" folds >= 3 activity parts into one group row;
+  // "messages" folds >= 1 into a chip. Defaults to "full" so callers that
+  // do not pass a mode (the demo screen) render exactly as before.
+  displayMode?: ChatDisplayMode
+  // Activity-group expansion, owned by the session screen in a set keyed by
+  // message id so it survives FlatList cell recycling (issue #320).
+  activityExpanded?: boolean
+  onToggleActivity?: (messageID: string) => void
 }
 
 // TODO: Replace with streamdown-rn once React 19 types PR lands - it has
@@ -94,6 +68,9 @@ export const MessageBubble = memo(
     onLoadPart,
     onLoadMessage,
     couldntLoad,
+    displayMode = "full",
+    activityExpanded = false,
+    onToggleActivity,
   }: Props) {
     const { t } = useTranslation()
     const isUser = message.role === "user"
@@ -117,6 +94,14 @@ export const MessageBubble = memo(
     // in one commit. Completed messages mount MAX_INITIAL_TOOL_CARDS
     // initially; each "Show more" tap mounts another window.
     const visibleTools = live ? toolParts : toolParts.slice(0, MAX_INITIAL_TOOL_CARDS * toolWindows)
+    // Chat display mode (issue #320): how this message's activity renders.
+    // "direct" is the pre-#320 layout below (reasoning block above the text,
+    // one card per tool) — Full mode always takes it, Compact takes it for
+    // 1-2 activity parts. "group"/"chip" fold reasoning + tools into an
+    // ActivityGroup below the text. User messages never group.
+    const presentation = isUser ? "direct" : activityPresentation(displayMode, summarizeActivity(parts).count)
+    const reasoning = reasoningParts.map((p) => p.text ?? "").join("")
+    const grouped = presentation === "group" || presentation === "chip"
 
     const loadFull = onLoadFull ? (partID: string) => onLoadFull(message.id, partID) : undefined
     const loadPart = onLoadPart ? (partID: string) => onLoadPart(message.id, partID) : undefined
@@ -216,8 +201,11 @@ export const MessageBubble = memo(
           <StubRow key={fp.id} part={fp} isDark={isDark} onLoad={loadPart} couldntLoad={!!couldntLoad?.[fp.id]} />
         ))}
 
-        {/* Reasoning (collapsible, per part) */}
-        {reasoningParts.map((part) =>
+        {/* Reasoning (collapsible, per part). In grouped modes reasoning
+            renders inside the ActivityGroup below the text (issue #320),
+            per part there too so stub/truncation affordances survive. */}
+        {!grouped &&
+          reasoningParts.map((part) =>
           part.truncated?.stub ? (
             <View key={part.id}>
               {!!part.text && <ReasoningBlock text={part.text} isDark={isDark} />}
@@ -233,7 +221,7 @@ export const MessageBubble = memo(
               onLoadFull={loadFull}
             />
           ),
-        )}
+          )}
 
         {/* Message text (per part, #331 §3) */}
         {textParts.map((part) => {
@@ -292,21 +280,45 @@ export const MessageBubble = memo(
           )
         })}
 
-        {/* Tool calls */}
-        {visibleTools.map((tool) => (
-          <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? loadPart : loadFull} />
-        ))}
-        {visibleTools.length < toolParts.length && (
-          <TouchableOpacity
-            style={s.toolShowMore}
-            onPress={() => setToolWindows((w) => w + 1)}
-            testID="tool-cards-show-more"
-            hitSlop={8}
-          >
-            <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
-              {`Show more tool calls (${toolParts.length - visibleTools.length} more)`}
-            </Text>
-          </TouchableOpacity>
+        {/* Tool calls. Grouped modes fold reasoning + tools into one
+            ActivityGroup (issue #320); the direct path is the #331
+            per-card rendering with hydration affordances. Grouped
+            rendering threads the same affordances through (#331 §2.5):
+            stub tools load via loadPart, truncated tools/reasoning via
+            loadFull, exactly as in direct mode. */}
+        {grouped ? (
+          <ActivityGroup
+            parts={parts}
+            reasoning={reasoning}
+            reasoningParts={reasoningParts}
+            toolParts={toolParts}
+            isDark={isDark}
+            variant={presentation === "chip" ? "chip" : "group"}
+            expanded={activityExpanded}
+            onToggle={() => onToggleActivity?.(message.id)}
+            live={live}
+            onLoadFull={loadFull}
+            onLoadPart={loadPart}
+            couldntLoad={couldntLoad}
+          />
+        ) : (
+          <>
+            {visibleTools.map((tool) => (
+              <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? loadPart : loadFull} />
+            ))}
+            {visibleTools.length < toolParts.length && (
+              <TouchableOpacity
+                style={s.toolShowMore}
+                onPress={() => setToolWindows((w) => w + 1)}
+                testID="tool-cards-show-more"
+                hitSlop={8}
+              >
+                <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
+                  {`Show more tool calls (${toolParts.length - visibleTools.length} more)`}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </>
         )}
 
         {/* Parts dropped by the per-message cap (#331 §2.5) */}
@@ -379,6 +391,12 @@ export const MessageBubble = memo(
     if (prev.onLoadPart !== next.onLoadPart) return false
     if (prev.onLoadMessage !== next.onLoadMessage) return false
     if (prev.couldntLoad !== next.couldntLoad) return false
+    // Chat display mode + group expansion (issue #320): a mode switch or a
+    // group toggle must re-render even when parts are unchanged. The group
+    // summary itself derives from parts, covered by the sweep below.
+    if ((prev.displayMode ?? "full") !== (next.displayMode ?? "full")) return false
+    if (!!prev.activityExpanded !== !!next.activityExpanded) return false
+    if (prev.onToggleActivity !== next.onToggleActivity) return false
     if (prev.parts.length !== next.parts.length) return false
     for (let i = 0; i < prev.parts.length; i++) {
       if (prev.parts[i] !== next.parts[i]) return false

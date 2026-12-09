@@ -96,6 +96,9 @@ export enum AnalyticsEvent {
   DemoCompleted = "demo_completed",
   /** User tapped "Connect your own server" on the demo's CTA card. */
   DemoExitedToConnect = "demo_exited_to_connect",
+  /** User changed the chat display mode (Settings picker or the one-time
+   *  hint's "Try Compact"). Always paired with `from`/`to` mode enums. */
+  ChatDisplayModeChanged = "chat_display_mode_changed",
 }
 
 /** Where a connection test/failure was initiated from. The activation funnel

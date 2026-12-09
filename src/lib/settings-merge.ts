@@ -23,3 +23,44 @@ export function mergeStoredSettings<T extends { notifications: Record<string, bo
     notifications: { ...defaults.notifications, ...parsed.notifications },
   }
 }
+
+export type ChatDisplayMode = "full" | "compact" | "messages"
+
+const CHAT_DISPLAY_MODES: readonly ChatDisplayMode[] = ["full", "compact", "messages"]
+
+export interface ChatDisplayResolution {
+  chatDisplayMode: ChatDisplayMode
+  chatDisplayHintSeen: boolean
+  /** True when load() must write the resolved values back immediately. */
+  persistNow: boolean
+}
+
+/**
+ * Dual default for the chat display mode (issue #320, PRD §4): one DEFAULTS
+ * object cannot yield two defaults through the merge, so load() resolves the
+ * mode explicitly from what was stored:
+ * - no stored settings at all (fresh install) -> "compact", hint already
+ *   seen (fresh installs never see the hint), persisted immediately;
+ * - stored settings without a valid chatDisplayMode key (existing install
+ *   upgrading) -> "full" (no surprise change) with the one-time hint armed
+ *   (chatDisplayHintSeen = false), both persisted immediately so the armed
+ *   state survives an unrelated settings write before the first session open;
+ * - a stored chatDisplayMode -> that value wins; the hint shows only when a
+ *   stored chatDisplayHintSeen === false armed it.
+ */
+export function resolveChatDisplay(
+  parsed: { chatDisplayMode?: unknown; chatDisplayHintSeen?: unknown } | null,
+): ChatDisplayResolution {
+  if (parsed === null) {
+    return { chatDisplayMode: "compact", chatDisplayHintSeen: true, persistNow: true }
+  }
+  const stored = parsed.chatDisplayMode
+  if (typeof stored === "string" && (CHAT_DISPLAY_MODES as readonly string[]).includes(stored)) {
+    return {
+      chatDisplayMode: stored as ChatDisplayMode,
+      chatDisplayHintSeen: parsed.chatDisplayHintSeen !== false,
+      persistNow: false,
+    }
+  }
+  return { chatDisplayMode: "full", chatDisplayHintSeen: false, persistNow: true }
+}
