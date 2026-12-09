@@ -68,7 +68,7 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
 - waitForAnimationToEnd:
     timeout: 30000
 - repeat:
-    times: 20
+    times: 6
     commands:
       - tapOn:
           id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
@@ -76,7 +76,7 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
       - extendedWaitUntil:
           notVisible:
             id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
-          timeout: 60000
+          timeout: 180000
           optional: true
 - extendedWaitUntil:
     visible:

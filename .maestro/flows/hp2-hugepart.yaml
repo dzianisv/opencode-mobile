@@ -47,11 +47,36 @@ name: HP2 - 100MiB tool part + Load full target hydration
 - takeScreenshot: hp2-hugepart-expanded
 # Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
 # stays truncated at 100 MiB, BEGIN/END must remain reachable.
-- scrollUntilVisible:
-    element:
+# Seek hardening (run 48254713593): the single speed-40 / 100%-visibility
+# seek overshot the small Load-full row under the windowed list
+# (maxToRenderPerBatch 5) and pinned at the list top. Settle first, seek
+# slowly at 50% visibility, and recover overshoot in either direction
+# with bounded optional passes.
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-hugepart-tHUGE"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-hugepart-tHUGE"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+- extendedWaitUntil:
+    visible:
       id: "part-load-full-hp-hugepart-tHUGE"
-    direction: UP
-    timeout: 120000
+    timeout: 60000
 - tapOn:
     id: "part-load-full-hp-hugepart-tHUGE"
 - extendedWaitUntil:
