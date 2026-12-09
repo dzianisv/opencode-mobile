@@ -1,0 +1,5 @@
+v0.4.30 — Freeze fix and steadier streaming
+
+• Fixed a freeze when opening very large messages.
+• Live replies now stream more reliably on unstable connections.
+• The F-Droid build now matches the app's rotation settings.
