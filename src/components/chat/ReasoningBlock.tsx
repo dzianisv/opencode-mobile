@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { formatSize } from "../../lib/part-caps"
-import { chunkText } from "../../lib/text-bounds"
+import { chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 import type { Part } from "../../lib/sdk"
 
 interface Props {
@@ -22,14 +22,28 @@ export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: 
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const [visible, setVisible] = useState(STEP)
+  const [mountedChunks, setMountedChunks] = useState(MAX_INITIAL_CHUNKS)
 
   useEffect(() => {
     setVisible(STEP)
+    setMountedChunks(MAX_INITIAL_CHUNKS)
   }, [partID])
 
-  const headChars = truncated && !truncated.stub ? truncated.headChars : undefined
-  const crossedHead = headChars !== undefined && visible > headChars
+  // Composed bounds (#331 + #345): the 32 Ki reveal window decides how
+  // much text is eligible; inside it, chunks mount in windows of
+  // MAX_INITIAL_CHUNKS so one tap never mounts an unbounded batch of
+  // chunk Texts (the mount/detach cost behind Sentry
+  // OPENCODE-MOBILE-17). Chunking is lossless, so no reasoning text is
+  // ever hidden permanently.
   const shown = text.slice(0, visible)
+  const chunks = chunkText(shown)
+  const visibleChunks = chunks.slice(0, mountedChunks)
+  const mountedChars = visibleChunks.reduce((sum, chunk) => sum + chunk.length, 0)
+  const hasMoreChunks = mountedChunks < chunks.length
+
+  const headChars = truncated && !truncated.stub ? truncated.headChars : undefined
+  const crossedHead = headChars !== undefined && mountedChars > headChars
+  const fullyMounted = visible >= text.length && !hasMoreChunks
 
   return (
     <View style={[s.block, isDark && s.blockDark]}>
@@ -44,15 +58,15 @@ export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: 
         <>
           {/* Bounded measure (#335) inside the #331 reveal window: the
               revealed text renders as lossless chunks so no single Text
-              measures more than MAX_TEXT_CHARS. */}
+              measures more than MAX_TEXT_CHARS, windowed per #345. */}
           <View style={s.textWrap}>
-            {chunkText(shown).map((chunk, index) => (
+            {visibleChunks.map((chunk, index) => (
               <Text key={index} style={[s.text, isDark && s.textDark]} selectable>
                 {chunk}
               </Text>
             ))}
           </View>
-          {truncated && (crossedHead || visible >= text.length) && (
+          {truncated && (crossedHead || fullyMounted) && (
             <View testID={partID ? `part-truncated-${partID}` : undefined} style={s.marker}>
               <Text style={[s.markerText, isDark && s.markerTextDark]}>
                 {t("session.partTruncated", { size: formatSize(truncated.originalBytes) })}
@@ -64,9 +78,16 @@ export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: 
               )}
             </View>
           )}
-          {visible < text.length && (
+          {(hasMoreChunks || visible < text.length) && (
             <TouchableOpacity
-              onPress={() => setVisible((n) => n + STEP)}
+              onPress={() => {
+                if (hasMoreChunks) {
+                  setMountedChunks((n) => n + MAX_INITIAL_CHUNKS)
+                } else {
+                  setVisible((n) => n + STEP)
+                  setMountedChunks((n) => n + MAX_INITIAL_CHUNKS)
+                }
+              }}
               hitSlop={8}
               testID={partID ? `reasoning-show-more-${partID}` : "reasoning-show-more"}
             >

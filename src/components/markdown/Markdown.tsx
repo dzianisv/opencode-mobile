@@ -3,12 +3,15 @@ import { View, Text, TouchableOpacity, useColorScheme, Platform, type ImageStyle
 import { useMarkdown, Renderer } from "react-native-marked"
 import { useTranslation } from "react-i18next"
 import { CodeBlock } from "./CodeBlock"
+import { BoundedList } from "./BoundedList"
+import { BoundedTable } from "./BoundedTable"
 import { MarkdownImage } from "./MarkdownImage"
 import { extractSingleUrl, openLink, splitTextWithUrls } from "./links"
 import { splitMarkdownChunks } from "../../lib/markdown-chunks"
 import { formatSize } from "../../lib/part-caps"
 import type { Part } from "../../lib/sdk"
-import { chunkText, MAX_TEXT_CHARS } from "../../lib/text-bounds"
+import { chunkText, MAX_INITIAL_VIEWS, MAX_TEXT_CHARS, windowCount } from "../../lib/text-bounds"
+import { countBlockViews } from "./count-views"
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
 // text node it produces (text/strong/em/del/heading/codespan). On Android,
@@ -168,6 +171,19 @@ export class CustomRenderer extends Renderer {
         <CodeBlock code={text} language={language} copyMarker={this.copyMarker} />
       </View>
     )
+  }
+
+  // Bounded table/list rendering (issue #345): the base Renderer's
+  // MDTable/MDList mount every row/item eagerly, so one table or list block
+  // alone can mount thousands of views in a single commit — the
+  // mount/detach batch behind Sentry OPENCODE-MOBILE-17. BoundedTable /
+  // BoundedList window the count with expand affordances (lossless, #21).
+  table(header: ReactNode[][], rows: ReactNode[][][], tableStyle?: ViewStyle, rowStyle?: ViewStyle, cellStyle?: ViewStyle) {
+    return <BoundedTable key={this.getKey()} header={header} rows={rows} tableStyle={tableStyle} rowStyle={rowStyle} cellStyle={cellStyle} />
+  }
+
+  list(ordered: boolean, li: ReactNode[], listStyle?: ViewStyle, textStyle?: TextStyle, startIndex?: number) {
+    return <BoundedList key={this.getKey()} ordered={ordered} li={li} listStyle={listStyle} textStyle={textStyle} startIndex={startIndex} />
   }
 
   text(text: string | ReactNode[], styles?: TextStyle): ReactNode {
@@ -345,8 +361,18 @@ export const darkTheme = {
   hr: { ...lightTheme.hr, backgroundColor: "#2a2a2a" },
 }
 
+// Re-exported so the regression tests drive the real counter the
+// windowing below uses (implementation: ./count-views).
+export { countBlockViews } from "./count-views"
+
 interface Props {
   children: string
+  // True while the message is still streaming. A live message renders in
+  // full: generation-rate commits add a few views each, and windowing the
+  // tail the user is watching would hide it. The mount-batch risk (#345)
+  // is a completed message mounting/recycling at once, which the windows
+  // below bound.
+  live?: boolean
   // Byte-bound truncation affordance (#331 §3): when the part was
   // truncated, the head renders as markdown, then a marker row with a
   // Load-full action, then the retained tail as plain text.
@@ -366,11 +392,15 @@ function MarkdownChunk({
   theme,
   isDark,
   copyMarker,
+  live,
+  resetKey,
 }: {
   text: string
   theme: typeof lightTheme
   isDark: boolean
   copyMarker?: string
+  live?: boolean
+  resetKey?: string
 }) {
   // Scoping the renderer to `text` restarts the key counter per parse, so
   // keys are deterministic (and stable) for a given value, while
@@ -382,7 +412,66 @@ function MarkdownChunk({
     styles: theme,
     colorScheme: isDark ? "dark" : "light",
   })
-  return <>{elements}</>
+  const [windows, setWindows] = useState(1)
+  // Units shown while live stay shown when the stream completes, so the
+  // content the user just watched arrive never collapses under them. A
+  // later remount (list recycle) starts windowed again.
+  const liveUnits = useRef(0)
+
+  useEffect(() => {
+    setWindows(1)
+    liveUnits.current = 0
+  }, [resetKey])
+
+  // Bounded mount batch (issue #345, Sentry OPENCODE-MOBILE-17) inside
+  // this byte-capped chunk (#331): every block used to mount in one
+  // commit — 2,000 paragraphs mounted 6,000 views at once, and detaching
+  // the row cost the same batch. Blocks now window by view budget: the
+  // first MAX_INITIAL_VIEWS views mount, each "Show more" tap mounts
+  // another window. Lossless (#21): every block stays reachable; Copy
+  // paths read raw strings, never this rendering. A single block
+  // costlier than the budget (a blockquote wrapping thousands of
+  // paragraphs) flattens into its child blocks as window units, so no
+  // unit can mount an unbounded batch by itself; only such oversized
+  // wrappers lose their wrapper styling.
+  const units = useMemo(() => {
+    const flatten = (nodes: ReactNode[]): ReactNode[] =>
+      nodes.flatMap((node) => {
+        if (countBlockViews(node) <= MAX_INITIAL_VIEWS) return [node]
+        // Nested arrays (a paragraph's bounded Text bins arrive as one
+        // array child) split into their items.
+        if (Array.isArray(node)) return flatten(node)
+        if (!isValidElement(node)) return [node]
+        const kids = (node as ReactElement<{ children?: ReactNode }>).props.children
+        if (Array.isArray(kids) && kids.length > 1) return flatten(kids)
+        // Descend single-child wrapper chains (a paragraph wrapping its
+        // bounded Text bins) until a splittable level is found.
+        if (isValidElement(kids)) return flatten([kids])
+        if (Array.isArray(kids) && kids.length === 1) return flatten(kids)
+        return [node]
+      })
+    return flatten(elements)
+  }, [elements])
+  const costs = useMemo(() => units.map((unit) => countBlockViews(unit)), [units])
+  if (live) liveUnits.current = units.length
+  const shownUnits = live ? units.length : Math.max(windowCount(costs, MAX_INITIAL_VIEWS, windows), Math.min(liveUnits.current, units.length))
+  const remainingUnits = units.length - shownUnits
+
+  return (
+    <>
+      {units.slice(0, shownUnits)}
+      {remainingUnits > 0 && (
+        <TouchableOpacity
+          style={{ paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
+          onPress={() => setWindows((w) => w + 1)}
+          testID="markdown-show-more"
+          hitSlop={8}
+        >
+          <Text style={{ fontSize: 12, color: isDark ? "#a78bfa" : "#8b5cf6", fontWeight: "600" }}>Show more</Text>
+        </TouchableOpacity>
+      )}
+    </>
+  )
 }
 
 // 32 Ki chunks (design cap is <=128 Ki): first-chunk parse+render is
@@ -396,13 +485,28 @@ const TAIL_LINE_STEP = 40
 function TailText({ text, theme, partID }: { text: string; theme: typeof lightTheme; partID?: string }) {
   const { t } = useTranslation()
   const [visibleLines, setVisibleLines] = useState(TAIL_LINE_STEP)
+  const [mountedRows, setMountedRows] = useState(TAIL_LINE_STEP)
   const lines = text.split("\n")
   const shown = lines.slice(lines.length - visibleLines)
+  // Bounded mount batch (#345) inside the #331 tail window: rows
+  // (line × chunk) mount from the end in batches of TAIL_LINE_STEP, so a
+  // retained mega-line cannot mount hundreds of chunk Texts in one
+  // commit. The tail's end is always in the first batch.
+  const rows = shown.flatMap((line, idx) => chunkText(line).map((chunk, chunkIdx) => ({ chunk, idx, chunkIdx })))
+  const mounted = rows.slice(rows.length - mountedRows)
+  const hasMoreRows = rows.length > mountedRows
   return (
     <View>
-      {lines.length > visibleLines && (
+      {(lines.length > visibleLines || hasMoreRows) && (
         <TouchableOpacity
-          onPress={() => setVisibleLines((n) => n + TAIL_LINE_STEP)}
+          onPress={() => {
+            if (hasMoreRows) {
+              setMountedRows((n) => n + TAIL_LINE_STEP)
+            } else {
+              setVisibleLines((n) => n + TAIL_LINE_STEP)
+              setMountedRows((n) => n + TAIL_LINE_STEP)
+            }
+          }}
           hitSlop={8}
           testID={partID ? `markdown-tail-more-${partID}` : undefined}
         >
@@ -411,21 +515,19 @@ function TailText({ text, theme, partID }: { text: string; theme: typeof lightTh
           </Text>
         </TouchableOpacity>
       )}
-      {shown.map((line, idx) =>
+      {mounted.map(({ chunk, idx, chunkIdx }) => (
         // Bounded measure (#335) inside the #331 tail window: each line
         // renders as lossless chunks so no single Text measures more
         // than MAX_TEXT_CHARS, however long the retained line is.
-        chunkText(line).map((chunk, chunkIdx) => (
-          <Text key={`${idx}-${chunkIdx}`} style={theme.text} selectable={Platform.OS === "ios"}>
-            {chunk.length > 0 ? chunk : " "}
-          </Text>
-        )),
-      )}
+        <Text key={`${idx}-${chunkIdx}`} style={theme.text} selectable={Platform.OS === "ios"}>
+          {chunk.length > 0 ? chunk : " "}
+        </Text>
+      ))}
     </View>
   )
 }
 
-export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
+export function Markdown({ children, truncated, partID, onLoadFull, live }: Props) {
   const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const theme = isDark ? darkTheme : lightTheme
@@ -445,6 +547,7 @@ export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
   const signature = `${partID ?? ""}:${truncated?.originalBytes ?? 0}:${truncated?.headChars ?? -1}:${truncated?.stub ? 1 : 0}`
   const signatureRef = useRef(signature)
   const chunkCountRef = useRef(chunks.length)
+  const liveChunks = useRef(0)
 
   useEffect(() => {
     if (signatureRef.current !== signature) {
@@ -466,18 +569,23 @@ export function Markdown({ children, truncated, partID, onLoadFull }: Props) {
   if (!text.trim() && !truncated) return null
 
   const copyMarker = truncated ? t("session.partTruncatedCopy", { size: formatSize(truncated.originalBytes) }) : undefined
-  const shown = chunks.slice(0, Math.max(1, visible))
+  // Live retention (#345): chunks shown while streaming stay shown when
+  // the stream completes; the follow-mode reveal above covers callers
+  // that do not pass `live`.
+  if (live) liveChunks.current = chunks.length
+  const shownCount = live ? chunks.length : Math.max(Math.max(1, visible), Math.min(liveChunks.current, chunks.length))
+  const shown = chunks.slice(0, shownCount)
 
   return (
     <View style={{ backgroundColor: "transparent" }}>
       {shown.map((chunk, i) => (
-        <MarkdownChunk key={i} text={chunk} theme={theme} isDark={isDark} copyMarker={copyMarker} />
+        <MarkdownChunk key={i} text={chunk} theme={theme} isDark={isDark} copyMarker={copyMarker} live={live} resetKey={signature} />
       ))}
-      {visible < chunks.length && (
+      {shownCount < chunks.length && (
         <TouchableOpacity
           onPress={() => {
             followRef.current = false
-            setVisible((n) => n + 1)
+            setVisible(shownCount + 1)
           }}
           hitSlop={8}
           testID={partID ? `markdown-show-more-${partID}` : undefined}

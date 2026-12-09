@@ -14,11 +14,17 @@ interface Props {
   copyMarker?: string
 }
 
-// Render caps, composed (#331 §3 + #335): the initial window mounts at
-// most MAX_INITIAL_LINES lines (#335's bounded first measure), then each
-// tap reveals LINE_STEP more (#331's stepped window — a 128 Ki markdown
-// chunk can hold ~100k short lines, and mounting them all at once is
-// the hang both caps prevent). Every line stays reachable and Copy
+// Render caps, composed (#331 §3 + #335 + #345): the line window reveals
+// MAX_INITIAL_LINES lines initially, then LINE_STEP more per line-step
+// tap (#331's stepped window — a 128 Ki markdown chunk can hold ~100k
+// short lines, and mounting them all at once is the hang both caps
+// prevent). Inside the revealed lines, rows (line × chunk) mount in
+// windows of MAX_INITIAL_LINES (#345's bounded mount batch — windowing
+// by lines alone would still mount a 1M-char line's 500 chunk Texts in
+// one batch). A tap first mounts the next row window; only when every
+// revealed row is mounted does it step the line window, and the row
+// window advances by at most one window with it, so no tap mounts more
+// than MAX_INITIAL_LINES new rows. Every line stays reachable and Copy
 // returns the raw string, so no line is ever permanently truncated.
 const LINE_STEP = 400
 
@@ -27,10 +33,12 @@ export function CodeBlock({ code, language, copyMarker }: Props) {
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
   const [visibleLines, setVisibleLines] = useState(MAX_INITIAL_LINES)
+  const [windows, setWindows] = useState(1)
   const sel = wideTextSelection(Platform.OS)
 
   useEffect(() => {
     setVisibleLines(MAX_INITIAL_LINES)
+    setWindows(1)
   }, [code])
 
   // Cosmetic wrapping: one Text per logical line, so indentation survives and a
@@ -45,6 +53,9 @@ export function CodeBlock({ code, language, copyMarker }: Props) {
   // huge measure; chunking only splits the measure, never the content.
   const lines = code.split("\n")
   const shown = lines.slice(0, visibleLines)
+  const rows = shown.flatMap((line, idx) => chunkText(line).map((chunk, chunkIdx) => ({ chunk, idx, chunkIdx })))
+  const visibleRows = rows.slice(0, MAX_INITIAL_LINES * windows)
+  const remaining = rows.length - visibleRows.length
 
   const copy = async () => {
     try {
@@ -63,27 +74,32 @@ export function CodeBlock({ code, language, copyMarker }: Props) {
         </TouchableOpacity>
       </View>
       <View style={styles.codeBody} testID="code-block-body">
-        {shown.map((line, idx) =>
+        {visibleRows.map(({ chunk, idx, chunkIdx }) => (
           // An empty Text collapses to zero height, which would eat blank lines
           // and make pasted-vs-displayed line counts disagree. chunkText("")
           // is [""], so the blank-line rule below covers empty lines; a line
           // longer than the per-Text cap stacks its chunks as sibling Texts
           // with the same style, so the line still folds inside the block.
-          chunkText(line).map((chunk, chunkIdx) => (
-            <Text key={`${idx}-${chunkIdx}`} style={[styles.code, isDark && styles.codeDark]} selectable={sel.selectable}>
-              {chunk.length > 0 ? chunk : " "}
-            </Text>
-          )),
-        )}
-        {lines.length > visibleLines && (
+          <Text key={`${idx}-${chunkIdx}`} style={[styles.code, isDark && styles.codeDark]} selectable={sel.selectable}>
+            {chunk.length > 0 ? chunk : " "}
+          </Text>
+        ))}
+        {(remaining > 0 || lines.length > visibleLines) && (
           <TouchableOpacity
-            onPress={() => setVisibleLines((n) => n + LINE_STEP)}
+            onPress={() => {
+              if (remaining > 0) {
+                setWindows((w) => w + 1)
+              } else {
+                setVisibleLines((n) => n + LINE_STEP)
+                setWindows(Math.floor(rows.length / MAX_INITIAL_LINES) + 1)
+              }
+            }}
             hitSlop={8}
             style={styles.showMore}
             testID="code-block-expand"
           >
             <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>
-              {`${t("session.showMore")} (${shown.length}/${lines.length})`}
+              {remaining > 0 ? `Show more (${remaining} more)` : `${t("session.showMore")} (${shown.length}/${lines.length})`}
             </Text>
           </TouchableOpacity>
         )}

@@ -60,17 +60,26 @@ test("initial render is bounded and expand renders every logical line (issue #21
   // diff lines. Issue #21's guarantee survives as "no PERMANENT
   // truncation": the expand affordance must exist and render every line,
   // and chunking must be lossless split rendering (proven for chunkText in
-  // src/lib/scroll-config.test.ts), never a silent drop. Composed with
-  // #331 §3: expansion is stepped (+400 lines per tap) instead of
-  // mounting every line in one tap, and the label names shown/total.
+  // src/lib/scroll-config.test.ts), never a silent drop. Composed
+  // (#331 §3 + #345): the line window steps +400 lines per line-step
+  // tap, rows mount in bounded windows inside it, and the label names
+  // both the remaining rows and shown/total lines.
   const codeBlock = readComponent("markdown/CodeBlock.tsx")
   assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must still split code into logical lines")
   assert.ok(codeBlock.includes("useState(MAX_INITIAL_LINES)"), "CodeBlock initial window must use the shared line bound")
   assert.ok(codeBlock.includes("lines.slice(0, visibleLines)"), "CodeBlock must mount only the visible line window")
+  assert.ok(codeBlock.includes("MAX_INITIAL_LINES"), "CodeBlock initial window must use the shared line bound")
+  assert.ok(codeBlock.includes("rows.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock must mount only bounded row windows")
   assert.ok(codeBlock.includes('testID="code-block-expand"'), "CodeBlock must offer an expand affordance past the initial window")
   assert.ok(codeBlock.includes("(${shown.length}/${lines.length})"), "expand affordance must name shown vs full line count")
   assert.ok(codeBlock.includes("const LINE_STEP = 400"), "expand step must be the #331 400-line step")
   assert.ok(codeBlock.includes("setVisibleLines((n) => n + LINE_STEP)"), "expand must step the window until every line renders")
+  assert.ok(codeBlock.includes("Show more (${remaining} more)"), "expand affordance must name the remaining row count")
+  // Issue #345 supersedes the #335 "expand mounts every line" contract:
+  // mounting the whole rest in one batch is the -17 mount/detach cost.
+  // Each tap mounts one more bounded window; repeated taps still reach
+  // every line, so #21's no-permanent-truncation guarantee holds.
+  assert.ok(codeBlock.includes("setWindows((w) => w + 1)"), "expand must mount one bounded window per tap (#345)")
   assert.ok(codeBlock.includes("chunkText(line)"), "CodeBlock must chunk lines longer than the per-Text cap")
   assert.ok(codeBlock.includes('chunk.length > 0 ? chunk : " "'), "CodeBlock must keep blank lines visible")
 

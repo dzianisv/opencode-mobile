@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
 import { boundedStringify, displaySliceParts, displaySliceToolOutput, formatSize } from "../../lib/part-caps"
-import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_LIST_ITEMS } from "../../lib/text-bounds"
 import { DiffView } from "./DiffView"
 
 const TOOL_ICONS: Record<string, string> = {
@@ -109,17 +109,18 @@ function SlicedText({ text, isDark }: { text: string; isDark: boolean }) {
   )
 }
 
-const CMD_CHUNK_STEP = 16
 
 function BashDetail({ input, output, isDark }: { input: unknown; output: unknown; isDark: boolean }) {
   const cmd = typeof input === "object" && input !== null ? (input as Record<string, unknown>).command : undefined
   const out = typeof output === "string" ? output : undefined
-  const [visibleCmdChunks, setVisibleCmdChunks] = useState(MAX_INITIAL_CHUNKS)
-  // Bounded measure (#335) with a stepped reveal (#331): the command
-  // renders as lossless chunks — the "$ " prompt on the first chunk —
-  // at most MAX_INITIAL_CHUNKS initially, +CMD_CHUNK_STEP per tap. The
+  const [cmdWindows, setCmdWindows] = useState(1)
+  // Bounded measure (#335) with a stepped reveal (#331 + #345): the
+  // command renders as lossless chunks — the "$ " prompt on the first
+  // chunk — at most MAX_INITIAL_CHUNKS initially, one more window per
+  // tap, so no tap mounts an unbounded batch. Chunking is lossless; the
   // full command also stays reachable through the selection sheet.
   const cmdChunks = typeof cmd === "string" ? chunkText(cmd) : []
+  const visibleCmdChunks = cmdChunks.slice(0, MAX_INITIAL_CHUNKS * cmdWindows)
   return (
     <View style={s.detailSection}>
       {typeof cmd === "string" && (
@@ -130,12 +131,8 @@ function BashDetail({ input, output, isDark }: { input: unknown; output: unknown
               {chunk}
             </Text>
           ))}
-          {cmdChunks.length > visibleCmdChunks && (
-            <TouchableOpacity
-              onPress={() => setVisibleCmdChunks((n) => n + CMD_CHUNK_STEP)}
-              testID="tool-bash-cmd-expand"
-              hitSlop={8}
-            >
+          {visibleCmdChunks.length < cmdChunks.length && (
+            <TouchableOpacity onPress={() => setCmdWindows((w) => w + 1)} testID="tool-bash-cmd-expand" hitSlop={8}>
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}
@@ -281,21 +278,28 @@ function WebfetchDetail({ input, isDark }: { input: unknown; isDark: boolean }) 
 }
 
 function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const [descWindows, setDescWindows] = useState(1)
   const description =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>).description : undefined
   const rawPrompt = typeof input === "object" && input !== null ? (input as Record<string, unknown>).prompt : undefined
   const prompt = typeof rawPrompt === "string" ? rawPrompt : undefined
+  const descChunks = typeof description === "string" ? chunkText(description) : []
   return (
     <View style={s.detailSection}>
-      {typeof description === "string" &&
-        // Bounded split rendering (#335): the description had no cap.
-        // Chunks stack as sibling Texts, so the full description stays
-        // visible while each measure stays bounded.
-        chunkText(description).map((chunk, index) => (
-          <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
-            {chunk}
-          </Text>
-        ))}
+      {/* Bounded split rendering (issue #335): the description had no cap.
+          Chunks stack as sibling Texts, so the full description stays
+          visible while each measure stays bounded. Bounded mount batch
+          (issue #345): chunks window instead of mounting all at once. */}
+      {descChunks.slice(0, MAX_INITIAL_CHUNKS * descWindows).map((chunk, index) => (
+        <Text key={index} style={[s.detailMeta, isDark && s.detailMetaDark]}>
+          {chunk}
+        </Text>
+      ))}
+      {descChunks.length > MAX_INITIAL_CHUNKS * descWindows && (
+        <TouchableOpacity onPress={() => setDescWindows((w) => w + 1)} testID="tool-task-desc-expand" hitSlop={8}>
+          <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+        </TouchableOpacity>
+      )}
       {typeof prompt === "string" && prompt.length > 0 && (
         <View style={[s.codeBlock, isDark && s.codeBlockDark, { marginTop: 6 }]}>
           <SlicedText text={prompt} isDark={isDark} />
@@ -306,14 +310,17 @@ function TaskDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
 }
 
 function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
+  const [windows, setWindows] = useState(1)
   const todos = typeof input === "object" && input !== null ? (input as Record<string, unknown>).todos : undefined
   if (!Array.isArray(todos)) return null
-  // Render cap (#331 §3): node budgets bound the array, but rows are
-  // still capped so a hostile list cannot flood the layout pass.
-  const shown = todos.slice(0, 100)
+  // Bounded mount batch (#345) over the node-budgeted array (#331):
+  // rows mount in windows of MAX_INITIAL_LIST_ITEMS instead of all at
+  // once on card expand, so a hostile list cannot flood the layout
+  // pass; every row stays reachable.
+  const visible = todos.slice(0, MAX_INITIAL_LIST_ITEMS * windows)
   return (
     <View style={s.detailSection}>
-      {shown.map((t, i) => {
+      {visible.map((t, i) => {
         const item = t as Record<string, unknown>
         const done = item.status === "completed"
         return (
@@ -329,6 +336,11 @@ function TodoDetail({ input, isDark }: { input: unknown; isDark: boolean }) {
           </View>
         )
       })}
+      {visible.length < todos.length && (
+        <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="todos-show-more" hitSlop={8}>
+          <Text style={[s.showMore, isDark && s.showMoreDark]}>{`Show more (${todos.length - visible.length} more)`}</Text>
+        </TouchableOpacity>
+      )}
     </View>
   )
 }

@@ -1,7 +1,7 @@
-import type { ReactNode } from "react"
-import { Text, type StyleProp, type TextStyle } from "react-native"
+import { useState, type ReactNode } from "react"
+import { Text, TouchableOpacity, type StyleProp, type TextStyle } from "react-native"
 import { openLink, splitTextWithUrls } from "./links"
-import { chunkText, MAX_TEXT_CHARS } from "../../lib/text-bounds"
+import { chunkText, MAX_INITIAL_CHUNKS, MAX_TEXT_CHARS } from "../../lib/text-bounds"
 
 interface Props {
   text: string
@@ -24,6 +24,7 @@ interface Props {
 // carry the segment's full URL, so every chunk of a long URL stays
 // tappable and opens the whole address.
 export function LinkifiedText({ text, style, selectable, isDark }: Props) {
+  const [windows, setWindows] = useState(1)
   const segments = splitTextWithUrls(text)
 
   // Flatten segments into bounded spans: plain chunks and link chunks, each
@@ -73,5 +74,19 @@ export function LinkifiedText({ text, style, selectable, isDark }: Props) {
   )
 
   if (bins.length <= 1) return renderBin(bins[0] ?? [{ text }], 0)
-  return <>{bins.map((binSpans, index) => renderBin(binSpans, index))}</>
+  // Bounded mount batch (issue #345): a huge pasted prompt mounted every
+  // bin in one commit. Bins now window like the other prose surfaces —
+  // MAX_INITIAL_CHUNKS initially, each "Show more" tap mounts another
+  // window. Lossless: every bin stays reachable.
+  const visibleBins = bins.slice(0, MAX_INITIAL_CHUNKS * windows)
+  return (
+    <>
+      {visibleBins.map((binSpans, index) => renderBin(binSpans, index))}
+      {visibleBins.length < bins.length && (
+        <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="linkified-show-more" hitSlop={8}>
+          <Text style={{ fontSize: 12, color: isDark ? "#a78bfa" : "#8b5cf6", fontWeight: "600" }}>Show more</Text>
+        </TouchableOpacity>
+      )}
+    </>
+  )
 }
