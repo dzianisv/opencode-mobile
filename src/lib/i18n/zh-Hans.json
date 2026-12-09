@@ -11,11 +11,33 @@
   },
   "settings": {
     "sections": {
+      "chat": "聊天",
       "security": "安全",
       "notifications": "通知",
       "display": "显示",
       "privacy": "隐私",
       "about": "关于"
+    },
+    "chat": {
+      "display": {
+        "label": "聊天显示",
+        "description": "工具活动在会话中的显示方式",
+        "footer": "适用于所有会话。会话数据不会被修改——仅改变显示。",
+        "modes": {
+          "full": {
+            "label": "完整活动",
+            "description": "每个工具调用单独一张卡片，与现在相同"
+          },
+          "compact": {
+            "label": "紧凑",
+            "description": "工具调用折叠为一行，可展开"
+          },
+          "messages": {
+            "label": "仅消息",
+            "description": "只显示消息，活动收在一条小标签后"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -95,6 +117,11 @@
       "undo": "撤销",
       "dismiss": "忽略",
       "errorNextAction": "请检查服务器连接，然后重新发送。"
+    },
+    "displayHint": {
+      "message": "新功能：聊天显示模式——工具活动现在可以折叠为一行，长任务更易读。在您切换之前，当前视图保持“完整”。",
+      "tryCompact": "试用紧凑模式",
+      "keepFull": "保持完整"
     },
     "nav": {
       "previous": "上一条",
@@ -442,6 +469,26 @@
       "fallbackTitle": "工具",
       "patternOnly": "模式：{{pattern}}",
       "patternWithPath": "模式：{{pattern}}，路径：{{path}}"
+    },
+    "activityGroup": {
+      "actionOne": "1 个操作",
+      "actions": "{{count}} 个操作",
+      "actionsSoFar": "已完成 {{count}} 个操作",
+      "editOne": "1 次编辑",
+      "edits": "{{count}} 次编辑",
+      "commandOne": "1 条命令",
+      "commands": "{{count}} 条命令",
+      "readOne": "1 次读取",
+      "reads": "{{count}} 次读取",
+      "thinking": "思考",
+      "failed": "{{count}} 个失败",
+      "moreFailures": "另有 {{count}} 个",
+      "failureExit": "{{title}} — 退出码 {{code}}",
+      "failedTitle": "{{title}} 失败",
+      "tapToExpand": "点按展开",
+      "working": "正在工作…",
+      "showMore": "显示更多",
+      "showMoreTools": "显示更多工具调用（还有 {{count}} 个）"
     },
     "sessionInfo": {
       "noUsageData": "暂无使用数据",
