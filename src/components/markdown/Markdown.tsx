@@ -1,10 +1,20 @@
-import { cloneElement, isValidElement, useMemo, type ReactElement, type ReactNode } from "react"
-import { View, Text, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
+import { cloneElement, isValidElement, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react"
+import { View, Text, TouchableOpacity, useColorScheme, Platform, type ImageStyle, type StyleProp, type ViewStyle, type TextStyle } from "react-native"
 import { useMarkdown, Renderer } from "react-native-marked"
 import { CodeBlock } from "./CodeBlock"
+import { BoundedList } from "./BoundedList"
+import { BoundedTable } from "./BoundedTable"
 import { MarkdownImage } from "./MarkdownImage"
 import { extractSingleUrl, openLink, splitTextWithUrls } from "./links"
-import { chunkText, MAX_TEXT_CHARS } from "../../lib/text-bounds"
+import {
+  chunkText,
+  MAX_INITIAL_LIST_ITEMS,
+  MAX_INITIAL_LINES,
+  MAX_INITIAL_VIEWS,
+  MAX_TEXT_CHARS,
+  tableRowsPerWindow,
+  windowCount,
+} from "../../lib/text-bounds"
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
 // text node it produces (text/strong/em/del/heading/codespan). On Android,
@@ -160,6 +170,19 @@ export class CustomRenderer extends Renderer {
         <CodeBlock code={text} language={language} />
       </View>
     )
+  }
+
+  // Bounded table/list rendering (issue #345): the base Renderer's
+  // MDTable/MDList mount every row/item eagerly, so one table or list block
+  // alone can mount thousands of views in a single commit — the
+  // mount/detach batch behind Sentry OPENCODE-MOBILE-17. BoundedTable /
+  // BoundedList window the count with expand affordances (lossless, #21).
+  table(header: ReactNode[][], rows: ReactNode[][][], tableStyle?: ViewStyle, rowStyle?: ViewStyle, cellStyle?: ViewStyle) {
+    return <BoundedTable key={this.getKey()} header={header} rows={rows} tableStyle={tableStyle} rowStyle={rowStyle} cellStyle={cellStyle} />
+  }
+
+  list(ordered: boolean, li: ReactNode[], listStyle?: ViewStyle, textStyle?: TextStyle, startIndex?: number) {
+    return <BoundedList key={this.getKey()} ordered={ordered} li={li} listStyle={listStyle} textStyle={textStyle} startIndex={startIndex} />
   }
 
   text(text: string | ReactNode[], styles?: TextStyle): ReactNode {
@@ -337,13 +360,50 @@ export const darkTheme = {
   hr: { ...lightTheme.hr, backgroundColor: "#2a2a2a" },
 }
 
-interface Props {
-  children: string
+// Views one parsed block mounts initially. The walk counts React elements
+// (≈ Fabric host views) in the block's tree, expanding the prop-carried
+// trees BoundedTable/BoundedList/CodeBlock mount from: a table counts its
+// header plus its initial cell-budget of rows, a list its initial items, a
+// code block its header plus its initial line chunks. The estimate only
+// has to never badly undercount — the budget is a batch bound, not layout.
+export function countBlockViews(node: ReactNode): number {
+  if (node == null || typeof node !== "object") return 0
+  if (Array.isArray(node)) return node.reduce((sum, child) => sum + countBlockViews(child), 0)
+  if (!isValidElement(node)) return 0
+  const props = (node as ReactElement<Record<string, unknown>>).props
+  if (Array.isArray(props.rows) && Array.isArray(props.header)) {
+    const cols = Math.max(1, (props.header as unknown[]).length)
+    const visibleRows = (props.rows as unknown[]).slice(0, tableRowsPerWindow(cols))
+    return 3 + countBlockViews(props.header as ReactNode) + countBlockViews(visibleRows as ReactNode)
+  }
+  if (Array.isArray(props.li)) {
+    return 1 + countBlockViews((props.li as ReactNode[]).slice(0, MAX_INITIAL_LIST_ITEMS))
+  }
+  if (typeof props.code === "string") {
+    const lines = (props.code as string).split("\n").slice(0, MAX_INITIAL_LINES)
+    return 4 + lines.reduce((sum, line) => sum + chunkText(line).length, 0)
+  }
+  return 1 + countBlockViews(props.children as ReactNode)
 }
 
-export function Markdown({ children }: Props) {
+interface Props {
+  children: string
+  // True while the message is still streaming. A live message renders in
+  // full: generation-rate commits add a few views each, and windowing the
+  // tail the user is watching would hide it. The mount-batch risk (#345)
+  // is a completed message mounting/recycling at once, which the window
+  // below bounds.
+  live?: boolean
+}
+
+export function Markdown({ children, live }: Props) {
   const isDark = useColorScheme() === "dark"
   const theme = isDark ? darkTheme : lightTheme
+  const [windows, setWindows] = useState(1)
+  // Blocks shown while live stay shown when the stream completes, so the
+  // content the user just watched arrive never collapses under them. A
+  // later remount (list recycle) starts windowed again.
+  const liveBlocks = useRef(0)
 
   // A module-scope singleton renderer would share one CustomRenderer across
   // every Markdown instance and every streamed token forever, so the emitted
@@ -369,7 +429,32 @@ export function Markdown({ children }: Props) {
     colorScheme: isDark ? "dark" : "light",
   })
 
+  // Bounded mount batch (issue #345, Sentry OPENCODE-MOBILE-17): every
+  // block used to mount in one commit — 2,000 paragraphs mounted 6,000
+  // views at once, and detaching the row cost the same batch. Blocks now
+  // window by view budget: the first MAX_INITIAL_VIEWS views mount, each
+  // "Show more" tap mounts another window. Lossless (#21): every block
+  // stays reachable; Copy paths read raw strings, never this rendering.
+  const costs = useMemo(() => elements.map((element) => countBlockViews(element)), [elements])
+  if (live) liveBlocks.current = elements.length
+  const shown = live ? elements.length : Math.max(windowCount(costs, MAX_INITIAL_VIEWS, windows), Math.min(liveBlocks.current, elements.length))
+  const remaining = elements.length - shown
+
   if (!children?.trim()) return null
 
-  return <View style={{ backgroundColor: "transparent" }}>{elements}</View>
+  return (
+    <View style={{ backgroundColor: "transparent" }}>
+      {elements.slice(0, shown)}
+      {remaining > 0 && (
+        <TouchableOpacity
+          style={{ paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
+          onPress={() => setWindows((w) => w + 1)}
+          testID="markdown-show-more"
+          hitSlop={8}
+        >
+          <Text style={{ fontSize: 12, color: isDark ? "#a78bfa" : "#8b5cf6", fontWeight: "600" }}>Show more</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  )
 }

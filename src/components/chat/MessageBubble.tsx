@@ -1,4 +1,4 @@
-import { memo } from "react"
+import { memo, useState } from "react"
 import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { Markdown, LinkifiedText } from "../markdown"
@@ -6,7 +6,7 @@ import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
-import { boundForDisplay, chunkText } from "../../lib/text-bounds"
+import { boundForDisplay, chunkText, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
 
@@ -33,6 +33,11 @@ interface Props {
 export const MessageBubble = memo(
   function MessageBubble({ message, parts, isDark, onSelectText, onEdit }: Props) {
     const isUser = message.role === "user"
+    const [toolWindows, setToolWindows] = useState(1)
+    // Still streaming (no completion time): render in full — new content
+    // arrives incrementally and the user is watching the tail. Completed
+    // messages window their mount batch (issue #345).
+    const live = !message.time.completed
 
     const textParts = parts.filter((p) => p.type === "text")
     const reasoningParts = parts.filter((p) => p.type === "reasoning")
@@ -40,6 +45,11 @@ export const MessageBubble = memo(
     const fileParts = parts.filter((p) => p.type === "file" && isImageMime(p.mime))
     const text = textParts.map((p) => p.text).join("\n") || ""
     const reasoning = reasoningParts.map((p) => p.text).join("\n") || ""
+    // Bounded mount batch (issue #345): tool-part count per message is
+    // unbounded (a long agent run carries hundreds), and every card mounted
+    // in one commit. Completed messages mount MAX_INITIAL_TOOL_CARDS
+    // initially; each "Show more" tap mounts another window.
+    const visibleTools = live ? toolParts : toolParts.slice(0, MAX_INITIAL_TOOL_CARDS * toolWindows)
 
     return (
       <View
@@ -139,14 +149,26 @@ export const MessageBubble = memo(
             <LinkifiedText text={text} style={[s.messageText, isDark && s.textWhite]} selectable={Platform.OS === "ios"} isDark={isDark} />
           ) : (
             <View style={s.markdownWrap}>
-              <Markdown>{text}</Markdown>
+              <Markdown live={live}>{text}</Markdown>
             </View>
           ))}
 
         {/* Tool calls */}
-        {toolParts.map((tool) => (
+        {visibleTools.map((tool) => (
           <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
         ))}
+        {visibleTools.length < toolParts.length && (
+          <TouchableOpacity
+            style={s.toolShowMore}
+            onPress={() => setToolWindows((w) => w + 1)}
+            testID="tool-cards-show-more"
+            hitSlop={8}
+          >
+            <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
+              {`Show more tool calls (${toolParts.length - visibleTools.length} more)`}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {/* Run-level failure (assistant message carries `error` when the agent
             errored out — provider failure, aborted stream, etc.). Without this
@@ -240,6 +262,9 @@ const s = StyleSheet.create({
 
   messageText: { fontSize: 15, lineHeight: 22, color: "#0a0a0a" },
   markdownWrap: { marginHorizontal: -4 },
+  toolShowMore: { paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" },
+  toolShowMoreText: { fontSize: 12, color: "#8b5cf6", fontWeight: "600" },
+  toolShowMoreTextDark: { color: "#a78bfa" },
 
   tokens: { fontSize: 11, color: "#999999", marginTop: 8 },
   tokensDark: { color: "#666666" },

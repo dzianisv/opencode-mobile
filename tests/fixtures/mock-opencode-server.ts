@@ -259,6 +259,18 @@ export const SEED_LARGE_MID_MARKER = "ZZZ_LARGE_MID_ZZZ"
 export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
 export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
 export const SEED_LARGE_CODE_LINES = 2000
+// Many-block fixture markers (issue #345): the OLDEST seeded message in the
+// seed-diff session carries 300 paragraphs, a 100-row table, and a 100-item
+// list — each individually past its mount-batch window (300-view block
+// budget, 160-cell table budget, 30-item list window), so the tail markers
+// mount only after the expand taps. .maestro/flows/diff-scroll.yaml asserts
+// the absent→present transitions; the run's logcat verdict asserts no ANR
+// fired while mounting/expanding. Oldest position keeps the flow's
+// existing message-1/message-2 navigation unchanged.
+export const SEED_BLOCKS_HEAD_MARKER = "ZZZ_BLOCKS_HEAD_ZZZ"
+export const SEED_BLOCKS_TAIL_MARKER = "ZZZ_BLOCKS_TAIL_ZZZ"
+export const SEED_TABLE_TAIL_MARKER = "ZZZ_TABLE_TAIL_ZZZ"
+export const SEED_LIST_TAIL_MARKER = "ZZZ_LIST_TAIL_ZZZ"
 
 // Exported so .maestro/flows/subagents.yaml's assertions, the subagents block
 // of src/lib/session-list.integration.test.ts, and this file's own seeding
@@ -394,7 +406,49 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       text: `${largeParagraph}\n\n\`\`\`typescript\n${largeCodeLines.join("\n")}\n\`\`\`\n`,
     }
 
+    // Many-block message (issue #345): 300 paragraphs + 100-row table +
+    // 100-item list. Unbounded, this message mounts ~1,300 views in one
+    // commit; windowed, the initial mount is the first ~100 paragraphs
+    // and each expand tap mounts one bounded window more.
+    const blocksMessageID = "seed-diff-blocks-msg"
+    const blocksInfo: StoredMessageInfo = {
+      id: blocksMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 28_000, completed: now - 27_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const blockParagraphs: string[] = []
+    for (let i = 1; i <= 300; i++) {
+      if (i === 1) blockParagraphs.push(`Block paragraph 1 ${SEED_BLOCKS_HEAD_MARKER}`)
+      else if (i === 300) blockParagraphs.push(`Block paragraph 300 ${SEED_BLOCKS_TAIL_MARKER}`)
+      else blockParagraphs.push(`Block paragraph ${i} with some text.`)
+    }
+    const tableRows: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      tableRows.push(i === 100 ? `| row100 | ${SEED_TABLE_TAIL_MARKER} |` : `| row${i} | value${i} |`)
+    }
+    const listItems: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      listItems.push(i === 100 ? `- list item 100 ${SEED_LIST_TAIL_MARKER}` : `- list item ${i}`)
+    }
+    const blocksTextPart: StoredPart = {
+      id: "seed-diff-blocks-text",
+      sessionID: session.id,
+      messageID: blocksMessageID,
+      type: "text",
+      text:
+        blockParagraphs.join("\n\n") +
+        "\n\n| name | value |\n|---|---|\n" +
+        tableRows.join("\n") +
+        "\n\n" +
+        listItems.join("\n") +
+        "\n",
+    }
+
     messagesBySession.set(session.id, [
+      { info: blocksInfo, parts: [blocksTextPart] },
       { info, parts: [toolPart, textPart] },
       { info: largeInfo, parts: [largeTextPart] },
     ])

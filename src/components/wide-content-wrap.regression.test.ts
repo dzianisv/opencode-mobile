@@ -64,10 +64,14 @@ test("initial render is bounded and expand renders every logical line (issue #21
   const codeBlock = readComponent("markdown/CodeBlock.tsx")
   assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must still split code into logical lines")
   assert.ok(codeBlock.includes("MAX_INITIAL_LINES"), "CodeBlock initial window must use the shared line bound")
-  assert.ok(codeBlock.includes("lines.slice(0, MAX_INITIAL_LINES)"), "CodeBlock must mount only the initial line window")
+  assert.ok(codeBlock.includes("lines.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock must mount only bounded line windows")
   assert.ok(codeBlock.includes('testID="code-block-expand"'), "CodeBlock must offer an expand affordance past the initial window")
-  assert.ok(codeBlock.includes("Show all ${lines.length} lines"), "expand affordance must name the full line count")
-  assert.ok(codeBlock.includes("setExpanded(true)"), "expand must mount every line, not a larger window")
+  assert.ok(codeBlock.includes("Show more lines (${remaining} more)"), "expand affordance must name the remaining line count")
+  // Issue #345 supersedes the #335 "expand mounts every line" contract:
+  // mounting the whole rest in one batch is the -17 mount/detach cost.
+  // Each tap mounts one more bounded window; repeated taps still reach
+  // every line, so #21's no-permanent-truncation guarantee holds.
+  assert.ok(codeBlock.includes("setWindows((w) => w + 1)"), "expand must mount one bounded window per tap (#345)")
   assert.ok(codeBlock.includes("chunkText(line)"), "CodeBlock must chunk lines longer than the per-Text cap")
   assert.ok(codeBlock.includes('chunk.length > 0 ? chunk : " "'), "CodeBlock must keep blank lines visible")
 

@@ -12,7 +12,7 @@ interface Props {
 export function CodeBlock({ code, language }: Props) {
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [windows, setWindows] = useState(1)
   const sel = wideTextSelection(Platform.OS)
 
   // Cosmetic wrapping: one Text per logical line, so indentation survives and a
@@ -26,12 +26,13 @@ export function CodeBlock({ code, language }: Props) {
   // both directions — a multi-thousand-line block mounts thousands of views,
   // and one minified line is one huge measure. So the initial render mounts
   // at most MAX_INITIAL_LINES lines, each line's chunks stacked as bounded
-  // Texts, and a "Show all N lines" affordance mounts the rest on tap. This
-  // keeps issue #21's guarantee (no permanent truncation): every line stays
-  // reachable, and Copy still returns the raw string.
+  // Texts. Bounded mount batch (issue #345): each "Show more lines" tap
+  // mounts another MAX_INITIAL_LINES window instead of the whole rest in
+  // one batch. This keeps issue #21's guarantee (no permanent truncation):
+  // every line stays reachable, and Copy still returns the raw string.
   const lines = code.split("\n")
-  const visibleLines = expanded ? lines : lines.slice(0, MAX_INITIAL_LINES)
-  const hasMore = lines.length > MAX_INITIAL_LINES
+  const visibleLines = lines.slice(0, MAX_INITIAL_LINES * windows)
+  const remaining = lines.length - visibleLines.length
 
   const copy = async () => {
     try {
@@ -63,9 +64,9 @@ export function CodeBlock({ code, language }: Props) {
           )),
         )}
       </View>
-      {hasMore && !expanded && (
-        <TouchableOpacity style={styles.expandBtn} onPress={() => setExpanded(true)} testID="code-block-expand" hitSlop={8}>
-          <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{`Show all ${lines.length} lines`}</Text>
+      {remaining > 0 && (
+        <TouchableOpacity style={styles.expandBtn} onPress={() => setWindows((w) => w + 1)} testID="code-block-expand" hitSlop={8}>
+          <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{`Show more lines (${remaining} more)`}</Text>
         </TouchableOpacity>
       )}
     </View>
