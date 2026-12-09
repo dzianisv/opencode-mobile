@@ -58,48 +58,174 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
     waitToSettleTimeoutMs: 500
     timeout: 1800000
 - takeScreenshot: hp5-v2-oldest
-# The deep scroll leaves the list still mounting batches (windowSize 7 /
-# batch 5), so a single tap on Load full can land on the card header
-# while the row shifts — the tap completes but hydrate never runs and
-# HP-V2-TOOL-BEGIN never renders (run 48234052385: zero hydrate
-# requests after the tap). Retry the tap until the truncated row is
-# gone; the store's hydrating guard makes repeat taps no-ops while a
-# scan is in flight.
+# Preview phase (mirrors hp2): the card is freshly rendered collapsed
+# after the deep scroll. Expand once and prove BEGIN/END reachable in
+# the history-mode preview before touching Load full, so the
+# post-hydrate checks below isolate the hydration effect.
 - waitForAnimationToEnd:
     timeout: 30000
-- repeat:
-    times: 6
-    commands:
-      - tapOn:
-          id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
-          optional: true
-      - extendedWaitUntil:
-          notVisible:
-            id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
-          timeout: 180000
-          optional: true
-- extendedWaitUntil:
-    visible:
-      text: ".*HP v2 huge bash.*"
-    timeout: 300000
 - tapOn:
     text: ".*HP v2 huge bash.*"
 - waitForAnimationToEnd:
     timeout: 30000
 - scrollUntilVisible:
     element:
+      text: ".*HP-V2-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
       text: ".*HP-V2-TOOL-BEGIN.*"
     direction: UP
-    speed: 40
+    speed: 20
     visibilityPercentage: 50
-    timeout: 900000
+    timeout: 300000
+- takeScreenshot: hp5-v2-preview
+# Load full: seek + tap with re-seek retries. A bare tapOn can land
+# while the windowed list is still mounting batches (run
+# 48234052385: zero hydrate requests), and couldntLoad/commit
+# re-renders can shift the link off-screen so later taps no-op (run
+# 48283277244: one scan, then five dead taps). Re-seek the link
+# bidirectionally before every tap; the store's hydrating guard
+# makes repeat taps no-ops while a scan is in flight. The truncated
+# row and link remain after commit (the part stays truncated at
+# 100 MiB with head/tail loaded), so the loop is bounded by
+# iterations, not by link disappearance.
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+      - tapOn:
+          id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: "part-truncated-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          timeout: 60000
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 30000
+# Post-hydrate: BEGIN/END must remain reachable. Commit re-renders
+# can reset the card's expanded state (run 48283277244 ended with
+# the card collapsed and BEGIN unrendered), so toggle the title
+# only when the target text is not visible; two toggle rounds
+# cover either starting state.
 - scrollUntilVisible:
     element:
       text: ".*HP-V2-TOOL-END.*"
     direction: DOWN
-    speed: 40
+    speed: 20
     visibilityPercentage: 50
-    timeout: 900000
+    timeout: 300000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        text: ".*HP-V2-TOOL-END.*"
+    commands:
+      - tapOn:
+          text: ".*HP v2 huge bash.*"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V2-TOOL-END.*"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 300000
+          optional: true
+- runFlow:
+    when:
+      notVisible:
+        text: ".*HP-V2-TOOL-END.*"
+    commands:
+      - tapOn:
+          text: ".*HP v2 huge bash.*"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V2-TOOL-END.*"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 300000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V2-TOOL-END.*"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 300000
+          optional: true
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        text: ".*HP-V2-TOOL-BEGIN.*"
+    commands:
+      - tapOn:
+          text: ".*HP v2 huge bash.*"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V2-TOOL-BEGIN.*"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 300000
+          optional: true
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V2-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - takeScreenshot: hp5-v2-loaded
 - assertVisible:
     id: "chat-message-input"

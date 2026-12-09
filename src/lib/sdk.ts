@@ -581,11 +581,20 @@ function createV2Client(config: ClientConfig) {
           : `/api/session/${sessionID}/message?cursor=${encodeURIComponent(cursor)}&limit=${rawSize}`
       const body = await fetchRawPage(sessionID, path, { target })
       bytes += body.bytesRead
-      if (bytes > 64 * 1024 * 1024) return { messages: [], nextCursor: null, found: false }
       if (body.rowCount === 0) return { messages: [], nextCursor: null, found: false }
       if (body.rows.some((r) => r.info.id === messageID)) {
         return { messages: body.rows.slice().reverse(), nextCursor: body.nextCursor, found: true }
       }
+      // The cumulative budget bounds scanning *past* non-containing
+      // pages; it must not veto the containing page itself. A target
+      // whose page exceeds 64 MiB (the 100 MiB part case, hp5) was
+      // read and target-shaped already — returning not-found here
+      // made Load full uncommittable for exactly the parts §2.4
+      // exists for (validate run 48283277244: scan fetched the
+      // 106 MiB page, budget check fired first, stub kept).
+      // Retained bytes stay bounded by target-mode shaping
+      // (3 MiB head + 1 MiB tail) and the page budget.
+      if (bytes > 64 * 1024 * 1024) return { messages: [], nextCursor: null, found: false }
       const cmp = (k: { time: number; id: string } | null) =>
         !k ? 0 : k.time !== opts.targetTime ? k.time - opts.targetTime : k.id < messageID ? -1 : k.id > messageID ? 1 : 0
       // Page entirely older than the target, or target inside the page
