@@ -485,6 +485,25 @@ test("A3: node-hostile store window enforces to all budgets, rows preserved", ()
   assert.equal(isStub(r.parts["m3999"][0]), false)
 })
 
+test("A6 (Stage 4 F1): depth-40 rows cannot hide retention from the store counter", () => {
+  // 100 rows each wrapping 2 Mi chars at depth 40 (200 Mi chars raw):
+  // ingestion drops the deep subtrees, so the store counter stays
+  // small and exact instead of accumulating uncounted retention.
+  let deep: unknown = { s: "x".repeat(2 * Mi) }
+  for (let i = 0; i < 40; i++) deep = { a: deep }
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const r = toolMsg(i, deep)
+    r.parts = r.parts.map((p) => capPart(p))
+    return r
+  })
+  const w = windowFrom(rows)
+  const counter = recomputeCounter(w.messages, w.parts)
+  assert.ok(counter.chars < 512 * Ki, `chars ${counter.chars} — deep strings dropped at ingestion`)
+  assert.ok(counter.chars <= STORE_CHAR_BUDGET)
+  const r = enforceBudget(w, { mode: "store", direction: "oldest-first" })
+  assert.deepEqual(r.counter, recomputeCounter(r.messages, r.parts))
+})
+
 test("A3: node-only trigger stubs node-heaviest first", () => {
   const low = Array.from({ length: 90 }, () => 7)
   const high = Array.from({ length: 1900 }, () => 7)

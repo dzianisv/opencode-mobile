@@ -46,6 +46,30 @@ test("isRevertTooLarge: composer cap boundary", () => {
     ]),
     true,
   )
+  // Separators count (#331 Stage 4 F7): two 5,000-char parts extract
+  // to 10,001 chars — over the composer cap — so the guard must trip.
+  const two5000: Part[] = [
+    { id: "a", messageID: "m", type: "text", text: "x".repeat(5000) },
+    { id: "b", messageID: "m", type: "text", text: "y".repeat(5000) },
+  ]
+  assert.equal(extractPromptFromParts(two5000).text.length, 10001)
+  assert.equal(isRevertTooLarge(two5000), true)
+  // 4,999 + separator + 5,000 = exactly 10,000: fits.
+  assert.equal(
+    isRevertTooLarge([
+      { id: "a", messageID: "m", type: "text", text: "x".repeat(4999) },
+      { id: "b", messageID: "m", type: "text", text: "y".repeat(5000) },
+    ]),
+    false,
+  )
+  // Empty text parts add no separator (extract filters them out).
+  assert.equal(
+    isRevertTooLarge([
+      { id: "a", messageID: "m", type: "text", text: "x".repeat(10000) },
+      { id: "b", messageID: "m", type: "text", text: "" },
+    ]),
+    false,
+  )
 })
 
 test("isRevertTooLarge: truncated, stubbed, placeholder, and dropped parts", () => {

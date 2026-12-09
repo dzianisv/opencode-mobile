@@ -469,6 +469,37 @@ test("A6: translator global cap bounds retained chars across buffers", () => {
   }
 })
 
+test("A6 (Stage 4 F3): buffer-count flood — entry overhead charged, past-cap buffers count-only", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a1" })
+  // 40k empty text buffers in one step: entry overhead fills the 4 Mi
+  // global cap (~16k buffers), so the count is bounded by the cap
+  // instead of growing with server-supplied ordinals.
+  for (let i = 0; i < 40_000; i++) {
+    ev("session.text.started", { sessionID: "s1", assistantMessageID: "a1", ordinal: i })
+  }
+  assert.ok(t.retainedChars() <= 4 * Mi, `retained ${t.retainedChars()}`)
+  assert.ok(t.retainedChars() > 4 * Mi - 4096, `overhead charged: retained ${t.retainedChars()}`)
+  const charged = t.retainedChars()
+  // A past-cap ordinal (key longer than the remaining headroom, so the
+  // entry charge cannot fit) is count-only: its delta still emits a
+  // capped part, but nothing is retained.
+  const lateOrdinal = "z".repeat(4 * Mi - charged + 1024)
+  const out = ev("session.text.delta", { sessionID: "s1", assistantMessageID: "a1", ordinal: lateOrdinal, delta: "hello" })
+  const part = (out[out.length - 1] as { properties: { part: Part } }).properties.part
+  assert.equal(part.text, "hello")
+  assert.equal(t.retainedChars(), charged)
+  // The ended snapshot heals a count-only buffer with the full text.
+  const ended = ev("session.text.ended", { sessionID: "s1", assistantMessageID: "a1", ordinal: lateOrdinal, text: "final text" })
+  const endPart = (ended[ended.length - 1] as { properties: { part: Part } }).properties.part
+  assert.equal(endPart.text, "final text")
+  assert.equal(t.retainedChars(), charged)
+  // Tool buffers are count-only past the cap too.
+  ev("session.tool.called", { sessionID: "s1", assistantMessageID: "a1", id: "c".repeat(2048), name: "bash", input: { cmd: "ls" } })
+  assert.equal(t.retainedChars(), charged)
+})
+
 test("A6: translator evicts prior assistant per session on a new step", () => {
   const t = new V2EventTranslator()
   const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)

@@ -753,6 +753,10 @@ interface ToolBuf {
   inputOverflow: boolean
   inputBytes: number
   start?: number
+  /** Entry overhead charged to the global cap (0 = count-only). */
+  overhead: number
+  /** False past the global cap: transient, nothing retained (#331 F3). */
+  retained: boolean
 }
 
 interface TextBuf {
@@ -762,10 +766,24 @@ interface TextBuf {
   /** Logical byte count of the full stream (chars-as-bytes on deltas). */
   bytes: number
   logicalChars: number
+  /** Entry overhead charged to the global cap (0 = count-only). */
+  overhead: number
+  /** False past the global cap: transient, nothing retained (#331 F3). */
+  retained: boolean
 }
 
 /** Global translator retained cap across all buffers (#331 §0A row 12). */
 export const TRANSLATOR_GLOBAL_CAP = 4 * 1024 * 1024
+
+/**
+ * Per-buffer entry overhead charged to the global cap, plus the key
+ * length (#331 Stage 4 F3). Without it, empty buffers cost ~0 counted
+ * chars and the buffer COUNT grows with server-supplied ordinals/tool
+ * ids inside one step. Charging entry overhead bounds the count by
+ * cap / overhead; past the cap a buffer is count-only (transient:
+ * events still emit capped parts, the ended snapshot heals content).
+ */
+export const TRANSLATOR_BUFFER_OVERHEAD = 256
 
 export class V2EventTranslator {
   private assistants = new Map<string, Message>()
@@ -787,13 +805,43 @@ export class V2EventTranslator {
     return this.globalRetained
   }
 
-  private newTextBuf(): TextBuf {
-    return { text: "", truncated: false, bytes: 0, logicalChars: 0 }
+  private textBufFor(map: Map<string, TextBuf>, key: string): TextBuf {
+    const existing = map.get(key)
+    if (existing) return existing
+    const overhead = TRANSLATOR_BUFFER_OVERHEAD + key.length
+    if (this.globalRetained + overhead > TRANSLATOR_GLOBAL_CAP) {
+      return { text: "", truncated: false, bytes: 0, logicalChars: 0, overhead: 0, retained: false }
+    }
+    const buf: TextBuf = { text: "", truncated: false, bytes: 0, logicalChars: 0, overhead, retained: true }
+    this.globalRetained += overhead
+    map.set(key, buf)
+    return buf
+  }
+
+  private toolBufFor(id: string, sessionID: string, messageID: string, name: string): ToolBuf {
+    const existing = this.tools.get(id)
+    if (existing) return existing
+    const overhead = TRANSLATOR_BUFFER_OVERHEAD + id.length
+    if (this.globalRetained + overhead > TRANSLATOR_GLOBAL_CAP) {
+      return { sessionID, messageID, name, input: "", inputOverflow: false, inputBytes: 0, overhead: 0, retained: false }
+    }
+    const buf: ToolBuf = { sessionID, messageID, name, input: "", inputOverflow: false, inputBytes: 0, overhead, retained: true }
+    this.globalRetained += overhead
+    this.tools.set(id, buf)
+    return buf
   }
 
   private appendText(buf: TextBuf, delta: string, cap: { head: number; tail: number }, metaBytes?: number): void {
     buf.bytes += metaBytes ?? delta.length
     buf.logicalChars += metaBytes !== undefined ? 0 : delta.length
+    if (!buf.retained) {
+      // Count-only: emit this delta capped, retain nothing.
+      const r = capDeltaAppend("", delta, cap)
+      buf.text = r.next
+      buf.headChars = r.headChars
+      buf.truncated = r.truncated
+      return
+    }
     const r = capDeltaAppend(buf.text, delta, cap, buf.headChars)
     const allowed = TRANSLATOR_GLOBAL_CAP - this.globalRetained
     if (r.netDelta > allowed) {
@@ -813,6 +861,24 @@ export class V2EventTranslator {
   }
 
   private replaceText(buf: TextBuf, full: string, cap: { head: number; tail: number }, meta?: TruncationMeta): void {
+    if (!buf.retained) {
+      // Count-only: the ended snapshot still emits in full (capped).
+      if (meta) {
+        buf.text = sliceRetained(full, meta, cap.head, cap.tail)
+        buf.headChars = Math.min(meta.headChars, cap.head)
+        buf.truncated = buf.text.length < meta.originalChars
+        buf.bytes = meta.originalBytes
+        buf.logicalChars = meta.originalChars
+      } else {
+        const r = capDeltaAppend("", full, cap)
+        buf.text = r.next
+        buf.headChars = r.headChars
+        buf.truncated = r.truncated
+        buf.bytes = utf8ByteLength(full)
+        buf.logicalChars = full.length
+      }
+      return
+    }
     this.globalRetained -= buf.text.length
     if (meta) {
       buf.text = sliceRetained(full, meta, cap.head, cap.tail)
@@ -840,19 +906,24 @@ export class V2EventTranslator {
   private dropTextBuf(map: Map<string, TextBuf>, key: string): void {
     const buf = map.get(key)
     if (!buf) return
-    this.globalRetained -= buf.text.length
+    this.globalRetained -= buf.text.length + buf.overhead
     map.delete(key)
   }
 
   private dropToolBuf(id: string): void {
     const buf = this.tools.get(id)
     if (!buf) return
-    this.globalRetained -= buf.input.length
+    this.globalRetained -= buf.input.length + buf.overhead
     this.tools.delete(id)
   }
 
   private appendToolInput(buf: ToolBuf, delta: string, metaBytes?: number): void {
     buf.inputBytes += metaBytes ?? delta.length
+    if (!buf.retained) {
+      buf.input = joinCopy(delta.slice(0, INPUT_STRING_CAP))
+      buf.inputOverflow = delta.length > INPUT_STRING_CAP || metaBytes !== undefined
+      return
+    }
     if (buf.inputOverflow) return
     const allowed = Math.min(INPUT_STRING_CAP - buf.input.length, TRANSLATOR_GLOBAL_CAP - this.globalRetained)
     if (delta.length <= allowed) {
@@ -868,6 +939,12 @@ export class V2EventTranslator {
   }
 
   private replaceToolInput(buf: ToolBuf, full: string, metaBytes?: number): void {
+    if (!buf.retained) {
+      buf.inputBytes = metaBytes ?? utf8ByteLength(full)
+      buf.input = joinCopy(full.slice(0, INPUT_STRING_CAP))
+      buf.inputOverflow = full.length > buf.input.length || metaBytes !== undefined
+      return
+    }
     this.globalRetained -= buf.input.length
     buf.inputBytes = metaBytes ?? utf8ByteLength(full)
     const allowed = Math.min(INPUT_STRING_CAP, TRANSLATOR_GLOBAL_CAP - this.globalRetained)
@@ -986,8 +1063,9 @@ export class V2EventTranslator {
           modelID: d.model?.id,
           providerID: d.model?.providerID,
         }
-        this.assistants.set(msg.id, msg)
-        return [ev("message.updated", { info: capMessageInfo(msg) })]
+        const cappedMsg = capMessageInfo(msg)
+        this.assistants.set(msg.id, cappedMsg)
+        return [ev("message.updated", { info: cappedMsg })]
       }
 
       case "session.step.ended": {
@@ -1028,11 +1106,7 @@ export class V2EventTranslator {
         if (!sessionID || !d.assistantMessageID) return []
         const pre = this.ensureAssistant(sessionID, d.assistantMessageID, raw.created)
         const key = `${d.assistantMessageID}|${d.ordinal ?? 0}`
-        let buf = this.textBuf.get(key)
-        if (!buf) {
-          buf = this.newTextBuf()
-          this.textBuf.set(key, buf)
-        }
+        const buf = this.textBufFor(this.textBuf, key)
         if (raw.type === "session.text.started") {
           return [...pre, this.emitTextPart(sessionID, d.assistantMessageID, "text", key, buf)]
         }
@@ -1055,11 +1129,7 @@ export class V2EventTranslator {
         if (!sessionID || !d.assistantMessageID) return []
         const pre = this.ensureAssistant(sessionID, d.assistantMessageID, raw.created)
         const key = `${d.assistantMessageID}|${d.ordinal ?? 0}`
-        let buf = this.reasoningBuf.get(key)
-        if (!buf) {
-          buf = this.newTextBuf()
-          this.reasoningBuf.set(key, buf)
-        }
+        const buf = this.textBufFor(this.reasoningBuf, key)
         if (raw.type === "session.reasoning.started") {
           return [...pre, this.emitTextPart(sessionID, d.assistantMessageID, "reasoning", key, buf)]
         }
@@ -1085,11 +1155,7 @@ export class V2EventTranslator {
       case "session.tool.failed": {
         if (!sessionID || !d.id || !d.assistantMessageID) return []
         const pre = this.ensureAssistant(sessionID, d.assistantMessageID, raw.created)
-        let buf = this.tools.get(d.id)
-        if (!buf) {
-          buf = { sessionID, messageID: d.assistantMessageID, name: d.name ?? "tool", input: "", inputOverflow: false, inputBytes: 0 }
-          this.tools.set(d.id, buf)
-        }
+        const buf = this.toolBufFor(d.id, sessionID, d.assistantMessageID, d.name ?? "tool")
         if (d.name) buf.name = d.name
         if (raw.type === "session.tool.input.delta") {
           this.appendToolInput(buf, String(d.delta ?? ""), metaAt(trunc, ["data", "delta"])?.originalBytes)

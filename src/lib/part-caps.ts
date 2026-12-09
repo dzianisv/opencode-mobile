@@ -119,6 +119,10 @@ function sliceHeadTail(value: string, head: number, tail: number): { text: strin
 
 // --- walkers (chars + nodes, keys charged) ------------------------------------
 
+// Shaping depth bound: capPart replaces subtrees past this depth with
+// null (counted as dropped), so the retained graph is depth-bounded by
+// construction. The accounting walkers below are exact at ANY depth —
+// they never stop at this bound (#331 Stage 4 F1).
 const WALK_DEPTH_MAX = 32
 
 interface WalkTotals {
@@ -126,24 +130,41 @@ interface WalkTotals {
   nodes: number
 }
 
-function walkValue(value: unknown, depth: number, seen: WeakSet<object>, totals: WalkTotals): void {
-  totals.nodes++
-  if (typeof value === "string") {
-    totals.chars += value.length
-    return
-  }
-  if (value === null || typeof value !== "object") return
-  if (depth >= WALK_DEPTH_MAX) return
-  if (seen.has(value)) return // cycle: counted once at the break (the node above)
-  seen.add(value)
-  if (Array.isArray(value)) {
-    for (const item of value) walkValue(item, depth + 1, seen, totals)
-    return
-  }
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+/**
+ * Define an own enumerable data property. Plain assignment would let a
+ * "__proto__" key set the prototype instead of becoming an own counted
+ * key, hiding its chars/nodes from every budget (#331 Stage 4 F1).
+ */
+function setOwn(out: Record<string, unknown>, k: string, v: unknown): void {
+  Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true })
+}
+
+function walkValue(value: unknown, _depth: number, seen: WeakSet<object>, totals: WalkTotals): void {
+  // Exact iterative walk: no depth cutoff, so no retained char or node
+  // hides past any depth (the tokenizer admits depth 512). The explicit
+  // stack keeps hostile depth from overflowing the call stack. Cycles
+  // and shared refs count once at first encounter — the retained graph
+  // holds them once, and the node above the break was already counted.
+  const stack: unknown[] = [value]
+  while (stack.length > 0) {
+    const v = stack.pop()
     totals.nodes++
-    totals.chars += k.length
-    walkValue(v, depth + 1, seen, totals)
+    if (typeof v === "string") {
+      totals.chars += v.length
+      continue
+    }
+    if (v === null || typeof v !== "object") continue
+    if (seen.has(v)) continue
+    seen.add(v)
+    if (Array.isArray(v)) {
+      for (const item of v) stack.push(item)
+      continue
+    }
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      totals.nodes++
+      totals.chars += k.length
+      stack.push(val)
+    }
   }
 }
 
@@ -197,20 +218,47 @@ function countNodes(value: unknown): number {
   return t.nodes
 }
 
-function estimateSubtreeBytes(value: unknown, depth: number, seen: WeakSet<object>): number {
-  if (typeof value === "string") return utf8ByteLength(value) + 2
-  if (typeof value === "number" || typeof value === "boolean") return String(value).length
-  if (value === null || value === undefined) return 4
-  if (typeof value !== "object") return String(value).length
-  if (depth >= WALK_DEPTH_MAX || seen.has(value)) return 2
-  seen.add(value)
-  let total = 2
-  if (Array.isArray(value)) {
-    for (const item of value) total += estimateSubtreeBytes(item, depth + 1, seen) + 1
-    return total
-  }
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    total += k.length + 3 + estimateSubtreeBytes(v, depth + 1, seen) + 1
+function estimateSubtreeBytes(value: unknown, _depth: number, seen: WeakSet<object>): number {
+  // Exact at any depth (iterative; see walkValue). A cycle/shared ref
+  // contributes the 2-byte placeholder it was counted as at first
+  // encounter, matching the walker's once-only accounting.
+  let total = 0
+  const stack: unknown[] = [value]
+  while (stack.length > 0) {
+    const v = stack.pop()
+    if (typeof v === "string") {
+      total += utf8ByteLength(v) + 2
+      continue
+    }
+    if (typeof v === "number" || typeof v === "boolean") {
+      total += String(v).length
+      continue
+    }
+    if (v === null || v === undefined) {
+      total += 4
+      continue
+    }
+    if (typeof v !== "object") {
+      total += String(v).length
+      continue
+    }
+    if (seen.has(v)) {
+      total += 2
+      continue
+    }
+    seen.add(v)
+    total += 2
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        total += 1
+        stack.push(item)
+      }
+      continue
+    }
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      total += k.length + 3 + 1
+      stack.push(val)
+    }
   }
   return total
 }
@@ -345,7 +393,7 @@ function rebuildWithNodeBudget(
       continue
     }
     budget.left-- // the key node
-    out[k] = rebuildWithNodeBudget(v, budget, state, inInput || k === "input", depth + 1, seen)
+    setOwn(out, k, rebuildWithNodeBudget(v, budget, state, inInput || k === "input", depth + 1, seen))
   }
   return out
 }
@@ -368,7 +416,7 @@ function capValueStrings(
   opts: CapPartOptions | undefined,
   state: CapState,
   depth: number,
-  seen: WeakSet<object>,
+  seen: Map<object, unknown>,
 ): unknown {
   if (typeof value === "string") {
     const key = path[path.length - 1] ?? ""
@@ -397,17 +445,32 @@ function capValueStrings(
     return capGenericString(value, OTHER_STRING_CAP, state, false)
   }
   if (value === null || typeof value !== "object") return value
-  if (depth >= WALK_DEPTH_MAX || seen.has(value)) return value
-  seen.add(value)
+  if (depth >= WALK_DEPTH_MAX) {
+    // Depth bound (#331 Stage 4 F1): a subtree past depth 32 is dropped
+    // unconditionally — replaced by null and charged to the dropped
+    // accounting with exact (depth-blind-free) counts — instead of
+    // being retained uncapped where no walker could see it.
+    state.droppedNodes += countNodes(value)
+    state.droppedBytes += estimateSubtreeBytes(value, 0, new WeakSet())
+    if (path.includes("input")) state.inputTruncated = true
+    return null
+  }
+  if (seen.has(value)) return seen.get(value)
   if (Array.isArray(value)) {
-    return value.map((item, i) => capValueStrings(item, [...path, String(i)], part, opts, state, depth + 1, seen))
+    const out: unknown[] = []
+    seen.set(value, out)
+    value.forEach((item, i) => {
+      out.push(capValueStrings(item, [...path, String(i)], part, opts, state, depth + 1, seen))
+    })
+    return out
   }
   const entries = path.length === 1 && path[0] === "state"
     ? orderStateKeys(value as Record<string, unknown>)
     : Object.entries(value as Record<string, unknown>)
   const out: Record<string, unknown> = {}
+  seen.set(value, out)
   for (const [k, v] of entries) {
-    out[k] = capValueStrings(v, [...path, k], part, opts, state, depth + 1, seen)
+    setOwn(out, k, capValueStrings(v, [...path, k], part, opts, state, depth + 1, seen))
   }
   return out
 }
@@ -422,7 +485,7 @@ function enforceInputTotal(part: Part, state: CapState): Part {
       if (parent) strings.push({ parent, key, len: v.length })
       return
     }
-    if (v === null || typeof v !== "object" || depth >= WALK_DEPTH_MAX || seen.has(v)) return
+    if (v === null || typeof v !== "object" || seen.has(v)) return
     seen.add(v)
     if (Array.isArray(v)) v.forEach((item, i) => collect(item, v, i, depth + 1, seen))
     else Object.entries(v as Record<string, unknown>).forEach(([k, val]) => collect(val, v as Record<string, unknown>, k, depth + 1, seen))
@@ -445,7 +508,9 @@ function enforceInputTotal(part: Part, state: CapState): Part {
     const excess = total - INPUT_TOTAL_CAP
     const current = (s.parent as Record<string, unknown>)[s.key as string] as string
     const keep = Math.max(0, current.length - excess)
-    ;(s.parent as Record<string, unknown>)[s.key as string] = joinCopy(current.slice(0, keep))
+    const sliced = joinCopy(current.slice(0, keep))
+    if (Array.isArray(s.parent)) s.parent[s.key as number] = sliced
+    else setOwn(s.parent as Record<string, unknown>, s.key as string, sliced)
     total -= current.length - keep
   }
   return part
@@ -460,7 +525,7 @@ export function capPart(part: Part, opts?: CapPartOptions): Part {
     droppedNodes: 0,
     droppedBytes: 0,
   }
-  let capped = capValueStrings(part, [], part, opts, state, 0, new WeakSet()) as Part
+  let capped = capValueStrings(part, [], part, opts, state, 0, new Map()) as Part
   capped = enforceInputTotal(capped, state)
 
   // Per-part retained-node cap: rebuild with a 2,000-node allowance spent
@@ -497,11 +562,11 @@ export function capPart(part: Part, opts?: CapPartOptions): Part {
             continue
           }
           budget.left--
-          stObj[sk] = rebuildWithNodeBudget(sv, budget, state, sk === "input", 2, new WeakSet())
+          setOwn(stObj, sk, rebuildWithNodeBudget(sv, budget, state, sk === "input", 2, new WeakSet()))
         }
-        ordered[k] = stObj
+        setOwn(ordered, k, stObj)
       } else {
-        ordered[k] = rebuildWithNodeBudget(src[k], budget, state, k === "input", 1, new WeakSet())
+        setOwn(ordered, k, rebuildWithNodeBudget(src[k], budget, state, k === "input", 1, new WeakSet()))
       }
     }
     capped = ordered as unknown as Part
@@ -534,11 +599,14 @@ function sliceInfoStrings(value: unknown, key: string, depth: number, seen: Weak
     if (key === "message" && depth === 2) return value.length > INFO_ERROR_CAP ? joinCopy(value.slice(0, INFO_ERROR_CAP)) : value
     return value.length > INFO_COSMETIC_CAP ? joinCopy(value.slice(0, INFO_COSMETIC_CAP)) : value
   }
-  if (value === null || typeof value !== "object" || depth >= WALK_DEPTH_MAX || seen.has(value)) return value
+  if (value === null || typeof value !== "object") return value
+  // Past the shaping depth bound (or a cycle/shared ref) the subtree is
+  // dropped, never retained uncapped (#331 Stage 4 F1).
+  if (depth >= WALK_DEPTH_MAX || seen.has(value)) return null
   seen.add(value)
   if (Array.isArray(value)) return value.map((item) => sliceInfoStrings(item, key, depth + 1, seen))
   const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = sliceInfoStrings(v, k, depth + 1, seen)
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) setOwn(out, k, sliceInfoStrings(v, k, depth + 1, seen))
   return out
 }
 
@@ -577,11 +645,12 @@ export function sliceMessageInfo(info: Message, tier: number): Message {
       const cap = key === "message" && depth === 2 ? errorCap : cosmeticCap
       return value.length > cap ? joinCopy(value.slice(0, cap)) : value
     }
-    if (value === null || typeof value !== "object" || depth >= WALK_DEPTH_MAX || seen.has(value)) return value
+    if (value === null || typeof value !== "object") return value
+    if (depth >= WALK_DEPTH_MAX || seen.has(value)) return null
     seen.add(value)
     if (Array.isArray(value)) return value.map((item) => walk(item, key, depth + 1, seen))
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = walk(v, k, depth + 1, seen)
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) setOwn(out, k, walk(v, k, depth + 1, seen))
     return out
   }
   return walk(info, "", 0, new WeakSet()) as unknown as Message

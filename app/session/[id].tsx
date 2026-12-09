@@ -279,8 +279,8 @@ export default function SessionScreen() {
   // Event-consistent distance-to-end (from the last scroll event's own
   // metrics) and native viewability of the oldest row. Content-size
   // arithmetic across separately-updated refs overstates the distance
-  // by the cumulative row-height estimate error (run 47966596556
-  // [331diag]: dist=8095px at the pinned edge), which starved every
+  // by the cumulative row-height estimate error (run 47966596556:
+  // measured dist=8095px at the pinned edge), which starved every
   // distance band; viewability is native-measured and cannot drift.
   const distToEndRef = useRef(Number.POSITIVE_INFINITY)
   // Last user-driven scroll event time: insert-jump compensation must
@@ -482,9 +482,6 @@ export default function SessionScreen() {
     if (nav.anchor && nav.anchor.id === anchorRef.current.id) {
       nav.anchor = { ...nav.anchor, offset: nextOffset }
     }
-    console.warn(
-      `[331diag] compensate delta=${Math.round(delta)} off=${Math.round(scrollOffsetRef.current)}->${Math.round(nextOffset)}`,
-    )
     flatListRef.current?.scrollToOffset({ offset: nextOffset, animated: false })
   }, [layoutTable, layoutIds, nav])
 
@@ -1232,11 +1229,6 @@ export default function SessionScreen() {
         Date.now() - lastUserScrollAtRef.current >= 1000
       const fire = engaged || intentFire
       if (fire && !engaged) edgeIntentStallRef.current++
-      // #331 validation diagnostics (hp5/hp7b chain stall): one line per
-      // tick so a stalled leg shows which trigger input never fired.
-      console.warn(
-        `[331diag] tick dist=${Math.round(distToEnd)} vp=${Math.round(viewportHeightRef.current)} off=${Math.round(offset)} nearEnd=${nearEndRef.current} oldestViewable=${oldestViewableRef.current} parked=${parkedTicksRef.current} intent=${edgeIntentRef.current} fire=${fire}`,
-      )
       if (fire) {
         loadOlderMessages()
       }

@@ -232,10 +232,7 @@ async function loadOlderFlight(
   const client = clientFor(get().currentSession?.directory)
   const session = get().currentSession
   if (!client || !session) return
-  if (get().loadingMore || !get().hasMore) {
-    console.warn(`[331diag] flight guard-return loadingMore=${get().loadingMore} hasMore=${get().hasMore}`)
-    return
-  }
+  if (get().loadingMore || !get().hasMore) return
 
   const sessionID = session.id
   const seq = selectSeq
@@ -285,11 +282,7 @@ async function loadOlderFlight(
         }
         // Anchor-only discard still owns the flag (F2): clear it so the
         // scroll trigger re-arms. Discard never touches cursor/hasMore.
-        if (box.outcome.kind === "discard") {
-          console.warn("[331diag] flight discard (anchor moved)")
-          return { loadingMore: false }
-        }
-        console.warn("[331diag] flight advance (page added nothing)")
+        if (box.outcome.kind === "discard") return { loadingMore: false }
         return {} // advance: keep loadingMore set, fetch the next page
       })
 

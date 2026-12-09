@@ -8,6 +8,8 @@ import {
   capMessageWithParts,
   capPart,
   displaySliceToolOutput,
+  estimatePartWireBytes,
+  estimateWindowWireBytes,
   infoRetainedChars,
   infoRetainedNodes,
   partRetainedChars,
@@ -109,6 +111,71 @@ test("A2 (Rev9): long-key walker fixture — key chars counted", () => {
   walk(p)
   assert.equal(partRetainedChars(p), expected)
   assert.ok(partRetainedChars(p) > 190 * Ki, "key chars dominate the count")
+})
+
+test("A2 (Stage 4 F1): depth-40 hostile input — deep subtree dropped, walkers exact", () => {
+  // 40-deep nesting wrapping 2 Mi chars: with a depth-32-blind walker
+  // this counted a few hundred chars and every budget stayed blind.
+  let deep: unknown = { s: "x".repeat(2 * Mi), t: "y".repeat(64 * Ki) }
+  for (let i = 0; i < 40; i++) deep = { a: deep }
+  const raw = toolPart("p1", deep)
+  // Wire estimates (v1 fallback refusal inputs) are exact at any depth.
+  assert.ok(estimatePartWireBytes(raw) >= 2 * Mi, `estimate ${estimatePartWireBytes(raw)}`)
+  assert.ok(estimateWindowWireBytes([info("m1")], { m1: [raw] }) >= 2 * Mi)
+  const p = capPart(raw)
+  assert.ok(partRetainedChars(p) <= 512 * Ki, `chars ${partRetainedChars(p)}`)
+  assert.ok(partRetainedNodes(p) <= 2000, `nodes ${partRetainedNodes(p)}`)
+  assert.equal(p.truncated?.inputTruncated, true)
+  assert.ok((p.truncated?.droppedNodes ?? 0) > 0)
+  assert.ok((p.truncated?.originalBytes ?? 0) >= 2 * Mi, `originalBytes ${p.truncated?.originalBytes}`)
+  // No deep string survives in the retained graph.
+  assert.ok(!JSON.stringify(p).includes("x".repeat(1024)))
+  // Independent exact recompute (iterative, no depth cutoff) == walker.
+  let expectedChars = 0
+  let expectedNodes = 0
+  const stack: unknown[] = [p]
+  while (stack.length > 0) {
+    const v = stack.pop()
+    expectedNodes++
+    if (typeof v === "string") expectedChars += v.length
+    else if (v && typeof v === "object") {
+      if (Array.isArray(v)) stack.push(...v)
+      else
+        for (const [k, val] of Object.entries(v)) {
+          expectedNodes++
+          expectedChars += k.length
+          stack.push(val)
+        }
+    }
+  }
+  assert.equal(partRetainedChars(p), expectedChars)
+  assert.equal(partRetainedNodes(p), expectedNodes)
+})
+
+test("A2/A6 (Stage 4 F1): __proto__ input keys stay own counted keys", () => {
+  // String-valued __proto__: plain assignment would swallow the key.
+  const input = JSON.parse(`{"__proto__":"${"x".repeat(200 * Ki)}","safe":"y"}`) as Record<string, unknown>
+  const p = capPart(toolPart("p1", input))
+  const cappedInput = p.state!.input as Record<string, unknown>
+  assert.equal(Object.prototype.hasOwnProperty.call(cappedInput, "__proto__"), true)
+  assert.equal(Object.getPrototypeOf(cappedInput), Object.prototype)
+  // Counted: the capped 128 Ki value + key chars are in the totals,
+  // and the input-total cap still binds.
+  assert.ok(partRetainedChars(p) >= 128 * Ki, `chars ${partRetainedChars(p)}`)
+  assert.ok(partRetainedChars(p) <= 512 * Ki, `chars ${partRetainedChars(p)}`)
+  // Object-valued __proto__: plain assignment would replace the
+  // prototype and hide the whole subtree from the walkers.
+  const input2 = JSON.parse(`{"__proto__":{"polluted":"${"z".repeat(20 * Ki)}"}}`) as Record<string, unknown>
+  const p2 = capPart(toolPart("p2", input2))
+  const cappedInput2 = p2.state!.input as Record<string, unknown>
+  assert.equal(Object.prototype.hasOwnProperty.call(cappedInput2, "__proto__"), true)
+  assert.equal(Object.getPrototypeOf(cappedInput2), Object.prototype)
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
+  assert.ok(partRetainedChars(p2) >= 20 * Ki, `chars ${partRetainedChars(p2)}`)
+  // A6: counter == recompute over a window carrying both parts.
+  const counter = recomputeCounter([info("m1")], { m1: [p, p2] })
+  assert.equal(counter.chars, infoRetainedChars(info("m1")) + partRetainedChars(p) + partRetainedChars(p2))
+  assert.equal(counter.nodes, infoRetainedNodes(info("m1")) + partRetainedNodes(p) + partRetainedNodes(p2))
 })
 
 test("A4: per-message 512 Ki via stub-largest-first; parts cap 256 + dropped count", () => {

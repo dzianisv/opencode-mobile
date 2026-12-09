@@ -325,7 +325,7 @@ index 647d803..8d09de1 100644
 +            const delta = response.enqueuedBytes - response.ackedBytes;
 +            if (delta > 0) {
 +              response.ackedBytes = response.enqueuedBytes;
-+              void response.acknowledgeStreaming(delta);
++              void response.acknowledgeStreaming?.(delta);
 +            }
            } else if (response.streamingState === 'completed') {
              controller.close();

@@ -100,6 +100,30 @@ test("A5: unclosed fence is closed for rendering in the final chunk", () => {
   assert.ok(chunks[0].trimEnd().endsWith("```"))
 })
 
+test("A5 (Stage 4 F2): long fence info line at 32 Ki cap — chunks bounded, linear progress", () => {
+  const cap = 32 * Ki
+  const code = "c".repeat(200 * Ki)
+  const text = "```" + "i".repeat(40 * Ki) + "\n" + code + "\n```\n"
+  const chunks = splitMarkdownChunks(text, cap)
+  for (const c of chunks) assert.ok(c.length <= cap, `chunk ${c.length} > ${cap}`)
+  // Linear: ~200 Ki of code at 32 Ki per chunk, not one chunk per char.
+  assert.ok(chunks.length <= 12, `chunks ${chunks.length}`)
+  // Every chunk reopens with a bounded fence line.
+  for (const c of chunks) assert.ok(c.split("\n")[0].length <= 512, "reopen line bounded")
+  assert.equal(codeContent(chunks).replace(/\n/g, ""), code)
+})
+
+test("A5 (Stage 4 F2): marker run longer than the cap — chunks bounded", () => {
+  const cap = 32 * Ki
+  const marker = "`".repeat(40 * Ki)
+  const code = "line();\n".repeat(8000) // 64 Ki
+  const text = marker + "js\n" + code + marker + "\n"
+  const chunks = splitMarkdownChunks(text, cap)
+  for (const c of chunks) assert.ok(c.length <= cap, `chunk ${c.length} > ${cap}`)
+  assert.ok(chunks.length <= 10, `chunks ${chunks.length}`)
+  assert.equal(codeContent(chunks), code.replace(/\n$/, ""))
+})
+
 test("A5: mixed prose + fence + prose round-trips code content", () => {
   const prose = ("Paragraph text here. ".repeat(400) + "\n\n").repeat(10)
   const code = "line();\n".repeat(20000)

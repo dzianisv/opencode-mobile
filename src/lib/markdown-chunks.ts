@@ -2,12 +2,15 @@
 //
 // Retained text parts are <=256 Ki chars, but lexing/mounting 256 Ki in one
 // pass still costs; Markdown renders chunk 1 on mount and appends one chunk
-// per Show-more tap. Chunks are <=128 Ki chars including any appended fence
-// lines: every in-fence split closes the fence at the chunk end and reopens
-// it (marker + language verbatim) at the next chunk start, so each chunk
-// renders its code segment as code. Split preference: (1) blank-line
-// boundary outside fences once the chunk reaches 64 Ki; (2) last line
-// boundary <=128 Ki; (3) hard split at 128 Ki chars.
+// per Show-more tap. Chunks are <= the cap (128 Ki default; 32 Ki in the
+// harness render path) including any appended fence lines: every in-fence
+// split closes the fence at the chunk end and reopens it at the next chunk
+// start, so each chunk renders its code segment as code. The reopen line
+// is BOUNDED (marker run capped, info string truncated — #331 Stage 4
+// F2): a fence info line or marker run longer than the cap must not make
+// the reopen itself exceed the cap or stall the hard-split loop. Split
+// preference: (1) blank-line boundary outside fences once the chunk
+// reaches 64 Ki; (2) last line boundary <= cap; (3) hard split at cap.
 //
 // Pure module, unit-testable under plain `node --test`.
 
@@ -16,17 +19,29 @@ const BLANK_SPLIT_MIN = 64 * 1024
 
 interface Fence {
   char: string
+  /** Original marker-run length; input close lines must reach it. */
   len: number
+  /** Bounded reopen marker actually emitted (<=64 chars, <= cap/4). */
+  marker: string
+  /** Bounded reopen line: indent + bounded marker + truncated info. */
   openLine: string
 }
 
-function parseFenceOpen(line: string): Fence | null {
+function parseFenceOpen(line: string, maxChars: number): Fence | null {
   const m = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/)
   if (!m) return null
-  const marker = m[2]
+  const markerRun = m[2]
   // Backtick fence info strings cannot contain backticks (CommonMark).
-  if (marker[0] === "`" && m[3].includes("`")) return null
-  return { char: marker[0], len: marker.length, openLine: line }
+  if (markerRun[0] === "`" && m[3].includes("`")) return null
+  // Bound the reopen line (#331 Stage 4 F2): the verbatim info string
+  // and marker run are server-controlled and can exceed the chunk cap.
+  // The reopen keeps the indent, a marker of at most 64 (still >=3, and
+  // inner shorter runs stay code), and as much info as fits the budget.
+  const budget = Math.max(4, Math.min(512, Math.floor(maxChars / 4), maxChars - 6))
+  const markerLen = Math.max(3, Math.min(markerRun.length, 64, budget))
+  const marker = markerRun[0].repeat(markerLen)
+  const infoRoom = Math.max(0, budget - m[1].length - marker.length)
+  return { char: markerRun[0], len: markerRun.length, marker, openLine: m[1] + marker + m[3].slice(0, infoRoom) }
 }
 
 function isFenceClose(line: string, fence: Fence): boolean {
@@ -37,11 +52,15 @@ function isFenceClose(line: string, fence: Fence): boolean {
 
 export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CHUNK_MAX): string[] {
   if (!text) return []
-  if (text.length <= maxChars) {
+  // A cap below 64 cannot hold a fence reopen + close with progress;
+  // production caps are 32 Ki / 128 Ki. Flooring keeps every chunk
+  // bounded and the hard-split loop linear for any caller.
+  const cap = Math.max(64, maxChars)
+  if (text.length <= cap) {
     // Still close an unclosed fence for rendering when it fits.
-    const fence = scanFenceState(text)
-    if (fence && text.length + fence.len + 2 <= maxChars) {
-      return [text + (text.endsWith("\n") ? "" : "\n") + fence.char.repeat(fence.len) + "\n"]
+    const fence = scanFenceState(text, cap)
+    if (fence && text.length + fence.marker.length + 2 <= cap) {
+      return [text + (text.endsWith("\n") ? "" : "\n") + fence.marker + "\n"]
     }
     if (!fence) return [text]
   }
@@ -50,14 +69,17 @@ export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CH
   let fence: Fence | null = null
   let chunk = ""
 
-  const closeReserve = () => (fence ? fence.len + 2 : 0)
-  const limit = () => maxChars - closeReserve()
+  // Close reserve is bounded by construction (bounded marker + the two
+  // newlines around it), so limit() stays positive and the reopen line
+  // always leaves room: openLine + "\n" < limit() for cap >= 64.
+  const closeReserve = () => (fence ? fence.marker.length + 2 : 0)
+  const limit = () => cap - closeReserve()
 
   const emit = () => {
     if (!chunk && !fence) return
     let out = chunk
     if (fence) {
-      out += (out.endsWith("\n") || out === "" ? "" : "\n") + fence.char.repeat(fence.len) + "\n"
+      out += (out.endsWith("\n") || out === "" ? "" : "\n") + fence.marker + "\n"
     }
     chunks.push(out)
     chunk = fence ? fence.openLine + "\n" : ""
@@ -74,11 +96,18 @@ export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CH
   }
   if (start < text.length) lines.push(text.slice(start))
 
-  for (const rawLine of lines) {
-    const lineBody = rawLine.endsWith("\n") ? rawLine.slice(0, -1) : rawLine
+  for (const rawInputLine of lines) {
+    const lineBody = rawInputLine.endsWith("\n") ? rawInputLine.slice(0, -1) : rawInputLine
     const isBlank = lineBody.trim() === ""
-    const opensFence: Fence | null = !fence ? parseFenceOpen(lineBody) : null
+    const opensFence: Fence | null = !fence ? parseFenceOpen(lineBody, cap) : null
     const closesFence = fence ? isFenceClose(lineBody, fence) : false
+    // Normalize an over-long fence open line to its bounded reopen form
+    // so the first chunk carries the same bounded line every reopen
+    // does (the truncated info tail is not code content).
+    const rawLine =
+      opensFence && lineBody.length > opensFence.openLine.length
+        ? opensFence.openLine + (rawInputLine.endsWith("\n") ? "\n" : "")
+        : rawInputLine
 
     // Preference (1): blank-line boundary outside fences past 64 Ki.
     if (isBlank && !fence && chunk.length >= BLANK_SPLIT_MIN && chunk.length + rawLine.length <= limit()) {
@@ -92,7 +121,11 @@ export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CH
       emit()
     }
 
-    // Preference (3): hard-split a line that still does not fit.
+    // Preference (3): hard-split a line that still does not fit. Room
+    // is >= 1 by construction (after emit() the chunk is at most the
+    // bounded reopen line, and reopen + close reserve < cap), so each
+    // iteration consumes a full room of input: linear progress, every
+    // emitted chunk <= cap.
     let rest = rawLine
     while (rest.length > 0 && chunk.length + rest.length > limit()) {
       const room = Math.max(1, limit() - chunk.length)
@@ -108,16 +141,16 @@ export function splitMarkdownChunks(text: string, maxChars: number = MARKDOWN_CH
 
   if (chunk || chunks.length === 0) {
     let out = chunk
-    if (fence) out += (out.endsWith("\n") || out === "" ? "" : "\n") + fence.char.repeat(fence.len) + "\n"
+    if (fence) out += (out.endsWith("\n") || out === "" ? "" : "\n") + fence.marker + "\n"
     chunks.push(out)
   }
   return chunks
 }
 
-function scanFenceState(text: string): Fence | null {
+function scanFenceState(text: string, maxChars: number): Fence | null {
   let fence: Fence | null = null
   for (const line of text.split("\n")) {
-    if (!fence) fence = parseFenceOpen(line)
+    if (!fence) fence = parseFenceOpen(line, maxChars)
     else if (isFenceClose(line, fence)) fence = null
   }
   return fence
