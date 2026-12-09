@@ -503,6 +503,10 @@
     "body": "版本 {{version}} 已发布，你当前使用的是 {{current}}。",
     "action": "去获取",
     "dismiss": "暂不",
-    "upToDate": "已是最新"
+    "upToDate": "已是最新",
+    "playAvailable": "新版本正在分阶段推出",
+    "playBody": "版本 {{version}} 正在分阶段推出。当推送到达你的账号时，Play 会提供更新。你当前使用的是 {{current}}。",
+    "playAction": "查看 Play",
+    "playRollingOut": "分阶段推出中"
   }
 }

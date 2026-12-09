@@ -49,6 +49,10 @@ export interface V2SessionInfo {
   agent?: string
   model?: V2ModelRef
   title?: string
+  // Cumulative session usage (server totals across every step), mirrored
+  // live by session.usage.updated. Absent on servers that don't send it.
+  cost?: number
+  tokens?: V2Tokens
   subpath?: string
   revert?: { messageID: string; partID?: string }
   location: V2LocationRef
@@ -240,6 +244,8 @@ export function toSession(info: V2SessionInfo): Session {
     // mapped shape is unchanged for sessions without them.
     ...(info.agent !== undefined ? { agent: info.agent } : {}),
     ...(info.model ? { model: { providerID: info.model.providerID, modelID: info.model.id } } : {}),
+    ...(info.cost !== undefined ? { cost: info.cost } : {}),
+    ...(info.tokens ? { tokens: { input: info.tokens.input, output: info.tokens.output, reasoning: info.tokens.reasoning, cache: info.tokens.cache } } : {}),
     time: {
       created: info.time?.created ?? 0,
       updated: info.time?.updated ?? 0,
@@ -785,12 +791,21 @@ export const TRANSLATOR_GLOBAL_CAP = 4 * 1024 * 1024
  */
 export const TRANSLATOR_BUFFER_OVERHEAD = 256
 
+/** Max step-end event ids retained for replay dedupe (#343 + #331 bound). */
+export const SEEN_STEP_ENDS_CAP = 4096
+
 export class V2EventTranslator {
   private assistants = new Map<string, Message>()
   private textBuf = new Map<string, TextBuf>()
   private reasoningBuf = new Map<string, TextBuf>()
   private tools = new Map<string, ToolBuf>()
   private globalRetained = 0
+  // Raw event ids of step endings already folded into a message cost, so an
+  // SSE replay after reconnect cannot double-add a step (#343). Bounded
+  // FIFO (#331): at most SEEN_STEP_ENDS_CAP ids of <=256 chars retained;
+  // a replay older than the window can double-add one step's cost, which
+  // the next session.usage server total supersedes in the stats UI.
+  private seenStepEnds = new Set<string>()
 
   reset(): void {
     this.assistants.clear()
@@ -798,6 +813,7 @@ export class V2EventTranslator {
     this.reasoningBuf.clear()
     this.tools.clear()
     this.globalRetained = 0
+    this.seenStepEnds.clear()
   }
 
   /** Retained chars currently held across all buffers (test seam). */
@@ -1054,7 +1070,13 @@ export class V2EventTranslator {
       case "session.step.started": {
         if (!sessionID || !d.assistantMessageID) return []
         this.evictPriorAssistant(sessionID, d.assistantMessageID)
+        // An assistantMessageID can span several steps of one turn. Keep the
+        // usage already folded into it — replacing the message wholesale
+        // wiped the on-screen tokens/cost until the next step ended (#343).
+        // Eviction above keeps this id, so the folded usage survives.
+        const base = this.assistants.get(d.assistantMessageID)
         const msg: Message = {
+          ...base,
           id: d.assistantMessageID,
           sessionID,
           role: "assistant",
@@ -1062,20 +1084,41 @@ export class V2EventTranslator {
           agent: d.agent,
           modelID: d.model?.id,
           providerID: d.model?.providerID,
+          finish: undefined,
+          error: undefined,
         }
         const cappedMsg = capMessageInfo(msg)
         this.assistants.set(msg.id, cappedMsg)
         return [ev("message.updated", { info: cappedMsg })]
       }
 
-      case "session.step.ended": {
+      case "session.step.ended":
+      case "session.step.failed": {
         if (!d.assistantMessageID) return []
         const base = this.assistantMessage(sessionID ?? "", d.assistantMessageID, raw.created)
+        // step.ended/failed usage is PER-STEP (upstream recordStep adds it
+        // into the turn total and keeps it as "last" = context size).
+        // Tokens therefore REPLACE (latest step = current context), while
+        // cost ACCUMULATES onto the message so sessionCost's sum over
+        // messages stays the session total. The event-id dedupe keeps an
+        // SSE replay from double-adding a step (#343).
+        const replay = raw.id !== undefined && this.seenStepEnds.has(raw.id)
+        if (raw.id !== undefined && raw.id.length <= 256) {
+          this.seenStepEnds.add(raw.id)
+          if (this.seenStepEnds.size > SEEN_STEP_ENDS_CAP) {
+            // FIFO eviction: Set iterates in insertion order.
+            this.seenStepEnds.delete(this.seenStepEnds.values().next().value as string)
+          }
+        }
+        const stepCost = typeof d.cost === "number" && !replay ? d.cost : 0
         const msg: Message = {
           ...base,
           time: { ...base.time, completed: raw.created ?? Date.now() },
-          finish: d.finish,
-          cost: d.cost ?? base.cost,
+          finish: raw.type === "session.step.failed" ? (d.finish ?? "error") : d.finish,
+          ...(raw.type === "session.step.failed" && d.error ? { error: { message: structuredErrorMessage(d.error) } } : {}),
+          // Round to micro-dollars: repeated float addition drifts
+          // (0.1 + 0.2 + 0.3 !== 0.6) and the UI shows 2-4dp.
+          cost: stepCost > 0 ? Math.round(((base.cost ?? 0) + stepCost) * 1e6) / 1e6 : base.cost,
           tokens: d.tokens ? { input: d.tokens.input, output: d.tokens.output, reasoning: d.tokens.reasoning, cache: d.tokens.cache } : base.tokens,
         }
         this.assistants.set(msg.id, msg)
@@ -1083,21 +1126,21 @@ export class V2EventTranslator {
       }
 
       case "session.usage.updated": {
-        // Usage lands per-run; attribute it to the latest assistant message we
-        // synthesized for this session (what the token/cost UI reads).
+        // Cumulative SESSION totals (upstream stores them on session info,
+        // never on a message). Stamping them onto the latest assistant
+        // message made the stats bar show Σ step inputs as the context
+        // size and summed every snapshot into the cost (#343: 423M tokens
+        // / 40406% / $109 mid-run). Route them as session-level usage;
+        // per-message tokens/cost come from step.ended alone.
         if (!sessionID) return []
-        let latest: Message | undefined
-        for (const m of this.assistants.values()) {
-          if (m.sessionID === sessionID) latest = m
-        }
-        if (!latest) return []
-        const msg: Message = {
-          ...latest,
-          cost: d.cost ?? latest.cost,
-          tokens: d.tokens ? { input: d.tokens.input, output: d.tokens.output, reasoning: d.tokens.reasoning, cache: d.tokens.cache } : latest.tokens,
-        }
-        this.assistants.set(latest.id, msg)
-        return [ev("message.updated", { info: capMessageInfo(msg) })]
+        if (d.cost === undefined && !d.tokens) return []
+        return [
+          ev("session.usage", {
+            sessionID,
+            ...(d.cost !== undefined ? { cost: d.cost } : {}),
+            ...(d.tokens ? { tokens: { input: d.tokens.input, output: d.tokens.output, reasoning: d.tokens.reasoning, cache: d.tokens.cache } } : {}),
+          }),
+        ]
       }
 
       case "session.text.started":

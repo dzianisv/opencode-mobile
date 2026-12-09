@@ -15,6 +15,9 @@ import {
   type V2RawEvent,
   type V2SessionInfo,
 } from "./v2-shape.ts"
+import type { Message } from "./sdk.ts"
+import { mergeIncomingMessage } from "./message-merge.ts"
+import { sessionCost } from "./session-cost.ts"
 
 // Fixtures mirror the live v2 server capture (docs/v2-api-map.md): a prompt
 // runs as execution -> steps -> text/reasoning/tool events -> idle.
@@ -181,7 +184,7 @@ test("translator replays a live execution flow into v1-style events", () => {
   const messageUpdates = out.filter((e) => e.type === "message.updated")
   assert.deepEqual(
     messageUpdates.map((e) => (e.properties.info as { id: string }).id),
-    ["msg_a1", "msg_a1", "msg_a2", "msg_a2"],
+    ["msg_a1", "msg_a1", "msg_a2"],
   )
 
   // Reasoning accumulates and the ended event carries the authoritative text
@@ -209,10 +212,15 @@ test("translator replays a live execution flow into v1-style events", () => {
     .filter((p) => p.type === "text")
   assert.deepEqual(textParts.map((p) => p.text), ["", "3+3=", "3+3=6", "3+3=6"])
 
-  // Usage attaches cost/tokens to the latest assistant message
+  // Cumulative session usage routes as session-level usage, never stamped
+  // onto a message (#343); per-message usage comes from step.ended alone.
+  const usage = out.filter((e) => e.type === "session.usage")
+  assert.equal(usage.length, 1)
+  assert.equal(usage[0].properties.cost, 1)
+  assert.equal((usage[0].properties.tokens as { input: number }).input, 9)
   const lastUpdate = messageUpdates[messageUpdates.length - 1].properties.info as { cost?: number; tokens?: { input: number } }
-  assert.equal(lastUpdate.cost, 1)
-  assert.equal(lastUpdate.tokens?.input, 9)
+  assert.equal(lastUpdate.cost, undefined)
+  assert.equal(lastUpdate.tokens, undefined)
 
   // Execution end -> idle status
   const last = out[out.length - 1]
@@ -566,4 +574,108 @@ test("A2: tokenizer + shaping integration — 25 MiB tool part shapes truncated"
   const part = shaped[0].parts[0]
   assert.equal((part.state!.output as string).length, 256 * Ki)
   assert.equal(part.truncated?.originalBytes, 25 * Mi)
+})
+
+// #343 regression: mid-run session stats must track the LATEST step usage,
+// never the sum of cumulative usage snapshots. Server semantics (upstream
+// opencode v2): session.step.ended carries PER-STEP cost/tokens;
+// session.usage.updated carries CUMULATIVE session totals (session info,
+// not a message). Stamping the cumulative snapshot onto assistant messages
+// made SessionInfo show Σ step inputs as "context" (423M tokens / 40406%)
+// and sessionCost sum every snapshot ($109 vs $2.52).
+test("streaming usage: mid-run stats equal latest step usage, not summed snapshots (#343)", () => {
+  const t = new V2EventTranslator()
+  let seq = 0
+  const raw = (type: string, data: Record<string, unknown>): V2RawEvent => ({
+    id: `evt343-${seq++}`,
+    created: 2000 + seq,
+    type,
+    data,
+  })
+
+  // Apply translated events the way the stores do: message.updated merges
+  // by id; session.usage carries the server cumulative cost for the header.
+  let messages: Message[] = []
+  let serverCost: number | undefined
+  const apply = (events: ReturnType<V2EventTranslator["translate"]>) => {
+    for (const e of events) {
+      if (e.type === "message.updated") {
+        // #331: mergeIncomingMessage returns { messages, resolvedTempID? }.
+        messages = mergeIncomingMessage(messages, e.properties.info as Message).messages
+      }
+      if (e.type === "session.usage") {
+        serverCost = e.properties.cost as number
+      }
+    }
+  }
+  // Mirrors SessionInfo's token selection: last assistant message with
+  // output > 0, total = input+output+reasoning+cache.read+cache.write.
+  const displayedTokens = () => {
+    let last: Message | null = null
+    for (const m of messages) {
+      if (m.role === "assistant" && m.tokens && m.tokens.output > 0) last = m
+    }
+    const tk = last?.tokens
+    return (tk?.input || 0) + (tk?.output || 0) + (tk?.reasoning || 0) + (tk?.cache?.read || 0) + (tk?.cache?.write || 0)
+  }
+  const displayedCost = () => sessionCost(messages, serverCost)
+
+  const step = (n: number, input: number, cost: number, cumCost: number, cumInput: number) => {
+    apply(t.translate(raw("session.step.started", { sessionID: "ses_1", assistantMessageID: "msg_a1", agent: "build", model: { id: "m1", providerID: "p1" }, started: 100 + n })))
+    apply(t.translate(raw("session.step.ended", { sessionID: "ses_1", assistantMessageID: "msg_a1", finish: "tool-calls", cost, tokens: { input, output: 1000, reasoning: 0, cache: { read: 0, write: 0 } } })))
+    apply(t.translate(raw("session.usage.updated", { sessionID: "ses_1", cost: cumCost, tokens: { input: cumInput, output: 1000 * n, reasoning: 0, cache: { read: 0, write: 0 } } })))
+  }
+
+  apply(t.translate(raw("session.execution.started", { sessionID: "ses_1" })))
+  step(1, 100_000, 0.1, 0.1, 100_000)
+  step(2, 200_000, 0.2, 0.3, 300_000)
+
+  // Mid-run: context = latest step (200k in + 1k out), cost = server total.
+  assert.equal(displayedTokens(), 201_000)
+  assert.equal(displayedCost(), 0.3)
+
+  // A new step starting must not wipe the usage already on screen.
+  apply(t.translate(raw("session.step.started", { sessionID: "ses_1", assistantMessageID: "msg_a1", agent: "build", model: { id: "m1", providerID: "p1" }, started: 103 })))
+  assert.equal(displayedTokens(), 201_000)
+  assert.equal(displayedCost(), 0.3)
+
+  // Step 3 ends; a replayed duplicate of its step.ended (same event id,
+  // SSE reconnect) must not double-add its cost.
+  const ended3 = raw("session.step.ended", { sessionID: "ses_1", assistantMessageID: "msg_a1", finish: "stop", cost: 0.3, tokens: { input: 300_000, output: 1000, reasoning: 0, cache: { read: 0, write: 0 } } })
+  apply(t.translate(ended3))
+  apply(t.translate(ended3))
+  apply(t.translate(raw("session.usage.updated", { sessionID: "ses_1", cost: 0.6, tokens: { input: 600_000, output: 3000, reasoning: 0, cache: { read: 0, write: 0 } } })))
+  apply(t.translate(raw("session.execution.succeeded", { sessionID: "ses_1" })))
+
+  assert.equal(displayedTokens(), 301_000)
+  assert.equal(displayedCost(), 0.6)
+  // Per-message cost accumulates its steps (0.1+0.2+0.3), duplicate ignored.
+  assert.equal(messages.find((m) => m.id === "msg_a1")?.cost, 0.6)
+})
+
+test("streaming usage: step-end dedupe set is FIFO-bounded (#343 + #331)", () => {
+  const t = new V2EventTranslator()
+  const ended = (id: string): V2RawEvent => ({
+    id,
+    created: 3000,
+    type: "session.step.ended",
+    data: {
+      sessionID: "ses_1",
+      assistantMessageID: "msg_a1",
+      finish: "stop",
+      cost: 1,
+      tokens: { input: 10, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+    },
+  })
+  t.translate({ id: "evt-start", created: 2999, type: "session.step.started", data: { sessionID: "ses_1", assistantMessageID: "msg_a1" } })
+  const costOf = (events: ReturnType<V2EventTranslator["translate"]>) =>
+    (events[0] as { properties: { info: Message } }).properties.info.cost
+  let last: ReturnType<V2EventTranslator["translate"]> = []
+  for (let i = 0; i < 5000; i++) last = t.translate(ended(`evt-end-${i}`))
+  assert.equal(costOf(last), 5000)
+  // The most recent step-end is still deduped on replay.
+  assert.equal(costOf(t.translate(ended("evt-end-4999"))), 5000)
+  // The oldest id fell out of the 4096-entry FIFO window: its replay
+  // double-adds one step (the next session.usage total supersedes it).
+  assert.equal(costOf(t.translate(ended("evt-end-0"))), 5001)
 })

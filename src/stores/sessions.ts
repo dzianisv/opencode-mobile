@@ -929,10 +929,39 @@ export const useSessions = create<SessionsState>((set, get) => ({
         const session = (props.info || props) as Session | undefined
         if (!session?.id) return
 
+        // A session.updated payload without usage fields must not wipe the
+        // cumulative usage merged from session.usage (#343).
+        const mergeUsage = (prior: Session | undefined): Session =>
+          prior && session.cost === undefined && session.tokens === undefined
+            ? { ...session, cost: prior.cost, tokens: prior.tokens }
+            : session
+
         set((state) => ({
-          sessions: state.sessions.map((s) => (s.id === session.id ? session : s)),
-          currentSession: state.currentSession?.id === session.id ? session : state.currentSession,
+          sessions: state.sessions.map((s) => (s.id === session.id ? mergeUsage(s) : s)),
+          currentSession:
+            state.currentSession?.id === session.id ? mergeUsage(state.currentSession) : state.currentSession,
           isLoading: isLiveEventForSession(session.id, state.currentSession?.id) ? false : state.isLoading,
+        }))
+        break
+      }
+
+      case "session.usage": {
+        // Cumulative session usage (v2 session.usage.updated, #343): the
+        // server session total the stats UI prefers over summing messages.
+        const { sessionID, cost, tokens } = props as {
+          sessionID?: string
+          cost?: number
+          tokens?: Session["tokens"]
+        }
+        if (!sessionID) return
+        const merge = (s: Session): Session => ({
+          ...s,
+          ...(cost !== undefined ? { cost } : {}),
+          ...(tokens ? { tokens } : {}),
+        })
+        set((state) => ({
+          sessions: state.sessions.map((s) => (s.id === sessionID ? merge(s) : s)),
+          currentSession: state.currentSession?.id === sessionID ? merge(state.currentSession) : state.currentSession,
         }))
         break
       }

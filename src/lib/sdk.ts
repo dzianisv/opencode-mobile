@@ -92,6 +92,16 @@ export interface Session {
   // child agent/model without a per-child fetch. Absent on v1/legacy servers.
   agent?: string
   model?: { providerID: string; modelID: string }
+  // Cumulative session usage from the v2 server (session info +
+  // session.usage.updated): cost is the server session total the stats UI
+  // prefers over summing messages (#343). Absent on v1/legacy servers.
+  cost?: number
+  tokens?: {
+    input: number
+    output: number
+    reasoning?: number
+    cache?: { read: number; write: number }
+  }
   time: {
     created: number
     updated: number
