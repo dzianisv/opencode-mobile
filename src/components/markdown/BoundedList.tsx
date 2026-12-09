@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, type TextStyle, type ViewStyle } from "react-native"
-import { MAX_INITIAL_LIST_ITEMS } from "../../lib/text-bounds"
+import { MAX_INITIAL_LIST_ITEMS, MAX_INITIAL_VIEWS, windowCount } from "../../lib/text-bounds"
+import { countBlockViews } from "./count-views"
 
 interface Props {
   ordered: boolean
@@ -14,14 +15,19 @@ interface Props {
 // every item eagerly — a 2,000-item list mounted 6,001 views in one commit
 // (executed repro on #345), the mount/detach batch behind Sentry
 // OPENCODE-MOBILE-17. This renders the same marker+content rows with the
-// item count windowed: MAX_INITIAL_LIST_ITEMS initially, each "Show more"
-// tap mounts another window. Numbering honors startIndex and continues
-// across windows; nothing is truncated (#21). Plain Views instead of
-// @jsamr/react-native-li (MDList's primitive, only a transitive dependency
-// here) keep the dependency surface unchanged.
+// item count windowed by BOTH item count and counted views: nested lists
+// multiply (30 items × a 10-item nested list each mounts ~1,000 views),
+// so the initial window is min(MAX_INITIAL_LIST_ITEMS items,
+// MAX_INITIAL_VIEWS views) and each "Show more" tap grows both windows by
+// one. Numbering honors startIndex and continues across windows; nothing
+// is truncated (#21). Plain Views instead of @jsamr/react-native-li
+// (MDList's primitive, only a transitive dependency here) keep the
+// dependency surface unchanged.
 export function BoundedList({ ordered, li, listStyle, textStyle, startIndex }: Props) {
   const [windows, setWindows] = useState(1)
-  const visible = li.slice(0, MAX_INITIAL_LIST_ITEMS * windows)
+  const costs = li.map((item) => countBlockViews(item))
+  const shown = Math.min(windowCount(costs, MAX_INITIAL_VIEWS, windows), MAX_INITIAL_LIST_ITEMS * windows)
+  const visible = li.slice(0, shown)
   const remaining = li.length - visible.length
   const start = startIndex ?? 1
 

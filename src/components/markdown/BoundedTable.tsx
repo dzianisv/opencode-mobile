@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { View, Text, TouchableOpacity, ScrollView, Dimensions, StyleSheet, type ViewStyle } from "react-native"
-import { tableRowsPerWindow } from "../../lib/text-bounds"
+import { MAX_INITIAL_TABLE_COLS, MAX_INITIAL_VIEWS, windowCount } from "../../lib/text-bounds"
+import { countBlockViews } from "./count-views"
 
 interface Props {
   header: ReactNode[][]
@@ -14,20 +15,23 @@ interface Props {
 // every row and cell eagerly — a 1,000-row × 4-column table mounted 4,005
 // views in one commit (executed repro on #345), and detaching the row cost
 // the same batch again (Sentry OPENCODE-MOBILE-17). This renders the same
-// layout (horizontal scroll, fixed column width, bordered cells) with the
-// row count windowed by a cell budget: initial rows fit
-// MAX_INITIAL_TABLE_CELLS, each "Show more rows" tap mounts another
-// cell-budget of rows. Nothing is truncated (#21) — every row stays
-// reachable, and cell content is the already-bounded nodes the Parser
-// produced. Plain Views instead of react-native-reanimated-table (MDTable's
-// primitive, only a transitive dependency here) keep the dependency surface
+// layout (horizontal scroll, fixed column width, bordered cells) with
+// both dimensions windowed by counted views: columns mount
+// MAX_INITIAL_TABLE_COLS at a time (the header alone mounts every column,
+// so width is a batch dimension too), rows mount a MAX_INITIAL_VIEWS
+// budget at a time, and each "Show more" tap grows both windows by one.
+// Nothing is truncated (#21) — every row and column stays reachable, and
+// cell content is the already-bounded nodes the Parser produced. Plain
+// Views instead of react-native-reanimated-table (MDTable's primitive,
+// only a transitive dependency here) keep the dependency surface
 // unchanged.
 export function BoundedTable({ header, rows, tableStyle, rowStyle, cellStyle }: Props) {
   const [windows, setWindows] = useState(1)
-  const cols = Math.max(1, header.length)
-  const perWindow = tableRowsPerWindow(cols)
-  const visibleRows = rows.slice(0, perWindow * windows)
-  const remaining = rows.length - visibleRows.length
+  const visibleCols = Math.min(Math.max(1, header.length), MAX_INITIAL_TABLE_COLS * windows)
+  const rowCosts = rows.map((row) => countBlockViews(row.slice(0, visibleCols)))
+  const visibleRows = rows.slice(0, windowCount(rowCosts, MAX_INITIAL_VIEWS, windows))
+  const remainingRows = rows.length - visibleRows.length
+  const remainingCols = Math.max(1, header.length) - visibleCols
   // Same column width MDTable uses (getTableWidthArr in react-native-marked).
   const colWidth = Math.floor(Dimensions.get("window").width * (1.3 / 3))
   const borderWidth = typeof tableStyle?.borderWidth === "number" ? tableStyle.borderWidth : 1
@@ -42,12 +46,12 @@ export function BoundedTable({ header, rows, tableStyle, rowStyle, cellStyle }: 
         rowIndex < visibleRows.length - 1 || isHeader ? { borderBottomWidth: borderWidth, borderBottomColor: borderColor } : null,
       ]}
     >
-      {cells.map((cell, cellIndex) => (
+      {cells.slice(0, visibleCols).map((cell, cellIndex) => (
         <View
           key={cellIndex}
           style={[
             { width: colWidth },
-            cellIndex < cells.length - 1 ? { borderRightWidth: borderWidth, borderRightColor: borderColor } : null,
+            cellIndex < visibleCols - 1 ? { borderRightWidth: borderWidth, borderRightColor: borderColor } : null,
           ]}
         >
           <View style={cellStyle}>{cell}</View>
@@ -64,9 +68,11 @@ export function BoundedTable({ header, rows, tableStyle, rowStyle, cellStyle }: 
           {visibleRows.map((row, index) => renderRow(row, index, false))}
         </View>
       </ScrollView>
-      {remaining > 0 && (
+      {(remainingRows > 0 || remainingCols > 0) && (
         <TouchableOpacity style={s.expandBtn} onPress={() => setWindows((w) => w + 1)} testID="table-show-more" hitSlop={8}>
-          <Text style={s.expandText}>{`Show more rows (${remaining} more)`}</Text>
+          <Text style={s.expandText}>
+            {remainingCols > 0 ? `Show more (${remainingRows} rows, ${remainingCols} columns more)` : `Show more rows (${remainingRows} more)`}
+          </Text>
         </TouchableOpacity>
       )}
     </View>

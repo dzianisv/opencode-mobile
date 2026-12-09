@@ -63,10 +63,13 @@ export const MAX_INITIAL_CHUNKS = 5
 // adds another 300-view window.
 export const MAX_INITIAL_VIEWS = 300
 
-// Maximum table cells (rows × columns) mounted initially. Rows shown =
-// max(1, floor(budget / columns)), so a wide table windows by rows sooner
-// instead of mounting thousands of cells in one block.
-export const MAX_INITIAL_TABLE_CELLS = 160
+// Maximum table columns mounted initially. The header mounts every
+// column, so column count alone can blow the view budget (a 200-column
+// header is ~400 views before any row). Columns window like rows: each
+// expand tap reveals another column window and another view-budget of
+// rows. 24 columns is already far wider than model tables get in
+// practice; the table scrolls horizontally either way.
+export const MAX_INITIAL_TABLE_COLS = 24
 
 // Maximum list items mounted initially; each expand adds this many more.
 export const MAX_INITIAL_LIST_ITEMS = 30
@@ -96,7 +99,7 @@ export function windowCount(costs: number[], budget: number, windows: number): n
 }
 
 // Rows of a `cols`-wide table that fit one cell budget.
-export function tableRowsPerWindow(cols: number, cellBudget: number = MAX_INITIAL_TABLE_CELLS): number {
+export function tableRowsPerWindow(cols: number, cellBudget: number = MAX_INITIAL_VIEWS): number {
   return Math.max(1, Math.floor(cellBudget / Math.max(1, cols)))
 }
 

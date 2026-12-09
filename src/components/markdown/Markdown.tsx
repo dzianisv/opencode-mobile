@@ -6,15 +6,8 @@ import { BoundedList } from "./BoundedList"
 import { BoundedTable } from "./BoundedTable"
 import { MarkdownImage } from "./MarkdownImage"
 import { extractSingleUrl, openLink, splitTextWithUrls } from "./links"
-import {
-  chunkText,
-  MAX_INITIAL_LIST_ITEMS,
-  MAX_INITIAL_LINES,
-  MAX_INITIAL_VIEWS,
-  MAX_TEXT_CHARS,
-  tableRowsPerWindow,
-  windowCount,
-} from "../../lib/text-bounds"
+import { chunkText, MAX_INITIAL_VIEWS, MAX_TEXT_CHARS, windowCount } from "../../lib/text-bounds"
+import { countBlockViews } from "./count-views"
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
 // text node it produces (text/strong/em/del/heading/codespan). On Android,
@@ -360,31 +353,9 @@ export const darkTheme = {
   hr: { ...lightTheme.hr, backgroundColor: "#2a2a2a" },
 }
 
-// Views one parsed block mounts initially. The walk counts React elements
-// (≈ Fabric host views) in the block's tree, expanding the prop-carried
-// trees BoundedTable/BoundedList/CodeBlock mount from: a table counts its
-// header plus its initial cell-budget of rows, a list its initial items, a
-// code block its header plus its initial line chunks. The estimate only
-// has to never badly undercount — the budget is a batch bound, not layout.
-export function countBlockViews(node: ReactNode): number {
-  if (node == null || typeof node !== "object") return 0
-  if (Array.isArray(node)) return node.reduce((sum, child) => sum + countBlockViews(child), 0)
-  if (!isValidElement(node)) return 0
-  const props = (node as ReactElement<Record<string, unknown>>).props
-  if (Array.isArray(props.rows) && Array.isArray(props.header)) {
-    const cols = Math.max(1, (props.header as unknown[]).length)
-    const visibleRows = (props.rows as unknown[]).slice(0, tableRowsPerWindow(cols))
-    return 3 + countBlockViews(props.header as ReactNode) + countBlockViews(visibleRows as ReactNode)
-  }
-  if (Array.isArray(props.li)) {
-    return 1 + countBlockViews((props.li as ReactNode[]).slice(0, MAX_INITIAL_LIST_ITEMS))
-  }
-  if (typeof props.code === "string") {
-    const totalRows = (props.code as string).split("\n").reduce((sum, line) => sum + chunkText(line).length, 0)
-    return 4 + Math.min(totalRows, MAX_INITIAL_LINES)
-  }
-  return 1 + countBlockViews(props.children as ReactNode)
-}
+// Re-exported so the regression tests drive the real counter the
+// windowing below uses (implementation: ./count-views).
+export { countBlockViews } from "./count-views"
 
 interface Props {
   children: string
@@ -442,10 +413,18 @@ export function Markdown({ children, live }: Props) {
   const units = useMemo(() => {
     const flatten = (nodes: ReactNode[]): ReactNode[] =>
       nodes.flatMap((node) => {
-        if (countBlockViews(node) <= MAX_INITIAL_VIEWS || !isValidElement(node)) return [node]
+        if (countBlockViews(node) <= MAX_INITIAL_VIEWS) return [node]
+        // Nested arrays (a paragraph's bounded Text bins arrive as one
+        // array child) split into their items.
+        if (Array.isArray(node)) return flatten(node)
+        if (!isValidElement(node)) return [node]
         const kids = (node as ReactElement<{ children?: ReactNode }>).props.children
-        if (!Array.isArray(kids) || kids.length <= 1) return [node]
-        return flatten(kids)
+        if (Array.isArray(kids) && kids.length > 1) return flatten(kids)
+        // Descend single-child wrapper chains (a paragraph wrapping its
+        // bounded Text bins) until a splittable level is found.
+        if (isValidElement(kids)) return flatten([kids])
+        if (Array.isArray(kids) && kids.length === 1) return flatten(kids)
+        return [node]
       })
     return flatten(elements)
   }, [elements])

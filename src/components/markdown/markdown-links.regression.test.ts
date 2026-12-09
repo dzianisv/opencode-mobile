@@ -293,7 +293,7 @@ interface TextBounds {
   MAX_INITIAL_LINES: number
   MAX_INITIAL_CHUNKS: number
   MAX_INITIAL_VIEWS: number
-  MAX_INITIAL_TABLE_CELLS: number
+  MAX_INITIAL_TABLE_COLS: number
   MAX_INITIAL_LIST_ITEMS: number
   chunkText: (text: string, max?: number) => string[]
   boundForDisplay: (text: string, max?: number) => string
@@ -487,12 +487,13 @@ test("1000-row table renders through BoundedTable with a cell-budgeted initial w
   assert.equal(table.type.name, "BoundedTable", "table must route through the bounded renderer, not MDTable")
   assert.equal(table.props.rows.length, 1000, "all rows stay reachable (lossless)")
   const perWindow = bounds.tableRowsPerWindow(4)
-  assert.ok(perWindow * 4 <= bounds.MAX_INITIAL_TABLE_CELLS, `initial window mounts ${perWindow * 4} cells, over the cell budget`)
+  assert.ok(perWindow * 4 <= bounds.MAX_INITIAL_VIEWS, `initial window mounts ${perWindow * 4} cells, over the view budget`)
   // The block's counted initial cost reflects the window, not all 1000 rows.
   const cost = countBlockViews(elements[0])
   assert.ok(cost < 1000, `table block initial cost is ${cost} views; the unbounded tree was 4005`)
   const src = read("BoundedTable.tsx")
-  assert.ok(src.includes("rows.slice(0, perWindow * windows)"), "BoundedTable mounts only bounded windows")
+  assert.ok(src.includes("windowCount(rowCosts, MAX_INITIAL_VIEWS, windows)"), "BoundedTable mounts only bounded row windows")
+  assert.ok(src.includes("MAX_INITIAL_TABLE_COLS * windows"), "BoundedTable windows columns too (header mounts every column)")
   assert.ok(src.includes('testID="table-show-more"'), "BoundedTable offers the expand affordance")
 })
 
@@ -506,7 +507,8 @@ test("2000-item list renders through BoundedList with a bounded initial window (
   const cost = countBlockViews(elements[0])
   assert.ok(cost < 500, `list block initial cost is ${cost} views; the unbounded tree was 6001`)
   const src = read("BoundedList.tsx")
-  assert.ok(src.includes("li.slice(0, MAX_INITIAL_LIST_ITEMS * windows)"), "BoundedList mounts only bounded windows")
+  assert.ok(src.includes("windowCount(costs, MAX_INITIAL_VIEWS, windows)"), "BoundedList windows by counted views (nested lists multiply)")
+  assert.ok(src.includes("MAX_INITIAL_LIST_ITEMS * windows"), "BoundedList also caps item count per window")
   assert.ok(src.includes('testID="list-show-more"'), "BoundedList offers the expand affordance")
 })
 
@@ -539,4 +541,40 @@ test("oversized single block (2000-paragraph blockquote) flattens into bounded w
   assert.ok(Math.max(...costs) <= bounds.MAX_INITIAL_VIEWS, "no unit may exceed the window budget")
   const shown = bounds.windowCount(costs, bounds.MAX_INITIAL_VIEWS, 1)
   assert.ok(shown < units.length, "initial window must not mount the whole blockquote")
+})
+
+test("200-column table windows its header columns (#345 Stage 6 variant)", () => {
+  const header = "|" + Array.from({ length: 200 }, (_, i) => ` c${i} |`).join("")
+  const md = header + "\n|" + "---|".repeat(200) + "\n" + Array.from({ length: 50 }, () => "|" + Array.from({ length: 200 }, () => " v |").join("")).join("\n")
+  const { elements } = renderMarkdown(md)
+  const cost = countBlockViews(elements[0])
+  assert.ok(cost <= bounds.MAX_INITIAL_VIEWS + 100, `200-col table initial cost is ${cost} views; header alone was ~400 unbounded`)
+})
+
+test("nested list windows by views, not just item count (#345 Stage 6 variant)", () => {
+  const md = Array.from({ length: 100 }, (_, i) => `- item ${i}\n` + Array.from({ length: 10 }, (_, j) => `  - sub ${j}`).join("\n")).join("\n")
+  const { elements } = renderMarkdown(md)
+  const cost = countBlockViews(elements[0])
+  assert.ok(cost <= bounds.MAX_INITIAL_VIEWS + 100, `nested list initial cost is ${cost} views; 30 items x nested lists was ~1021`)
+})
+
+test("one 1M-char paragraph flattens into bounded units (#345 Stage 6 variant)", () => {
+  const { elements } = renderMarkdown("word ".repeat(200000))
+  assert.equal(elements.length, 1)
+  const flatten = (nodes: unknown[]): unknown[] =>
+    nodes.flatMap((node) => {
+      if (countBlockViews(node) <= bounds.MAX_INITIAL_VIEWS) return [node]
+      if (Array.isArray(node)) return flatten(node)
+      if (!React.isValidElement(node)) return [node]
+      const kids = (node.props as { children?: unknown }).children
+      if (Array.isArray(kids) && kids.length > 1) return flatten(kids)
+      if (React.isValidElement(kids)) return flatten([kids])
+      if (Array.isArray(kids) && kids.length === 1) return flatten(kids)
+      return [node]
+    })
+  const units = flatten(elements)
+  const costs = units.map((u) => countBlockViews(u))
+  assert.ok(Math.max(...costs) <= bounds.MAX_INITIAL_VIEWS, `largest unit is ${Math.max(...costs)} views, over the window budget`)
+  const shown = bounds.windowCount(costs, bounds.MAX_INITIAL_VIEWS, 1)
+  assert.ok(shown < units.length, "initial window must not mount the whole paragraph")
 })
