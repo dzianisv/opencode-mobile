@@ -12,7 +12,7 @@ interface Props {
 export function CodeBlock({ code, language }: Props) {
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [windows, setWindows] = useState(1)
   const sel = wideTextSelection(Platform.OS)
 
   // Cosmetic wrapping: one Text per logical line, so indentation survives and a
@@ -24,14 +24,16 @@ export function CodeBlock({ code, language }: Props) {
   //
   // Bounded measure (issue #335): mounting one Text per line is unbounded in
   // both directions — a multi-thousand-line block mounts thousands of views,
-  // and one minified line is one huge measure. So the initial render mounts
-  // at most MAX_INITIAL_LINES lines, each line's chunks stacked as bounded
-  // Texts, and a "Show all N lines" affordance mounts the rest on tap. This
-  // keeps issue #21's guarantee (no permanent truncation): every line stays
-  // reachable, and Copy still returns the raw string.
-  const lines = code.split("\n")
-  const visibleLines = expanded ? lines : lines.slice(0, MAX_INITIAL_LINES)
-  const hasMore = lines.length > MAX_INITIAL_LINES
+  // and one minified line is one huge measure. Bounded mount batch (issue
+  // #345): rows (line × chunk) mount in windows of MAX_INITIAL_LINES —
+  // windowing by lines alone would still mount a 1M-char line's 500 chunk
+  // Texts in one batch. Each "Show more" tap mounts another window instead
+  // of the whole rest. This keeps issue #21's guarantee (no permanent
+  // truncation): every line stays reachable, and Copy still returns the
+  // raw string.
+  const rows = code.split("\n").flatMap((line, idx) => chunkText(line).map((chunk, chunkIdx) => ({ chunk, idx, chunkIdx })))
+  const visibleRows = rows.slice(0, MAX_INITIAL_LINES * windows)
+  const remaining = rows.length - visibleRows.length
 
   const copy = async () => {
     try {
@@ -50,22 +52,20 @@ export function CodeBlock({ code, language }: Props) {
         </TouchableOpacity>
       </View>
       <View style={styles.codeBody} testID="code-block-body">
-        {visibleLines.map((line, idx) =>
+        {visibleRows.map(({ chunk, idx, chunkIdx }) => (
           // An empty Text collapses to zero height, which would eat blank lines
           // and make pasted-vs-displayed line counts disagree. chunkText("")
           // is [""], so the blank-line rule below covers empty lines; a line
           // longer than the per-Text cap stacks its chunks as sibling Texts
           // with the same style, so the line still folds inside the block.
-          chunkText(line).map((chunk, chunkIdx) => (
-            <Text key={`${idx}-${chunkIdx}`} style={[styles.code, isDark && styles.codeDark]} selectable={sel.selectable}>
-              {chunk.length > 0 ? chunk : " "}
-            </Text>
-          )),
-        )}
+          <Text key={`${idx}-${chunkIdx}`} style={[styles.code, isDark && styles.codeDark]} selectable={sel.selectable}>
+            {chunk.length > 0 ? chunk : " "}
+          </Text>
+        ))}
       </View>
-      {hasMore && !expanded && (
-        <TouchableOpacity style={styles.expandBtn} onPress={() => setExpanded(true)} testID="code-block-expand" hitSlop={8}>
-          <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{`Show all ${lines.length} lines`}</Text>
+      {remaining > 0 && (
+        <TouchableOpacity style={styles.expandBtn} onPress={() => setWindows((w) => w + 1)} testID="code-block-expand" hitSlop={8}>
+          <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{`Show more (${remaining} more)`}</Text>
         </TouchableOpacity>
       )}
     </View>

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next"
 import type { Client, FileEntry } from "../../lib/sdk"
 import { parentOf, nameOf } from "../../lib/path-utils"
 import { normalizeRoots, type FileRoot } from "../../lib/file-roots"
-import { boundForDisplay, chunkText } from "../../lib/text-bounds"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 
 interface Props {
   sheetRef: React.RefObject<BottomSheet | null>
@@ -34,6 +34,7 @@ export function DirectoryBrowserSheet({
   const [entries, setEntries] = useState<FileEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorWindows, setErrorWindows] = useState(1)
   const [jumpPath, setJumpPath] = useState("")
   // Pinned top-level entries (drives, home dir) fetched from GET /file/roots.
   // Stays empty on older servers that don't expose the endpoint, or while a
@@ -285,12 +286,21 @@ export function DirectoryBrowserSheet({
           ) : error ? (
             <View style={s.centerBox}>
               {/* Bounded split rendering (issue #335): server error strings
-                  are unbounded; chunks keep each measure bounded. */}
-              {chunkText(error).map((chunk, index) => (
-                <Text key={index} style={s.errorText}>
-                  {chunk}
-                </Text>
-              ))}
+                  are unbounded; chunks keep each measure bounded. Bounded
+                  mount batch (issue #345): chunks window instead of
+                  mounting all at once. */}
+              {chunkText(error)
+                .slice(0, MAX_INITIAL_CHUNKS * errorWindows)
+                .map((chunk, index) => (
+                  <Text key={index} style={s.errorText}>
+                    {chunk}
+                  </Text>
+                ))}
+              {chunkText(error).length > MAX_INITIAL_CHUNKS * errorWindows && (
+                <TouchableOpacity onPress={() => setErrorWindows((w) => w + 1)} testID="directory-error-show-more" hitSlop={8}>
+                  <Text style={s.errorText}>Show more</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : null
         }

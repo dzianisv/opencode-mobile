@@ -30,17 +30,17 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
   const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
-  const [showAll, setShowAll] = useState(false)
+  const [windows, setWindows] = useState(1)
 
   // Each open starts from the bounded initial window, whatever the
   // previous message's expansion state was.
   useEffect(() => {
-    if (visible) setShowAll(false)
+    if (visible) setWindows(1)
   }, [visible, text])
 
   const chunks = chunkText(text)
-  const visibleChunks = showAll ? chunks : chunks.slice(0, MAX_INITIAL_CHUNKS)
-  const hasMore = chunks.length > MAX_INITIAL_CHUNKS
+  const visibleChunks = chunks.slice(0, MAX_INITIAL_CHUNKS * windows)
+  const hasMore = visibleChunks.length < chunks.length
 
   const copyAll = async () => {
     await Clipboard.setStringAsync(text)
@@ -66,8 +66,8 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
               {chunk}
             </Text>
           ))}
-          {hasMore && !showAll && (
-            <TouchableOpacity onPress={() => setShowAll(true)} testID="text-sheet-show-more" hitSlop={8}>
+          {hasMore && (
+            <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="text-sheet-show-more" hitSlop={8}>
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}
