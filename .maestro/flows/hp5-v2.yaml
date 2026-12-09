@@ -58,14 +58,34 @@ name: HP5 - v2 envelope 100MiB part behind 2000 marker rows + Load full
     waitToSettleTimeoutMs: 500
     timeout: 1800000
 - takeScreenshot: hp5-v2-oldest
-- tapOn:
-    id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+# The deep scroll leaves the list still mounting batches (windowSize 7 /
+# batch 5), so a single tap on Load full can land on the card header
+# while the row shifts — the tap completes but hydrate never runs and
+# HP-V2-TOOL-BEGIN never renders (run 48234052385: zero hydrate
+# requests after the tap). Retry the tap until the truncated row is
+# gone; the store's hydrating guard makes repeat taps no-ops while a
+# scan is in flight.
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 20
+    commands:
+      - tapOn:
+          id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          optional: true
+      - extendedWaitUntil:
+          notVisible:
+            id: "part-load-full-hp-v2-mHUGE-tool-hp-v2-cHUGE"
+          timeout: 60000
+          optional: true
 - extendedWaitUntil:
     visible:
       text: ".*HP v2 huge bash.*"
     timeout: 300000
 - tapOn:
     text: ".*HP v2 huge bash.*"
+- waitForAnimationToEnd:
+    timeout: 30000
 - scrollUntilVisible:
     element:
       text: ".*HP-V2-TOOL-BEGIN.*"

@@ -498,7 +498,8 @@ export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
           {onLoadFull && (
             <TouchableOpacity
               onPress={() => onLoadFull(tool.id)}
-              hitSlop={8}
+              hitSlop={16}
+              style={s.loadFullTouch}
               testID={tool.truncated.stub ? `part-load-${tool.id}` : `part-load-full-${tool.id}`}
             >
               <Text style={s.loadText}>{tool.truncated.stub ? t("session.loadPart") : t("session.loadFull")}</Text>
@@ -603,6 +604,7 @@ const s = StyleSheet.create({
   truncText: { fontSize: 12, color: "#666666" },
   truncTextDark: { color: "#888888" },
   loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 4 },
+  loadFullTouch: { paddingVertical: 8, paddingHorizontal: 6, minHeight: 36, justifyContent: "center" },
 
   // Todo
   todoRow: {
