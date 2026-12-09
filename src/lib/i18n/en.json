@@ -489,6 +489,10 @@
     "body": "Version {{version}} is out. You're on {{current}}.",
     "action": "Get it",
     "dismiss": "Not now",
-    "upToDate": "Up to date"
+    "upToDate": "Up to date",
+    "playAvailable": "New version rolling out",
+    "playBody": "Version {{version}} is rolling out in stages. Play will offer it when it reaches your account. You're on {{current}}.",
+    "playAction": "Check Play",
+    "playRollingOut": "rolling out in stages"
   }
 }

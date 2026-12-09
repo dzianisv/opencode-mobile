@@ -277,7 +277,11 @@ export default function SettingsScreen() {
           // of the base sat on a four-week-old build (AGE-110).
           description={
             updateAvailable
-              ? `${CURRENT_VERSION} → ${updateAvailable.version}`
+              ? updateAvailable.channel === "play"
+                ? // Play rolls out in stages: the arrow alone would promise
+                  // the update is ready now (#276).
+                  `${CURRENT_VERSION} → ${updateAvailable.version} · ${t("update.playRollingOut")}`
+                : `${CURRENT_VERSION} → ${updateAvailable.version}`
               : `${CURRENT_VERSION} · ${t("update.upToDate")}`
           }
           isDark={isDark}
