@@ -50,9 +50,10 @@ export function SessionInfo({
   onClose,
 }: Props) {
   const { t } = useTranslation()
-  // Match TUI: last assistant message tokens (context window), cumulative cost
+  // Match TUI: last assistant message tokens (latest step = context
+  // window), cumulative cost (server session total when sent, #343)
   const stats = useMemo(() => {
-    const cost = sessionCost(messages)
+    const cost = sessionCost(messages, session?.cost)
     let last: Message | null = null
 
     for (const msg of messages) {
@@ -79,7 +80,7 @@ export function SessionInfo({
     const percent = context > 0 ? Math.round((total / context) * 100) : 0
 
     return { cost, input, output, reasoning, cacheRead, cacheWrite, total, percent, context }
-  }, [messages, providers])
+  }, [messages, providers, session?.cost])
 
   if (!visible) return null
 

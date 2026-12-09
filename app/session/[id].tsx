@@ -1143,7 +1143,7 @@ export default function SessionScreen() {
   // lands (the header slot then renders an invisible placeholder, #325).
   // A string dep, so the header only reconfigures when the displayed cost
   // changes — not on every streamed token.
-  const costText = useMemo(() => sessionCostText(messages ?? []), [messages])
+  const costText = useMemo(() => sessionCostText(messages ?? [], currentSession?.cost), [messages, currentSession?.cost])
 
   // Header gating (#325, Sentry OPENCODE-MOBILE-6): a native header-config
   // update must never be pushed (a) for a different session than this
