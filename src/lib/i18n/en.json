@@ -11,10 +11,32 @@
   },
   "settings": {
     "sections": {
+      "chat": "Chat",
       "security": "Security",
       "notifications": "Notifications",
       "privacy": "Privacy",
       "about": "About"
+    },
+    "chat": {
+      "display": {
+        "label": "Chat display",
+        "description": "How tool activity appears in sessions",
+        "footer": "Applies to all sessions. Session data is never changed — display only.",
+        "modes": {
+          "full": {
+            "label": "Full Activity",
+            "description": "Every tool call as its own card, as today"
+          },
+          "compact": {
+            "label": "Compact",
+            "description": "Tool calls grouped into one collapsible row"
+          },
+          "messages": {
+            "label": "Messages Only",
+            "description": "Only messages; activity behind one chip"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -88,6 +110,11 @@
       "undo": "Undo",
       "dismiss": "Dismiss",
       "errorNextAction": "Check the server connection, then resend."
+    },
+    "displayHint": {
+      "message": "New: chat display modes — Tool activity can now fold into one row, so long tasks stay readable. Your current view stays Full until you switch.",
+      "tryCompact": "Try Compact",
+      "keepFull": "Keep Full"
     },
     "nav": {
       "previous": "Previous",
@@ -435,6 +462,26 @@
       "fallbackTitle": "Tool",
       "patternOnly": "Pattern: {{pattern}}",
       "patternWithPath": "Pattern: {{pattern}} in {{path}}"
+    },
+    "activityGroup": {
+      "actionOne": "1 action",
+      "actions": "{{count}} actions",
+      "actionsSoFar": "{{count}} actions so far",
+      "editOne": "1 edit",
+      "edits": "{{count}} edits",
+      "commandOne": "1 command",
+      "commands": "{{count}} commands",
+      "readOne": "1 read",
+      "reads": "{{count}} reads",
+      "thinking": "thinking",
+      "failed": "{{count}} failed",
+      "moreFailures": "+{{count}} more",
+      "failureExit": "{{title}} — exit code {{code}}",
+      "failedTitle": "{{title}} failed",
+      "tapToExpand": "Tap to expand",
+      "working": "Working…",
+      "showMore": "Show more",
+      "showMoreTools": "Show more tool calls ({{count}} more)"
     },
     "sessionInfo": {
       "noUsageData": "No usage data yet",

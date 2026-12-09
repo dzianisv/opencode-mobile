@@ -47,6 +47,7 @@ import { useEvents, refreshPending } from "../../src/stores/events"
 import { useConnections } from "../../src/stores/connections"
 import { useAuth } from "../../src/stores/auth"
 import { useCatalog } from "../../src/stores/catalog"
+import { useSettings } from "../../src/stores/settings"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
 import { boundForDisplay, chunkText } from "../../src/lib/text-bounds"
@@ -138,6 +139,25 @@ export default function SessionScreen() {
   const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [showInfo, setShowInfo] = useState(false)
+
+  // Chat display mode (issue #320): the mode is a global setting; group
+  // expansion lives here in a set keyed by message id so it survives
+  // FlatList cell recycling while scrolling and resets on app restart.
+  // Collapsed is always the initial state in Compact/Messages Only.
+  const chatDisplayMode = useSettings((state) => state.chatDisplayMode)
+  const chatDisplayHintSeen = useSettings((state) => state.chatDisplayHintSeen)
+  const settingsLoaded = useSettings((state) => state.loaded)
+  const setChatDisplayMode = useSettings((state) => state.setChatDisplayMode)
+  const dismissChatDisplayHint = useSettings((state) => state.dismissChatDisplayHint)
+  const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleActivity = useCallback((messageID: string) => {
+    setExpandedActivity((prev) => {
+      const next = new Set(prev)
+      if (next.has(messageID)) next.delete(messageID)
+      else next.add(messageID)
+      return next
+    })
+  }, [])
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [keyboardHeight, setKeyboardHeight] = useState(() => Keyboard.metrics()?.height ?? 0)
   const [keyboardY, setKeyboardY] = useState<number | null>(null)
@@ -995,9 +1015,12 @@ export default function SessionScreen() {
         isDark={isDark}
         onSelectText={openSelectTextSheet}
         onEdit={startEditFlow}
+        displayMode={chatDisplayMode}
+        activityExpanded={expandedActivity.has(item.message.id)}
+        onToggleActivity={toggleActivity}
       />
     ),
-    [isDark, openSelectTextSheet, startEditFlow],
+    [isDark, openSelectTextSheet, startEditFlow, chatDisplayMode, expandedActivity, toggleActivity],
   )
 
   // Stable footer element: identity changes only when the loading state
@@ -1471,6 +1494,49 @@ export default function SessionScreen() {
             FlatList. Read-only; a load failure shows its own error + retry
             and never blocks the transcript. */}
         {id ? <SubagentSection parentId={id} isDark={isDark} /> : null}
+
+        {/* One-time chat display hint (issue #320, S13): upgrading installs
+            keep Full; this banner surfaces the new modes once, on the first
+            session-screen open. Any action persists chatDisplayHintSeen, so
+            it never shows again. Fresh installs start on Compact and never
+            see it (their hint flag is already seen). */}
+        {settingsLoaded && !chatDisplayHintSeen && (
+          <View style={[s.banner, s.bannerHint]} testID="chat-display-hint">
+            <View style={s.bannerHintRow}>
+              <Text style={[s.bannerText, s.bannerHintText]}>{t("session.displayHint.message")}</Text>
+              <TouchableOpacity
+                onPress={() => void dismissChatDisplayHint()}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t("common.close")}
+                testID="chat-display-hint-dismiss"
+              >
+                <Ionicons name="close" size={18} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+            <View style={s.bannerHintActions}>
+              <TouchableOpacity
+                style={s.bannerHintPrimary}
+                onPress={() => {
+                  void setChatDisplayMode("compact")
+                  void dismissChatDisplayHint()
+                }}
+                accessibilityRole="button"
+                testID="chat-display-hint-try-compact"
+              >
+                <Text style={s.bannerHintPrimaryText}>{t("session.displayHint.tryCompact")}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={s.bannerHintSecondary}
+                onPress={() => void dismissChatDisplayHint()}
+                accessibilityRole="button"
+                testID="chat-display-hint-keep-full"
+              >
+                <Text style={s.bannerHintSecondaryText}>{t("session.displayHint.keepFull")}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {isLoading ? (
           <View style={s.loading}>
@@ -2001,4 +2067,31 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
   },
   bannerAction: { color: "#93c5fd", fontSize: 13, fontWeight: "700" },
+
+  // One-time chat display hint banner (issue #320, S13)
+  bannerHint: {
+    backgroundColor: "#4c1d95",
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 8,
+    paddingVertical: 10,
+  },
+  bannerHintRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  bannerHintText: { flex: 1, lineHeight: 18 },
+  bannerHintActions: { flexDirection: "row", gap: 8 },
+  bannerHintPrimary: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  bannerHintPrimaryText: { color: "#4c1d95", fontSize: 13, fontWeight: "700" },
+  bannerHintSecondary: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#c4b5fd",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  bannerHintSecondaryText: { color: "#ede9fe", fontSize: 13, fontWeight: "600" },
 })

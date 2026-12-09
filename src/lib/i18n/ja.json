@@ -11,10 +11,32 @@
   },
   "settings": {
     "sections": {
+      "chat": "チャット",
       "security": "セキュリティ",
       "notifications": "通知",
       "privacy": "プライバシー",
       "about": "このアプリについて"
+    },
+    "chat": {
+      "display": {
+        "label": "チャット表示",
+        "description": "セッションでのツールアクティビティの表示方法",
+        "footer": "すべてのセッションに適用されます。セッションデータは変更されません — 表示のみです。",
+        "modes": {
+          "full": {
+            "label": "フルアクティビティ",
+            "description": "各ツール呼び出しを従来どおり個別カードで表示"
+          },
+          "compact": {
+            "label": "コンパクト",
+            "description": "ツール呼び出しを折りたたみ可能な1行にグループ化"
+          },
+          "messages": {
+            "label": "メッセージのみ",
+            "description": "メッセージのみ表示。アクティビティはチップの後ろに"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -88,6 +110,11 @@
       "undo": "元に戻す",
       "dismiss": "閉じる",
       "errorNextAction": "サーバーとの接続を確認して、もう一度送信してください。"
+    },
+    "displayHint": {
+      "message": "新機能：チャット表示モード — ツールアクティビティを1行に折りたためるようになり、長いタスクが読みやすくなります。切り替えるまで現在の表示はフルのままです。",
+      "tryCompact": "コンパクトを試す",
+      "keepFull": "フルを維持"
     },
     "nav": {
       "previous": "前へ",
@@ -435,6 +462,26 @@
       "fallbackTitle": "ツール",
       "patternOnly": "パターン：{{pattern}}",
       "patternWithPath": "パターン：{{pattern}}、パス：{{path}}"
+    },
+    "activityGroup": {
+      "actionOne": "1 件のアクション",
+      "actions": "{{count}} 件のアクション",
+      "actionsSoFar": "これまでに {{count}} 件のアクション",
+      "editOne": "1 件の編集",
+      "edits": "{{count}} 件の編集",
+      "commandOne": "1 件のコマンド",
+      "commands": "{{count}} 件のコマンド",
+      "readOne": "1 件の読み取り",
+      "reads": "{{count}} 件の読み取り",
+      "thinking": "思考",
+      "failed": "{{count}} 件失敗",
+      "moreFailures": "他 {{count}} 件",
+      "failureExit": "{{title}} — 終了コード {{code}}",
+      "failedTitle": "{{title}} が失敗しました",
+      "tapToExpand": "タップして展開",
+      "working": "作業中…",
+      "showMore": "もっと表示",
+      "showMoreTools": "ツール呼び出しをもっと表示（あと {{count}} 件）"
     },
     "sessionInfo": {
       "noUsageData": "使用データはまだありません",

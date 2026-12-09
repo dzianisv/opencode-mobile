@@ -4,8 +4,10 @@ import { Ionicons } from "@expo/vector-icons"
 import { Markdown, LinkifiedText } from "../markdown"
 import { ToolCallCard } from "./ToolCallCard"
 import { ReasoningBlock } from "./ReasoningBlock"
+import { ActivityGroup } from "./ActivityGroup"
 import type { Message, Part } from "../../lib/sdk"
 import { hasSelectableContent } from "../../lib/message-text"
+import { activityPresentation, summarizeActivity, type ChatDisplayMode } from "../../lib/chat-activity-group"
 import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
@@ -26,12 +28,30 @@ interface Props {
   // if the memo below bails on a stale render.
   onSelectText?: (messageID: string) => void
   onEdit?: (messageID: string) => void
+  // Chat display mode (issue #320). "full" is the pre-#320 rendering,
+  // untouched; "compact" folds >= 3 activity parts into one group row;
+  // "messages" folds >= 1 into a chip. Defaults to "full" so callers that
+  // do not pass a mode (the demo screen) render exactly as before.
+  displayMode?: ChatDisplayMode
+  // Activity-group expansion, owned by the session screen in a set keyed by
+  // message id so it survives FlatList cell recycling (issue #320).
+  activityExpanded?: boolean
+  onToggleActivity?: (messageID: string) => void
 }
 
 // TODO: Replace with streamdown-rn once React 19 types PR lands - it has
 // built-in block-level memoization that eliminates re-renders for stable blocks
 export const MessageBubble = memo(
-  function MessageBubble({ message, parts, isDark, onSelectText, onEdit }: Props) {
+  function MessageBubble({
+    message,
+    parts,
+    isDark,
+    onSelectText,
+    onEdit,
+    displayMode = "full",
+    activityExpanded = false,
+    onToggleActivity,
+  }: Props) {
     const isUser = message.role === "user"
     const [toolWindows, setToolWindows] = useState(1)
     const [errorWindows, setErrorWindows] = useState(1)
@@ -51,6 +71,13 @@ export const MessageBubble = memo(
     // in one commit. Completed messages mount MAX_INITIAL_TOOL_CARDS
     // initially; each "Show more" tap mounts another window.
     const visibleTools = live ? toolParts : toolParts.slice(0, MAX_INITIAL_TOOL_CARDS * toolWindows)
+    // Chat display mode (issue #320): how this message's activity renders.
+    // "direct" is the pre-#320 layout below (reasoning block above the text,
+    // one card per tool) — Full mode always takes it, Compact takes it for
+    // 1-2 activity parts. "group"/"chip" fold reasoning + tools into an
+    // ActivityGroup below the text. User messages never group.
+    const presentation = isUser ? "direct" : activityPresentation(displayMode, summarizeActivity(parts).count)
+    const grouped = presentation === "group" || presentation === "chip"
 
     return (
       <View
@@ -136,8 +163,9 @@ export const MessageBubble = memo(
           </ScrollView>
         )}
 
-        {/* Reasoning (collapsible) */}
-        {reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
+        {/* Reasoning (collapsible). In grouped modes the reasoning block
+            moves inside the ActivityGroup below the text (issue #320). */}
+        {!grouped && reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
 
         {/* Message text */}
         {text.length > 0 &&
@@ -154,21 +182,38 @@ export const MessageBubble = memo(
             </View>
           ))}
 
-        {/* Tool calls */}
-        {visibleTools.map((tool) => (
-          <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
-        ))}
-        {visibleTools.length < toolParts.length && (
-          <TouchableOpacity
-            style={s.toolShowMore}
-            onPress={() => setToolWindows((w) => w + 1)}
-            testID="tool-cards-show-more"
-            hitSlop={8}
-          >
-            <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
-              {`Show more tool calls (${toolParts.length - visibleTools.length} more)`}
-            </Text>
-          </TouchableOpacity>
+        {/* Tool calls. Grouped modes fold reasoning + tools into one
+            ActivityGroup (issue #320); the direct path below is the
+            pre-#320 rendering, unchanged. */}
+        {grouped ? (
+          <ActivityGroup
+            parts={parts}
+            reasoning={reasoning}
+            toolParts={toolParts}
+            isDark={isDark}
+            variant={presentation === "chip" ? "chip" : "group"}
+            expanded={activityExpanded}
+            onToggle={() => onToggleActivity?.(message.id)}
+            live={live}
+          />
+        ) : (
+          <>
+            {visibleTools.map((tool) => (
+              <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
+            ))}
+            {visibleTools.length < toolParts.length && (
+              <TouchableOpacity
+                style={s.toolShowMore}
+                onPress={() => setToolWindows((w) => w + 1)}
+                testID="tool-cards-show-more"
+                hitSlop={8}
+              >
+                <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
+                  {`Show more tool calls (${toolParts.length - visibleTools.length} more)`}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </>
         )}
 
         {/* Run-level failure (assistant message carries `error` when the agent
@@ -217,6 +262,12 @@ export const MessageBubble = memo(
     if (prev.isDark !== next.isDark) return false
     if (prev.onSelectText !== next.onSelectText) return false
     if (prev.onEdit !== next.onEdit) return false
+    // Chat display mode + group expansion (issue #320): a mode switch or a
+    // group toggle must re-render even when parts are unchanged. The group
+    // summary itself derives from parts, covered by the sweep below.
+    if ((prev.displayMode ?? "full") !== (next.displayMode ?? "full")) return false
+    if (!!prev.activityExpanded !== !!next.activityExpanded) return false
+    if (prev.onToggleActivity !== next.onToggleActivity) return false
     if (prev.parts.length !== next.parts.length) return false
     for (let i = 0; i < prev.parts.length; i++) {
       if (prev.parts[i] !== next.parts[i]) return false
