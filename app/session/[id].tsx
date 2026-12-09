@@ -1518,8 +1518,10 @@ export default function SessionScreen() {
               <TouchableOpacity
                 style={s.bannerHintPrimary}
                 onPress={() => {
-                  void setChatDisplayMode("compact")
-                  void dismissChatDisplayHint()
+                  // Sequential persists: the hint dismissal writes after the
+                  // mode write settles, so the two SecureStore writes never
+                  // race. finally keeps the dismissal unconditional.
+                  void setChatDisplayMode("compact").finally(() => void dismissChatDisplayHint())
                 }}
                 accessibilityRole="button"
                 testID="chat-display-hint-try-compact"

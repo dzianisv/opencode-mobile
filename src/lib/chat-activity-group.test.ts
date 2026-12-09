@@ -11,6 +11,7 @@ import {
   categorizeTool,
   formatGroupDuration,
   summarizeActivity,
+  visibleToolCards,
   type ActivityPartLike,
 } from "./chat-activity-group.ts"
 
@@ -161,6 +162,57 @@ test("AC4: multi-failure keeps every failure in part order", () => {
     ["Run npm test", "Run npm run e2e", "Lint"],
   )
   assert.equal(summary.failures[0].exitCode, null)
+})
+
+test("AC4c: expanded window always mounts a failed card beyond the 20-card batch", () => {
+  // 25 completed tools, tool #24 failed: the expanded state mounts the
+  // first batch of 20 non-failed cards plus the failed card, so its banner
+  // carries the failure (no standalone blocks render expanded).
+  const parts: ActivityPartLike[] = Array.from({ length: 25 }, (_, i) =>
+    i === 23
+      ? { type: "tool", tool: "bash", state: { status: "error", title: "tool 24", error: { message: "boom" } } }
+      : { type: "tool", tool: "read", state: { status: "completed", title: `tool ${i + 1}` } },
+  )
+  const summary = summarizeActivity(parts)
+  assert.equal(summary.failures.length, 1)
+
+  const { visible, hiddenCount } = visibleToolCards(parts, 1, 20)
+  const visibleTitles = visible.map((p) => p.state?.title)
+  assert.ok(visibleTitles.includes("tool 24"), "failed card mounts expanded")
+  // Part order preserved: the failed card sits after tool 20, before the
+  // still-hidden non-failed cards 21-23 and 25.
+  assert.equal(visibleTitles[20], "tool 24")
+  assert.equal(visible.length, 21)
+  assert.equal(hiddenCount, 4)
+  // Every summary failure is represented by a mounted card — none hidden.
+  for (const failure of summary.failures) assert.ok(visibleTitles.includes(failure.title))
+})
+
+test("AC4c/#345: non-failed cards stay batch-bounded and failures do not consume the batch", () => {
+  const ok = (n: number): ActivityPartLike => ({
+    type: "tool",
+    tool: "read",
+    state: { status: "completed", title: `tool ${n}` },
+  })
+  const parts = Array.from({ length: 25 }, (_, i) => ok(i + 1))
+
+  const first = visibleToolCards(parts, 1, 20)
+  assert.equal(first.visible.length, 20)
+  assert.equal(first.hiddenCount, 5)
+
+  const second = visibleToolCards(parts, 2, 20)
+  assert.equal(second.visible.length, 25)
+  assert.equal(second.hiddenCount, 0)
+
+  // A failure inside the batch does not shrink it: 21 tools with tool 1
+  // failed still mounts all 20 non-failed cards in the first window.
+  const withEarlyFailure: ActivityPartLike[] = [
+    { type: "tool", tool: "bash", state: { status: "error", title: "tool 1", error: { message: "boom" } } },
+    ...Array.from({ length: 20 }, (_, i) => ok(i + 2)),
+  ]
+  const early = visibleToolCards(withEarlyFailure, 1, 20)
+  assert.equal(early.visible.length, 21)
+  assert.equal(early.hiddenCount, 0)
 })
 
 test("AC5: thresholds per mode", () => {

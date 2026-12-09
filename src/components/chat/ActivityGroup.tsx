@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import * as Clipboard from "expo-clipboard"
 import type { Part } from "../../lib/sdk"
-import { summarizeActivity, type ActivityFailure } from "../../lib/chat-activity-group"
+import { summarizeActivity, visibleToolCards, type ActivityFailure } from "../../lib/chat-activity-group"
 import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 import { ReasoningBlock } from "./ReasoningBlock"
 import { ToolCallCard } from "./ToolCallCard"
@@ -18,7 +18,9 @@ import { ToolCallCard } from "./ToolCallCard"
 // Errors are never hidden: in the collapsed state every failed tool renders
 // its own full error block under the row/chip (no cap, part order). In the
 // expanded state the standalone blocks yield to each failed card's own
-// error banner, so the failure stays visible exactly once (PRD S14).
+// error banner, so the failure stays visible exactly once (PRD S14) —
+// which requires every failed card to mount expanded: the #345 mount
+// batch bounds non-failed cards only (visibleToolCards), never failures.
 // Run-level message.error is not handled here — MessageBubble renders it
 // below the activity area in every mode, untouched.
 
@@ -168,7 +170,9 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
     return `${actionsLabel}${durationPart}`
   })()
 
-  const visibleTools = live ? toolParts : toolParts.slice(0, MAX_INITIAL_TOOL_CARDS * toolWindows)
+  const { visible: visibleTools, hiddenCount: hiddenTools } = live
+    ? { visible: toolParts, hiddenCount: 0 }
+    : visibleToolCards(toolParts, toolWindows, MAX_INITIAL_TOOL_CARDS)
 
   const header =
     variant === "chip" && !expanded ? (
@@ -243,7 +247,7 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
           {visibleTools.map((tool) => (
             <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
           ))}
-          {visibleTools.length < toolParts.length && (
+          {hiddenTools > 0 && (
             <TouchableOpacity
               style={s.toolShowMore}
               onPress={() => setToolWindows((w) => w + 1)}
@@ -251,7 +255,7 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
               hitSlop={8}
             >
               <Text style={[s.toolShowMoreText, isDark && s.toolShowMoreTextDark]}>
-                {t("chat.activityGroup.showMoreTools", { count: toolParts.length - visibleTools.length })}
+                {t("chat.activityGroup.showMoreTools", { count: hiddenTools })}
               </Text>
             </TouchableOpacity>
           )}

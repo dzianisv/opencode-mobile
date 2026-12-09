@@ -182,6 +182,39 @@ export function summarizeActivity(parts: readonly ActivityPartLike[]): ActivityS
   }
 }
 
+/**
+ * Expanded-state tool-card selection for a completed message (AC4c, #345):
+ * non-failed cards mount in batches of `batchSize` per window, but every
+ * failed card always mounts — expanding a group must never hide a failure
+ * behind "Show more", because the expanded state drops the standalone
+ * error blocks and relies on each failed card's own banner. Part order is
+ * preserved; `hiddenCount` counts only the non-failed cards still behind
+ * the window (the "Show more" remainder).
+ */
+export function visibleToolCards<T extends ActivityPartLike>(
+  toolParts: readonly T[],
+  windows: number,
+  batchSize: number,
+): { visible: T[]; hiddenCount: number } {
+  const budget = batchSize * windows
+  const visible: T[] = []
+  let shown = 0
+  let hiddenCount = 0
+  for (const part of toolParts) {
+    if (part.state?.status === "error") {
+      visible.push(part)
+      continue
+    }
+    if (shown < budget) {
+      visible.push(part)
+      shown++
+      continue
+    }
+    hiddenCount++
+  }
+  return { visible, hiddenCount }
+}
+
 export type ActivityPresentation = "direct" | "group" | "chip" | "none"
 
 /**
