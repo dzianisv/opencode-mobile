@@ -70,6 +70,8 @@ import {
 } from "../../src/lib/keyboard-offset"
 import { composerMaxHeight } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
+import { resolveLocale } from "../../src/lib/i18n/locale-resolve"
+import { deviceLocaleTags } from "../../src/lib/i18n/config"
 
 // --- Builtin slash commands ---
 const BUILTIN_COMMANDS: SlashCommand[] = [
@@ -133,7 +135,11 @@ export default function SessionScreen() {
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
   const { locale, showMessageTimestamps } = useSettings()
-  const timestampLocale = locale === "system" ? undefined : locale
+  // Timestamps follow the resolved app locale (same resolution the UI
+  // catalogs use), not the raw device locale: under "system" an unsupported
+  // device tag (fr-FR) or a regional variant (zh-TW, en-GB) must format in
+  // the catalog locale the UI actually renders in.
+  const timestampLocale = resolveLocale(locale, deviceLocaleTags())
 
   const flatListRef = useRef<FlatList<Row>>(null)
   const modelSheetRef = useRef<BottomSheet>(null)
