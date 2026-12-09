@@ -1148,7 +1148,7 @@ export default function SessionScreen() {
   // lands (the header slot then renders an invisible placeholder, #325).
   // A string dep, so the header only reconfigures when the displayed cost
   // changes — not on every streamed token.
-  const costText = useMemo(() => sessionCostText(messages ?? []), [messages])
+  const costText = useMemo(() => sessionCostText(messages ?? [], currentSession?.cost), [messages, currentSession?.cost])
 
   // Header gating (#325, Sentry OPENCODE-MOBILE-6): a native header-config
   // update must never be pushed (a) for a different session than this
@@ -1497,6 +1497,11 @@ export default function SessionScreen() {
               contentContainerStyle={s.messageList}
               onScroll={handleScroll}
               scrollEventThrottle={100}
+              // Bounded mount batch (issue #345): RN's default mounts 10
+              // rows per batch; with per-row views bounded (text-bounds),
+              // 5 rows keeps the worst-case mount/detach batch near
+              // 5 × MAX_INITIAL_VIEWS instead of twice that.
+              maxToRenderPerBatch={5}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
               // No maintainVisibleContentPosition (#262 round 2): its

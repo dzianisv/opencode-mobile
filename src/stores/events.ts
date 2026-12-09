@@ -452,6 +452,13 @@ export const useEvents = create<EventsState>((set, get) => ({
               break
             }
 
+            case "session.usage": {
+              // Cumulative session usage from the v2 translator (#343):
+              // merge into session info, never onto a message.
+              useSessions.getState().handleEvent({ type, properties: props } as any)
+              break
+            }
+
             case "session.created": {
               const info = props.info as Session | undefined
               if (!info) break

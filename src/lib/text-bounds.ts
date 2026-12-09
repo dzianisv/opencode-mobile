@@ -43,6 +43,66 @@ export const MAX_INITIAL_LINES = 100
 // rest as further bounded chunks.
 export const MAX_INITIAL_CHUNKS = 5
 
+// --- Mount-batch view bounds (issue #345, Sentry OPENCODE-MOBILE-17) ---
+//
+// The bounds above cap the cost of ONE view. The -17 ANR stack (Fabric
+// MountItemDispatcher → removeViewAt → dispatchDetachedFromWindow →
+// MessageQueue.removeMessagesLegacy) scales with the NUMBER of views in a
+// mount/detach batch: before this section, one message with 2,000
+// paragraphs mounted 6,000 views in a single commit (executed repro on
+// #345), and detaching that row cost the same batch again. These constants
+// bound views mounted per message initially and per expand step, on every
+// surface whose item count is server/model-controlled. Every bound is
+// cap+expand (lossless, issue #21): "Show more" mounts the next bounded
+// window, never the unbounded rest in one batch.
+
+// Maximum views (React elements ≈ Fabric host views) one markdown message
+// mounts initially, summed over its blocks. Ordinary messages mount well
+// under 100; a long detailed answer (60 paragraphs + table + code) mounts
+// ~500 and windows at 300 with one expand tap to the rest. Each expand tap
+// adds another 300-view window.
+export const MAX_INITIAL_VIEWS = 300
+
+// Maximum table columns mounted initially. The header mounts every
+// column, so column count alone can blow the view budget (a 200-column
+// header is ~400 views before any row). Columns window like rows: each
+// expand tap reveals another column window and another view-budget of
+// rows. 24 columns is already far wider than model tables get in
+// practice; the table scrolls horizontally either way.
+export const MAX_INITIAL_TABLE_COLS = 24
+
+// Maximum list items mounted initially; each expand adds this many more.
+export const MAX_INITIAL_LIST_ITEMS = 30
+
+// Maximum tool-call cards mounted initially in one message; each expand
+// adds this many more. Collapsed cards are small, but a long agent run
+// carries hundreds of tool parts in one message.
+export const MAX_INITIAL_TOOL_CARDS = 20
+
+// Maximum diff rows (line × chunk rows) mounted initially in DiffView;
+// each expand adds this many more. computeDiff's 600-line cap still bounds
+// the total; this bounds the batch that mounts when a card expands.
+export const MAX_INITIAL_DIFF_ROWS = 100
+
+// How many items of `costs` fit in `windows` budgets of `budget` each.
+// Always shows at least the first item (a single item costlier than the
+// budget still renders — its own internal bound caps it) and never splits
+// an item. Returns costs.length when everything fits.
+export function windowCount(costs: number[], budget: number, windows: number): number {
+  const limit = budget * Math.max(1, windows)
+  let total = 0
+  for (let i = 0; i < costs.length; i++) {
+    if (i > 0 && total + costs[i] > limit) return i
+    total += costs[i]
+  }
+  return costs.length
+}
+
+// Rows of a `cols`-wide table that fit one cell budget.
+export function tableRowsPerWindow(cols: number, cellBudget: number = MAX_INITIAL_VIEWS): number {
+  return Math.max(1, Math.floor(cellBudget / Math.max(1, cols)))
+}
+
 // How far back from the cap chunkText looks for a whitespace split point.
 // Splitting at whitespace keeps words whole across chunk boundaries; the
 // window only needs to cover the longest plausible word gap, not the whole

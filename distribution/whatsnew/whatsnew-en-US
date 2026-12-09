@@ -1,5 +1,4 @@
-v0.4.30 — Freeze fix and steadier streaming
+v0.4.31 — Faster opening for very large chats
 
-• Fixed a freeze when opening very large messages.
-• Live replies now stream more reliably on unstable connections.
-• The F-Droid build now matches the app's rotation settings.
+• Fixed freezes when opening very large chats and big tables.
+• Long messages and tables now open faster, with a tap to expand the rest.
