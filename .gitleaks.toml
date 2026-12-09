@@ -1,0 +1,12 @@
+title = "opencode-mobile gitleaks config"
+
+# AllowedAPKSigningKeys in the F-Droid submission metadata is the
+# public SHA-256 fingerprint of the release signing certificate.
+# F-Droid requires publishing it so users can verify the pre-signed
+# APK; it is a public identifier, not a credential. The generic
+# api-key rule flags the 64-hex value (entropy 3.85) on full-history
+# scans (workflow_dispatch run 48328608367, commit b8fb390f).
+[allowlist]
+description = "Public APK signing-cert fingerprint published for F-Droid verification"
+paths = ['''distribution/fdroid-submission/metadata\.yml''']
+regexes = ['''0c259d94e0ffea5d6319614b229d4b6bdc22de1f56e38e76948398d2df6aa099''']
