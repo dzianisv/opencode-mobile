@@ -46,6 +46,7 @@ import { useSessions } from "../../src/stores/sessions"
 import { useEvents, refreshPending } from "../../src/stores/events"
 import { useConnections } from "../../src/stores/connections"
 import { useAuth } from "../../src/stores/auth"
+import { useSettings } from "../../src/stores/settings"
 import { useCatalog } from "../../src/stores/catalog"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
@@ -69,6 +70,8 @@ import {
 } from "../../src/lib/keyboard-offset"
 import { composerMaxHeight } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
+import { resolveLocale } from "../../src/lib/i18n/locale-resolve"
+import { deviceLocaleTags } from "../../src/lib/i18n/config"
 
 // --- Builtin slash commands ---
 const BUILTIN_COMMANDS: SlashCommand[] = [
@@ -131,6 +134,12 @@ export default function SessionScreen() {
   const isDark = colorScheme === "dark"
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
+  const { locale, showMessageTimestamps } = useSettings()
+  // Timestamps follow the resolved app locale (same resolution the UI
+  // catalogs use), not the raw device locale: under "system" an unsupported
+  // device tag (fr-FR) or a regional variant (zh-TW, en-GB) must format in
+  // the catalog locale the UI actually renders in.
+  const timestampLocale = resolveLocale(locale, deviceLocaleTags())
 
   const flatListRef = useRef<FlatList<Row>>(null)
   const modelSheetRef = useRef<BottomSheet>(null)
@@ -993,11 +1002,13 @@ export default function SessionScreen() {
         message={item.message}
         parts={item.parts}
         isDark={isDark}
+        showTimestamp={showMessageTimestamps}
+        timestampLocale={timestampLocale}
         onSelectText={openSelectTextSheet}
         onEdit={startEditFlow}
       />
     ),
-    [isDark, openSelectTextSheet, startEditFlow],
+    [isDark, showMessageTimestamps, timestampLocale, openSelectTextSheet, startEditFlow],
   )
 
   // Stable footer element: identity changes only when the loading state
@@ -1691,7 +1702,6 @@ export default function SessionScreen() {
               editable={!speech.listening}
               multiline
               scrollEnabled
-              maxLength={10000}
               testID="chat-message-input"
             />
             {/* Stop button: only when busy and no input */}
