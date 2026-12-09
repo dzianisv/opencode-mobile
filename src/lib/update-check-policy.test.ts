@@ -6,6 +6,7 @@ import {
   isNewer,
   parseVersion,
   routeUpdateUrl,
+  updateChannel,
   shouldCheck,
   shouldPrompt,
   resolveUpdate,
@@ -145,7 +146,8 @@ test("resolveUpdate: fetches, caches and reports a newer release", async () => {
     },
   })
 
-  assert.deepEqual(update, { version: "0.4.14", url: "https://example.test/v0.4.14" })
+  // No installer given: the unknown-install default is the GitHub channel.
+  assert.deepEqual(update, { version: "0.4.14", url: "https://example.test/v0.4.14", channel: "github" })
   assert.equal(calls, 1)
   assert.equal(storage.data.get(LAST_CHECK_KEY), String(NOW))
   assert.deepEqual(JSON.parse(storage.data.get(LATEST_KEY) as string), {
@@ -296,6 +298,7 @@ test("resolveUpdate: a Play install is sent to the Play Store listing, never Git
   assert.deepEqual(update, {
     version: "0.4.14",
     url: "https://play.google.com/store/apps/details?id=cc.agentlabs.opencode",
+    channel: "play",
   })
   // Routing happens at return time: the cache keeps the fetched GitHub URL,
   // so a later read on a different install source still routes correctly.
@@ -366,6 +369,68 @@ test("resolveUpdate: sideload and unknown installs still go to GitHub (#276)", a
       installerPackageName,
       fetchLatest,
     })
-    assert.deepEqual(update, { version: "0.4.14", url: githubUrl })
+    assert.deepEqual(update, { version: "0.4.14", url: githubUrl, channel: "github" })
   }
+})
+
+test("updateChannel maps the installer to the copy channel (#276)", () => {
+  assert.equal(updateChannel("com.android.vending"), "play")
+  // F-Droid gets no channel: it is never prompted, so no copy is chosen.
+  assert.equal(updateChannel("org.fdroid.fdroid"), null)
+  assert.equal(updateChannel("org.fdroid.basic"), null)
+  assert.equal(updateChannel("com.google.android.packageinstaller"), "github")
+  assert.equal(updateChannel(null), "github")
+  assert.equal(updateChannel(undefined), "github")
+})
+
+test("resolveUpdate: a cached update carries the channel derived at return time (#276)", async () => {
+  // The cache holds only version + GitHub URL (written by an earlier check);
+  // the channel must come from the installer on every read, exactly like the
+  // routed URL, so the banner never words a Play install as ready-now.
+  const githubUrl = "https://github.com/dzianisv/opencode-mobile/releases/v0.4.14"
+  const storage = memoryStorage({
+    [LAST_CHECK_KEY]: String(NOW - 1000),
+    [LATEST_KEY]: JSON.stringify({ version: "0.4.14", url: githubUrl }),
+  })
+  let calls = 0
+  const fetchLatest = async () => {
+    calls++
+    return null
+  }
+
+  const play = await resolveUpdate({
+    storage,
+    currentVersion: "0.4.10",
+    now: NOW,
+    installerPackageName: "com.android.vending",
+    fetchLatest,
+  })
+  assert.deepEqual(play, {
+    version: "0.4.14",
+    url: "https://play.google.com/store/apps/details?id=cc.agentlabs.opencode",
+    channel: "play",
+  })
+
+  // Same cache, sideload installer: GitHub channel and the cached URL.
+  const sideload = await resolveUpdate({
+    storage,
+    currentVersion: "0.4.10",
+    now: NOW,
+    installerPackageName: "com.google.android.packageinstaller",
+    fetchLatest,
+  })
+  assert.deepEqual(sideload, { version: "0.4.14", url: githubUrl, channel: "github" })
+
+  // Settings path (ignoreDismissed) on the same cache: still the Play channel.
+  const settings = await resolveUpdate({
+    storage,
+    currentVersion: "0.4.10",
+    now: NOW,
+    installerPackageName: "com.android.vending",
+    ignoreDismissed: true,
+    fetchLatest,
+  })
+  assert.equal(settings?.channel, "play")
+
+  assert.equal(calls, 0)
 })

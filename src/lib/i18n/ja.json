@@ -489,6 +489,10 @@
     "body": "バージョン{{version}}が公開されました。現在のバージョンは{{current}}です。",
     "action": "入手する",
     "dismiss": "あとで",
-    "upToDate": "最新です"
+    "upToDate": "最新です",
+    "playAvailable": "新しいバージョンを段階的に配信中",
+    "playBody": "バージョン{{version}}は段階的に配信されています。お使いのアカウントに配信が届き次第、Playで更新できます。現在のバージョンは{{current}}です。",
+    "playAction": "Playで確認",
+    "playRollingOut": "段階的に配信中"
   }
 }
