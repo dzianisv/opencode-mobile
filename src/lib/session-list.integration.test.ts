@@ -33,10 +33,10 @@ import {
 import { loadSessionList, legacySessionQuery, type SessionListTransport } from "./session-list.ts"
 import { formatSessionCost, sessionCost, sessionCostText } from "./session-cost.ts"
 import { selectChildren } from "./session-children.ts"
-import { SSEParser, SSE_LIVENESS_EVENT_TYPE } from "./sse.ts"
+import { SSEParser, SSE_LIVENESS_EVENT_TYPE, SSE_OVERSIZE_DROPPED_EVENT_TYPE } from "./sse.ts"
 import type { Client } from "./sdk"
 
-// Bridge for the generator-level SSE tests below. Two platform gaps keep
+// Bridge for the generator-level SSE tests below. Three platform gaps keep
 // the SDK from importing under plain `node --test` as-is:
 //
 // 1. sdk.ts / sdk-v1.ts use extensionless Metro-style relative imports.
@@ -51,10 +51,13 @@ import type { Client } from "./sdk"
 //    responseText, readyState/status at headers, progress/load/error/abort
 //    events — so the tests exercise the production transport, parser, and
 //    generators against the real mock server. Only the platform object is
-//    supplied by the test environment, the same role the previous fetch
-//    redirect played for the old transport.
+//    supplied by the test environment.
+// 3. Guarded API reads ride `expo/fetch` (#331 §1.6), which has no resolver
+//    outside Metro. The hook redirects it to a module re-exporting the
+//    global fetch (WinterCG-compatible, streams ReadableStream), exactly
+//    what the guarded transport needs under Node.
 register(
-  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
+  "data:text/javascript,export async function resolve(specifier, context, nextResolve) { if (specifier === 'expo/fetch') { return { url: 'data:text/javascript,export const fetch = globalThis.fetch;', shortCircuit: true }; } try { return await nextResolve(specifier, context); } catch (e) { if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\\.[a-z]+$/i.test(specifier)) { return nextResolve(specifier + '.ts', context); } throw e; } }",
 )
 
 class NodeXMLHttpRequest {
@@ -356,7 +359,7 @@ async function collectSse(
         if (done) break
         const text = decoder.decode(value, { stream: true })
         raw += text
-        for (const data of parser.push(text)) frames.push(JSON.parse(data) as Record<string, unknown>)
+        for (const data of parser.push(text).payloads) frames.push(JSON.parse(data) as Record<string, unknown>)
       }
     } catch {
       // Expected: aborting the fetch below rejects the pending read.
@@ -848,6 +851,120 @@ test("F1 (#336): RN error sequence produces no liveness yield from the productio
   }
 })
 
+// --- #331 byte-bound over the XHR transport (reconciliation amendment) ---
+//
+// The parser cap and oversize sentinel ride the XHR transport: an
+// under-cap event direct-applies (no sentinel, no reconnect), and a
+// stream that ends mid-line reconciles via the sentinel instead of
+// losing the truncated event silently. Both legs run the production
+// transport, parser, and v1 generator against real HTTP servers; only
+// the platform XHR primitive is supplied by the test environment.
+
+async function startSseBodyServer(body: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" })
+    res.end(body)
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+async function collectByteBoundV1Events(url: string): Promise<{ events: Array<Record<string, unknown>>; thrown: Error | null }> {
+  const { createClient } = await import("./sdk.ts")
+  const client = createClient({ baseUrl: url, api: "v1" })
+  const events: Array<Record<string, unknown>> = []
+  let thrown: Error | null = null
+  const collect = (async () => {
+    try {
+      for await (const event of client.global.events(new AbortController().signal)) {
+        events.push(event as unknown as Record<string, unknown>)
+      }
+    } catch (err) {
+      thrown = err as Error
+    }
+  })()
+  await Promise.race([
+    collect,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("generator never ended")), 15000)),
+  ])
+  return { events, thrown }
+}
+
+test("A6 (#331 over XHR): under-cap 2.5 Mi-char event direct-applies capped, no sentinel", async () => {
+  const bigText = "x".repeat(2_500_000)
+  const payload = JSON.stringify({
+    type: "message.part.updated",
+    properties: {
+      part: { id: "prt_big", sessionID: "ses_1", messageID: "msg_1", type: "text", text: bigText },
+    },
+  })
+  const srv = await startSseBodyServer(`data: ${payload}\n\n`)
+  try {
+    const { events, thrown } = await collectByteBoundV1Events(srv.url)
+    assert.equal(thrown, null, "clean stream end must return, not throw")
+    const types = events.map((e) => e.type)
+    assert.ok(!types.includes(SSE_OVERSIZE_DROPPED_EVENT_TYPE), `under-cap event must not sentinel, got: ${types.join(",")}`)
+    const partEvent = events.find((e) => e.type === "message.part.updated")
+    assert.ok(partEvent, "the under-cap event must direct-apply")
+    const part = (partEvent.properties as Record<string, unknown>).part as Record<string, unknown>
+    assert.ok(typeof part.text === "string" && part.text.length <= 256 * 1024, "yielded part text is capped at parse")
+    assert.ok(part.truncated, "yielded part carries truncation metadata")
+  } finally {
+    await srv.close()
+  }
+})
+
+test("A6 (#331 over XHR): transport soft limit sits above the parser cap", async () => {
+  const { SSE_BUFFER_RECONNECT_LIMIT_CHARS, SSE_BUFFER_HARD_LIMIT_CHARS } = await import("./sse-xhr.ts")
+  const { SSE_MAX_BUFFER_CHARS } = await import("./sse.ts")
+  assert.ok(
+    SSE_BUFFER_RECONNECT_LIMIT_CHARS > SSE_MAX_BUFFER_CHARS,
+    "transport must not cut an under-cap event before the parser cap binds",
+  )
+  assert.equal(SSE_BUFFER_RECONNECT_LIMIT_CHARS, SSE_MAX_BUFFER_CHARS + 512 * 1024)
+  // Hard cap: one frame-boundary search past the soft limit, no more —
+  // a wider cap only grows the native buffer behind a busy JS thread.
+  assert.equal(SSE_BUFFER_HARD_LIMIT_CHARS, SSE_BUFFER_RECONNECT_LIMIT_CHARS + 512 * 1024)
+})
+
+test("A6 (#331 over XHR): stream ending mid-line yields the oversize sentinel", async () => {
+  // A data line truncated by the stream end (no newline): the event
+  // never completes, so the generator must reconcile via the sentinel
+  // rather than dropping it silently.
+  const srv = await startSseBodyServer(`data: {"type":"message.part.updated","properties":{"part":{"id":"prt_cut"`)
+  try {
+    const { events, thrown } = await collectByteBoundV1Events(srv.url)
+    assert.equal(thrown, null, "clean stream end must return, not throw")
+    const types = events.map((e) => e.type)
+    // The partial-line chunk legitimately yields liveness (bytes did
+    // arrive); the stream-end sentinel must follow exactly once, and
+    // no session event may be fabricated from the truncated line.
+    assert.equal(
+      types.filter((t) => t === SSE_OVERSIZE_DROPPED_EVENT_TYPE).length,
+      1,
+      `mid-line stream end must sentinel exactly once, got: ${types.join(",")}`,
+    )
+    assert.ok(
+      types.every((t) => t === SSE_LIVENESS_EVENT_TYPE || t === SSE_OVERSIZE_DROPPED_EVENT_TYPE),
+      `no fabricated session event from a truncated line, got: ${types.join(",")}`,
+    )
+  } finally {
+    await srv.close()
+  }
+})
+
 test("F2 (#336): idle watchdog is monotonic — a backward Date.now step does not delay dead-stream detection", async () => {
   const { streamSseText } = await import("./sse-xhr.ts")
   const silent = await startSilentSseServer()
@@ -887,5 +1004,184 @@ test("F2 (#336): idle watchdog is monotonic — a backward Date.now step does no
   } finally {
     Date.now = realDateNow
     await silent.close()
+  }
+})
+
+// --- #331 §2.4 / A13: v1 pageContaining budget order (Stage 4 F1) -------
+//
+// The v2 client was fixed in b4870c3 so the 64 MiB cumulative scan budget
+// bounds scanning *past* non-containing pages but never vetoes the
+// containing page itself. The v1 cursor loop kept the old order (budget
+// return before the found check), so v1 Load full could never commit for
+// a target whose containing page pushes cumulative scanned bytes past
+// 64 MiB — exactly the 100 MiB-part case §2.4 exists for. These legs
+// drive the production v1 client (createClient api:"v1") against a real
+// HTTP paging server: page 1 is 25 newer rows + x-next-cursor, page 2
+// carries a 70 MiB text part.
+
+const F1_TARGET_TIME = 1_700_000_000_000
+const F1_TARGET_ID = "msg_f1_target"
+const F1_PART_ID = "prt_f1_target"
+
+function f1Row(id: string, created: number, text: string) {
+  return {
+    info: { id, sessionID: "ses_331", role: "assistant", time: { created } },
+    parts: [{ id: `prt_${id}`, sessionID: "ses_331", messageID: id, type: "text", text }],
+  }
+}
+
+function f1FirstPage() {
+  return {
+    rows: Array.from({ length: 25 }, (_, i) =>
+      f1Row(`msg_f1_newer_${i}`, F1_TARGET_TIME + (25 - i) * 1000, `newer ${i}`),
+    ),
+    nextCursor: "cursor-1",
+  }
+}
+
+async function startV1PagingServer(
+  pages: Map<string | null, { rows: unknown[]; nextCursor: string | null }>,
+): Promise<{ url: string; befores: Array<string | null>; close: () => Promise<void> }> {
+  const befores: Array<string | null> = []
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1")
+    const before = url.searchParams.get("before")
+    befores.push(before)
+    const page = pages.get(before)
+    if (!page) {
+      res.writeHead(404, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ error: "no such page" }))
+      return
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    if (page.nextCursor) headers["x-next-cursor"] = page.nextCursor
+    res.writeHead(200, headers)
+    res.end(JSON.stringify(page.rows))
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    befores,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+test("A13 (#331 §2.4, Stage 4 F1): v1 pageContaining commits the containing page past the 64 MiB cumulative budget", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const { planHydrate } = await import("./message-merge.ts")
+  const { stubPart } = await import("./part-caps.ts")
+  const hugeText = `BEGIN-${"x".repeat(70 * 1024 * 1024)}-END`
+  const srv = await startV1PagingServer(
+    new Map<string | null, { rows: unknown[]; nextCursor: string | null }>([
+      [null, f1FirstPage()],
+      [
+        "cursor-1",
+        {
+          rows: [
+            {
+              info: { id: F1_TARGET_ID, sessionID: "ses_331", role: "assistant", time: { created: F1_TARGET_TIME } },
+              parts: [
+                { id: F1_PART_ID, sessionID: "ses_331", messageID: F1_TARGET_ID, type: "text", text: hugeText },
+              ],
+            },
+          ],
+          nextCursor: "cursor-2",
+        },
+      ],
+    ]),
+  )
+  try {
+    const client = createClient({ baseUrl: srv.url, api: "v1" })
+    const page = await client.session.pageContaining("ses_331", F1_TARGET_ID, {
+      targetTime: F1_TARGET_TIME,
+      targetPartID: F1_PART_ID,
+      loadedChatCount: 26,
+      newerCount: 25,
+    })
+    assert.equal(page.found, true, "containing page past the 64 MiB budget must be found, not vetoed")
+    const target = page.messages.find((m) => m.info.id === F1_TARGET_ID)
+    assert.ok(target, "containing page must carry the target row")
+    const part = target.parts.find((p) => p.id === F1_PART_ID)
+    assert.ok(part && typeof part.text === "string", "target part must be present")
+    // Retained bytes stay bounded by target-mode shaping (3 MiB head +
+    // 1 MiB tail) even though the scanned page was 70 MiB.
+    assert.ok(part.text.length <= 4 * 1024 * 1024 + 4096, `retained text bounded, got ${part.text.length}`)
+    assert.ok(part.text.startsWith("BEGIN-"), "head window retained")
+    assert.ok(part.text.endsWith("-END"), "tail window retained")
+    assert.ok((part.truncated?.originalBytes ?? 0) > 64 * 1024 * 1024, "truncation meta records the 70 MiB original")
+
+    // The page commits: planHydrate over a window whose target row is
+    // stubbed replaces the stub with the shaped full part.
+    const decision = planHydrate(
+      {
+        messages: [target.info],
+        parts: { [F1_TARGET_ID]: [stubPart(part, 256)] },
+        hasMore: true,
+        olderCursor: "cursor-1",
+        droppedParts: {},
+      },
+      page,
+      F1_TARGET_ID,
+      { touched: new Set(), removed: new Set() },
+    )
+    assert.equal(decision.kind, "commit", "found page must commit through planHydrate")
+    if (decision.kind === "commit") {
+      const committed = decision.parts[F1_TARGET_ID]?.[0]
+      assert.ok(committed && typeof committed.text === "string", "committed target part present")
+      assert.ok(committed.text.length > 3 * 1024 * 1024, "committed part is the shaped full part, not the stub preview")
+      assert.ok(committed.text.length <= 4 * 1024 * 1024 + 4096, "committed retention stays within the shaping bound")
+      assert.ok(committed.text.startsWith("BEGIN-") && committed.text.endsWith("-END"), "committed part keeps head+tail")
+    }
+  } finally {
+    await srv.close()
+  }
+})
+
+test("A13 (#331 §2.4, Stage 4 F1): v1 pageContaining budget still stops the scan past a non-containing page", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const srv = await startV1PagingServer(
+    new Map<string | null, { rows: unknown[]; nextCursor: string | null }>([
+      [null, f1FirstPage()],
+      [
+        "cursor-1",
+        {
+          // Non-containing page, still newer than the target (the range
+          // check alone would keep scanning), but 70 MiB pushes the
+          // cumulative scan past the budget: the scan must stop here.
+          rows: [f1Row("msg_f1_other", F1_TARGET_TIME + 500, "y".repeat(70 * 1024 * 1024))],
+          nextCursor: "cursor-2",
+        },
+      ],
+      [
+        "cursor-2",
+        {
+          rows: [f1Row(F1_TARGET_ID, F1_TARGET_TIME, "small target")],
+          nextCursor: null,
+        },
+      ],
+    ]),
+  )
+  try {
+    const client = createClient({ baseUrl: srv.url, api: "v1" })
+    const page = await client.session.pageContaining("ses_331", F1_TARGET_ID, {
+      targetTime: F1_TARGET_TIME,
+      targetPartID: F1_PART_ID,
+      loadedChatCount: 26,
+      newerCount: 25,
+    })
+    assert.equal(page.found, false, "over-budget non-containing page must stop the scan")
+    assert.deepEqual(page.messages, [])
+    assert.ok(!srv.befores.includes("cursor-2"), "budget stop must not fetch the next page")
+  } finally {
+    await srv.close()
   }
 })

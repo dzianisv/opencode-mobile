@@ -1,0 +1,50 @@
+appId: cc.agentlabs.opencode
+name: HP2b - 50MiB single tool part (truncation affordance + END)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Part50 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Part50 Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-part50-tHUGE"
+    timeout: 120000
+- takeScreenshot: hp2b-part50-open
+- assertVisible:
+    text: ".*Output truncated.*"
+- tapOn:
+    text: ".*HP part50 bash.*"
+# END first: the expanded card's tail sits at the initial (bottom)
+# viewport; BEGIN is a full card-height above it. Checking END
+# before the long upward scroll avoids re-crossing the card.
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL50-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL50-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp2b-part50-expanded
+- assertVisible:
+    id: "chat-message-input"
+- back

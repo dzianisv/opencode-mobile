@@ -8,6 +8,7 @@ import { summarizeActivity, visibleToolCards, type ActivityFailure } from "../..
 import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_TOOL_CARDS } from "../../lib/text-bounds"
 import { ReasoningBlock } from "./ReasoningBlock"
 import { ToolCallCard } from "./ToolCallCard"
+import { StubRow } from "./StubRow"
 
 // Compact chat display modes (issue #320): one message's reasoning + tool
 // parts fold into a single activity group. Two collapsed forms share this
@@ -37,6 +38,15 @@ interface Props {
   onToggle: () => void
   /** Message still streaming: render tool cards unwindowed, like Full. */
   live: boolean
+  // Byte-bound hydration affordances (#331 §2.5), threaded from
+  // MessageBubble so grouped rendering keeps the same Load-full /
+  // Load-part actions as direct rendering: stub parts load via
+  // onLoadPart, truncated parts via onLoadFull. Absent handlers
+  // (callers without hydration) render exactly as before.
+  reasoningParts?: Part[]
+  onLoadFull?: (partID: string) => void
+  onLoadPart?: (partID: string) => void
+  couldntLoad?: Record<string, boolean>
 }
 
 function ErrorBlock({
@@ -97,7 +107,7 @@ function ErrorBlock({
   )
 }
 
-export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, expanded, onToggle, live }: Props) {
+export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, expanded, onToggle, live, reasoningParts, onLoadFull, onLoadPart, couldntLoad }: Props) {
   const { t } = useTranslation()
   const [toolWindows, setToolWindows] = useState(1)
   const summary = useMemo(() => summarizeActivity(parts), [parts])
@@ -243,9 +253,31 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
 
       {expanded && (
         <View>
-          {reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
+          {/* Per-part reasoning when the caller provides parts (#331):
+              stub reasoning keeps its preview + Load row, truncated
+              reasoning keeps its Load-full marker row. The joined
+              block remains the fallback for part-less callers. */}
+          {reasoningParts && reasoningParts.length > 0
+            ? reasoningParts.map((part) =>
+                part.truncated?.stub ? (
+                  <View key={part.id}>
+                    {!!part.text && <ReasoningBlock text={part.text} isDark={isDark} />}
+                    <StubRow part={part} isDark={isDark} onLoad={onLoadPart} couldntLoad={!!couldntLoad?.[part.id]} />
+                  </View>
+                ) : (
+                  <ReasoningBlock
+                    key={part.id}
+                    text={part.text ?? ""}
+                    isDark={isDark}
+                    truncated={part.truncated}
+                    partID={part.id}
+                    onLoadFull={onLoadFull}
+                  />
+                ),
+              )
+            : reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
           {visibleTools.map((tool) => (
-            <ToolCallCard key={tool.id} tool={tool} isDark={isDark} />
+            <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? onLoadPart : onLoadFull} />
           ))}
           {hiddenTools > 0 && (
             <TouchableOpacity

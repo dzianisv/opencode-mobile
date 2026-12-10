@@ -185,7 +185,21 @@
       "imageFailedMessage": "One or more images could not be processed. Please try a different photo.",
       "speechErrorTitle": "Voice input failed",
       "speechErrorMessage": "Could not use voice input. Check your microphone permission and try again."
-    }
+    },
+    "partTruncated": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partTruncatedCopy": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partStub": "Not loaded — original {{size}}.",
+    "loadFull": "Load full",
+    "loadPart": "Load part",
+    "imageTooLarge": "Image too large to show ({{size}})",
+    "historyLimitServer": "Older history can't be loaded — the server window is too large.",
+    "historyLimitRows": "Older history was trimmed to keep the app responsive.",
+    "revertTooLarge": "This message is too large to edit — it was not fully loaded.",
+    "showMore": "Show more",
+    "toolOutputTruncated": "Output truncated — original {{size}}.",
+    "partsDropped": "{{count}} parts of this message were not loaded.",
+    "couldntLoadPart": "Couldn't load this part. It may no longer be available.",
+    "sheetTruncated": "Truncated — the rest of this message was not loaded."
   },
   "connection": {
     "shared": {

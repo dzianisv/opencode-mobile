@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Message, Session } from "../../lib/sdk"
 import { formatSessionCost, sessionCost } from "../../lib/session-cost"
+import type { HistoryLimited } from "../../lib/message-merge"
 import type { Provider } from "../../stores/catalog"
 
 interface Props {
@@ -17,6 +18,9 @@ interface Props {
   onLoadAll: () => void
   onScrollToTop: () => void
   onClose: () => void
+  // History-truncation surface (#331 §4): replaces the Load-older action
+  // when retention dropped older rows or the fallback refused.
+  historyLimited?: HistoryLimited
 }
 
 function compact(n: number): string {
@@ -48,6 +52,7 @@ export function SessionInfo({
   onLoadAll,
   onScrollToTop,
   onClose,
+  historyLimited,
 }: Props) {
   const { t } = useTranslation()
   // Match TUI: last assistant message tokens (latest step = context
@@ -176,7 +181,11 @@ export function SessionInfo({
 
       {/* Navigation actions */}
       <View style={s.actions}>
-        {hasMore && (
+        {historyLimited ? (
+          <Text testID="history-limited" style={[s.actionText, isDark && s.dimDark]}>
+            {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
+          </Text>
+        ) : hasMore && (
           <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onLoadAll} disabled={loadingAll}>
             {loadingAll ? (
               <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />

@@ -185,7 +185,21 @@
       "imageFailedMessage": "処理できなかった画像があります。別の写真をお試しください。",
       "speechErrorTitle": "音声入力に失敗しました",
       "speechErrorMessage": "音声入力を使用できませんでした。マイクの権限を確認して、もう一度お試しください。"
-    }
+    },
+    "partTruncated": "切り捨てられました — 元のサイズ {{size}}。このコンテンツの中間部分は読み込まれていません。",
+    "partTruncatedCopy": "切り捨てられました — 元のサイズ {{size}}。このコンテンツの中間部分は読み込まれていません。",
+    "partStub": "読み込まれていません — 元のサイズ {{size}}。",
+    "loadFull": "全体を読み込む",
+    "loadPart": "この部分を読み込む",
+    "imageTooLarge": "画像が大きすぎて表示できません ({{size}})",
+    "historyLimitServer": "古い履歴を読み込めません — サーバーのウィンドウが大きすぎます。",
+    "historyLimitRows": "アプリの応答性を保つため、古い履歴が切り捨てられました。",
+    "revertTooLarge": "このメッセージは大きすぎて編集できません — 完全には読み込まれていません。",
+    "showMore": "さらに表示",
+    "toolOutputTruncated": "出力が切り捨てられました — 元のサイズ {{size}}。",
+    "partsDropped": "このメッセージの {{count}} 件の部分が読み込まれていません。",
+    "couldntLoadPart": "この部分を読み込めませんでした。もう利用できない可能性があります。",
+    "sheetTruncated": "切り捨てられました — このメッセージの残りは読み込まれていません。"
   },
   "connection": {
     "shared": {

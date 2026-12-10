@@ -22,7 +22,7 @@
 // comments included), parent AbortSignal -> abort(), non-2xx ->
 // apiErrorFor(status, ...) before any data is yielded, and a
 // mid-stream network drop surfaces as a clean stream end.
-import { SSE_DIAL_TIMEOUT_MS, SSE_IDLE_TIMEOUT_MS } from "./sse"
+import { SSE_DIAL_TIMEOUT_MS, SSE_IDLE_TIMEOUT_MS, SSE_MAX_BUFFER_CHARS } from "./sse"
 import { apiErrorFor } from "./api-error"
 
 /**
@@ -31,20 +31,41 @@ import { apiErrorFor } from "./api-error"
  * limit. At this many chars (counted at a frame boundary, see below)
  * the transport ends the stream cleanly; the events store's existing
  * reconnect loop redials and resyncs, exactly as for a normal stream
- * end. 1M chars is ~1MB of Hermes 1-byte string for ASCII SSE JSON
- * (~2MB worst case UTF-16): heartbeat-only traffic (~13 chars per 15s)
- * never reaches it, and busy delta streaming reaches it only after
- * minutes of generation, so the reconnect cost (one redial + resync)
- * stays negligible while retained memory stays bounded.
+ * end.
+ *
+ * The limit sits just above the SSE parser's 4 Mi-char payload cap
+ * (#331 §5) plus 512 Ki of prior stream traffic: the parser — not
+ * the transport — must be the binding oversize bound, so any single
+ * under-cap event direct-applies without a transport reconnect
+ * cutting it mid-frame (the hp4b composition: subscribe frame +
+ * heartbeats, then one multi-MiB event; prior traffic before such
+ * an event is a subscribe frame plus heartbeats, far under the
+ * 512 Ki headroom). Oversize events still drop at the parser's cap
+ * crossing and reconcile via the oversize sentinel. ~4.72M chars
+ * is ~9MB worst case UTF-16: heartbeat-only traffic (~13 chars
+ * per 15s) never reaches it, and busy delta streaming reaches it
+ * only after minutes of generation, so the reconnect cost (one
+ * redial + resync) stays negligible while retained memory stays
+ * bounded.
  */
-export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = 1_048_576
+export const SSE_BUFFER_RECONNECT_LIMIT_CHARS = SSE_MAX_BUFFER_CHARS + 512 * 1024
 
-// Hard cap (2x the soft limit, applied in streamSseText): a single
-// frame larger than the soft limit must not hold the stream open
-// indefinitely waiting for a frame boundary. Past the hard cap the
-// stream ends mid-frame; the partial frame is dropped and the
+// Hard cap (soft limit + 512 Ki chars, applied in streamSseText): a
+// single frame larger than the soft limit must not hold the stream
+// open indefinitely waiting for a frame boundary. Past the hard cap
+// the stream ends mid-frame; the partial frame is dropped and the
 // post-reconnect resync recovers state — the same loss class as any
-// mid-frame disconnect.
+// mid-frame disconnect. When the end truncates a line the parser
+// still holds, the generators yield the oversize-drop sentinel so
+// the drop reconciles even before the reconnect resync runs (#331
+// reconciliation amendment). The headroom past the soft limit only
+// needs to cover one frame boundary search: any event that can
+// direct-apply is under the parser's 4 Mi cap, so it completes
+// (and the soft limit ends the stream at its line boundary) well
+// before the hard cap. A wider hard cap only lets the native
+// response buffer grow further behind a busy JS thread (harness
+// hp4 Java/PSS peaks at the previous 2x cap).
+export const SSE_BUFFER_HARD_LIMIT_CHARS = SSE_BUFFER_RECONNECT_LIMIT_CHARS + 512 * 1024
 
 /** Minimal structural shape of XMLHttpRequest this transport needs. */
 export interface SseXhrLike {
@@ -101,7 +122,7 @@ export async function* streamSseText(options: SseTransportOptions): AsyncGenerat
   const dialMs = options.dialTimeoutMs ?? SSE_DIAL_TIMEOUT_MS
   const idleMs = options.idleTimeoutMs ?? SSE_IDLE_TIMEOUT_MS
   const limit = options.bufferLimitChars ?? SSE_BUFFER_RECONNECT_LIMIT_CHARS
-  const hardLimit = limit * 2
+  const hardLimit = limit + 512 * 1024
   const signal = options.signal
   if (signal?.aborted) return
 

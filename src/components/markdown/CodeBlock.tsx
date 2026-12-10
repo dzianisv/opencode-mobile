@@ -1,19 +1,45 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, useColorScheme, Platform } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { useTranslation } from "react-i18next"
 import { wideTextSelection } from "../../lib/scroll-config"
 import { boundForDisplay, chunkText, MAX_INITIAL_LINES } from "../../lib/text-bounds"
 
 interface Props {
   code: string
   language?: string
+  // Truncation marker (#331 §3): when the surrounding part was truncated,
+  // copies append this line so a copied prefix can never pass as the
+  // full code.
+  copyMarker?: string
 }
 
-export function CodeBlock({ code, language }: Props) {
+// Render caps, composed (#331 §3 + #335 + #345): the line window reveals
+// MAX_INITIAL_LINES lines initially, then LINE_STEP more per line-step
+// tap (#331's stepped window — a 128 Ki markdown chunk can hold ~100k
+// short lines, and mounting them all at once is the hang both caps
+// prevent). Inside the revealed lines, rows (line × chunk) mount in
+// windows of MAX_INITIAL_LINES (#345's bounded mount batch — windowing
+// by lines alone would still mount a 1M-char line's 500 chunk Texts in
+// one batch). A tap first mounts the next row window; only when every
+// revealed row is mounted does it step the line window, and the row
+// window advances by at most one window with it, so no tap mounts more
+// than MAX_INITIAL_LINES new rows. Every line stays reachable and Copy
+// returns the raw string, so no line is ever permanently truncated.
+const LINE_STEP = 400
+
+export function CodeBlock({ code, language, copyMarker }: Props) {
+  const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
+  const [visibleLines, setVisibleLines] = useState(MAX_INITIAL_LINES)
   const [windows, setWindows] = useState(1)
   const sel = wideTextSelection(Platform.OS)
+
+  useEffect(() => {
+    setVisibleLines(MAX_INITIAL_LINES)
+    setWindows(1)
+  }, [code])
 
   // Cosmetic wrapping: one Text per logical line, so indentation survives and a
   // long line folds inside the block instead of needing sideways scrolling.
@@ -22,22 +48,18 @@ export function CodeBlock({ code, language }: Props) {
   // exists in the rendering. See ../../lib/scroll-config for why these blocks no
   // longer scroll horizontally.
   //
-  // Bounded measure (issue #335): mounting one Text per line is unbounded in
-  // both directions — a multi-thousand-line block mounts thousands of views,
-  // and one minified line is one huge measure. Bounded mount batch (issue
-  // #345): rows (line × chunk) mount in windows of MAX_INITIAL_LINES —
-  // windowing by lines alone would still mount a 1M-char line's 500 chunk
-  // Texts in one batch. Each "Show more" tap mounts another window instead
-  // of the whole rest. This keeps issue #21's guarantee (no permanent
-  // truncation): every line stays reachable, and Copy still returns the
-  // raw string.
-  const rows = code.split("\n").flatMap((line, idx) => chunkText(line).map((chunk, chunkIdx) => ({ chunk, idx, chunkIdx })))
+  // Bounded measure (issue #335): each visible line renders as lossless
+  // chunks of at most MAX_TEXT_CHARS, so one minified line is never one
+  // huge measure; chunking only splits the measure, never the content.
+  const lines = code.split("\n")
+  const shown = lines.slice(0, visibleLines)
+  const rows = shown.flatMap((line, idx) => chunkText(line).map((chunk, chunkIdx) => ({ chunk, idx, chunkIdx })))
   const visibleRows = rows.slice(0, MAX_INITIAL_LINES * windows)
   const remaining = rows.length - visibleRows.length
 
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(code)
+      await Clipboard.setStringAsync(copyMarker ? `${code}\n${copyMarker}` : code)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {}
@@ -62,12 +84,26 @@ export function CodeBlock({ code, language }: Props) {
             {chunk.length > 0 ? chunk : " "}
           </Text>
         ))}
+        {(remaining > 0 || lines.length > visibleLines) && (
+          <TouchableOpacity
+            onPress={() => {
+              if (remaining > 0) {
+                setWindows((w) => w + 1)
+              } else {
+                setVisibleLines((n) => n + LINE_STEP)
+                setWindows(Math.floor(rows.length / MAX_INITIAL_LINES) + 1)
+              }
+            }}
+            hitSlop={8}
+            style={styles.showMore}
+            testID="code-block-expand"
+          >
+            <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>
+              {remaining > 0 ? `Show more (${remaining} more)` : `${t("session.showMore")} (${shown.length}/${lines.length})`}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
-      {remaining > 0 && (
-        <TouchableOpacity style={styles.expandBtn} onPress={() => setWindows((w) => w + 1)} testID="code-block-expand" hitSlop={8}>
-          <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{`Show more (${remaining} more)`}</Text>
-        </TouchableOpacity>
-      )}
     </View>
   )
 }
@@ -110,13 +146,11 @@ const styles = StyleSheet.create({
   copyBtnDark: {
     color: "#a78bfa",
   },
+  showMore: {
+    paddingVertical: 6,
+  },
   codeBody: {
     padding: 12,
-  },
-  expandBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: "center",
   },
   code: {
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",

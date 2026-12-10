@@ -185,7 +185,21 @@
       "imageFailedMessage": "一张或多张图片无法处理。请尝试其他照片。",
       "speechErrorTitle": "语音输入失败",
       "speechErrorMessage": "无法使用语音输入。请检查麦克风权限后重试。"
-    }
+    },
+    "partTruncated": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partTruncatedCopy": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partStub": "未加载 — 原始大小 {{size}}。",
+    "loadFull": "加载全部",
+    "loadPart": "加载此部分",
+    "imageTooLarge": "图片太大，无法显示 ({{size}})",
+    "historyLimitServer": "无法加载更早的历史记录 — 服务器窗口太大。",
+    "historyLimitRows": "为保持应用响应流畅，更早的历史记录已被裁剪。",
+    "revertTooLarge": "此消息太大，无法编辑 — 它未完全加载。",
+    "showMore": "显示更多",
+    "toolOutputTruncated": "输出已截断 — 原始大小 {{size}}。",
+    "partsDropped": "此消息有 {{count}} 个部分未加载。",
+    "couldntLoadPart": "无法加载此部分。它可能已不可用。",
+    "sheetTruncated": "已截断 — 此消息的其余部分未加载。"
   },
   "connection": {
     "shared": {

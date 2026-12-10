@@ -36,6 +36,16 @@ machinery is untouched. Expansion state is keyed by message id in a
 screen-level in-memory set — it survives cell recycling while scrolling
 and resets on app restart; collapsed is always the initial state.
 
+Byte-bound composition (#331): grouping never changes what is retained or
+which hydration affordances exist. In grouped modes the expanded group
+renders reasoning per part and tool cards with the same stub/truncation
+Load actions as Full (`StubRow`, Load full), threaded through
+`ActivityGroup` props; file placeholders and the dropped-parts row stay
+outside the group. Mount bounds compose the same way: expanded groups
+window non-failed tool cards (`visibleToolCards`, #345) while failed
+cards always mount (errors are never hidden, below), and the store's
+per-message part cap bounds the total either way.
+
 ## Group summary rules
 
 Derived by the pure function in `src/lib/chat-activity-group.ts`

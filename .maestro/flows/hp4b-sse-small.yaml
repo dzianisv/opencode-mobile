@@ -1,0 +1,51 @@
+appId: cc.agentlabs.opencode
+name: HP4b - under-cap SSE event applies directly (no resync GET)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP SSE Small Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP SSE Small Session"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP sse small bash.*"
+    timeout: 60000
+# ~2.5 Mi-char event 3 s after the first GET: under the 4 Mi parser
+# cap, so the capped tokenizer applies it in place (no resync GET;
+# graded from the request log). Assert the truncation marker on the
+# collapsed card first: the footer renders above the expanded detail,
+# so asserting it after expanding races the detail head scrolling it
+# off-screen (run 47888885355 hp4b failure).
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-sse-small-tHUGE"
+    timeout: 180000
+- tapOn:
+    text: ".*HP sse small bash.*"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-SSESMALL-BEGIN.*"
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-SSESMALL-END.*"
+    direction: DOWN
+    speed: 40
+    visibilityPercentage: 50
+    timeout: 240000
+- takeScreenshot: hp4b-sse-small-applied
+- assertVisible:
+    id: "chat-message-input"
+- back

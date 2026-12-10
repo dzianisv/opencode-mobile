@@ -12,7 +12,13 @@ import { isSessionActuallyIdle } from "../lib/session-status-reconcile"
 import { AppState } from "react-native"
 import * as Network from "expo-network"
 import { mergePendingPermissions, normalizePendingPermission, normalizePermissionEvent, type PendingPermission } from "../lib/permissions"
-import { SSE_DIAL_TIMEOUT_MS, SSE_LIVENESS_EVENT_TYPE, SSE_STALE_LIVE_MS } from "../lib/sse"
+import {
+  createOversizeResync,
+  SSE_DIAL_TIMEOUT_MS,
+  SSE_LIVENESS_EVENT_TYPE,
+  SSE_OVERSIZE_DROPPED_EVENT_TYPE,
+  SSE_STALE_LIVE_MS,
+} from "../lib/sse"
 import type { Client, Part, Session, Message } from "../lib/sdk"
 
 // Session status from the server
@@ -137,32 +143,79 @@ export async function refreshPending(client: Client, sessionID: string) {
   }
 }
 
-async function refreshAllPending() {
-  const connectionState = useConnections.getState()
-  const clients = new Set<Client>()
-  if (connectionState.client) clients.add(connectionState.client)
-  for (const session of useSessions.getState().sessions) {
-    if (!session.directory) continue
-    const client = connectionState.clientForDirectory(session.directory)
-    if (client) clients.add(client)
+// Single-flight for refreshAllPending: the oversize resync, the SSE
+// reconnect path, and AppState activation can all request a reconcile
+// in the same tick, and each run fans out per-client list fetches.
+// Concurrent runs multiply identical fetches and contend with the
+// resync body parse on the JS thread (hp4: ten concurrent reconcile
+// timeouts during the resync stream). Calls during a flight set the
+// dirty flag and share one trailing re-run, mirroring
+// createOversizeResync's coalescing.
+let pendingRefreshFlight: Promise<void> | null = null
+let pendingRefreshDirty = false
+
+function refreshAllPending(): Promise<void> {
+  if (pendingRefreshFlight) {
+    pendingRefreshDirty = true
+    return pendingRefreshFlight
   }
+  pendingRefreshFlight = (async () => {
+    try {
+      do {
+        pendingRefreshDirty = false
+        await refreshAllPendingOnce()
+      } while (pendingRefreshDirty)
+    } finally {
+      pendingRefreshFlight = null
+    }
+  })()
+  return pendingRefreshFlight
+}
+
+async function refreshAllPendingOnce() {
+  const connectionState = useConnections.getState()
+  // Dedupe by directory, not client identity: clientForDirectory mints
+  // a fresh client per call, so an identity Set holds one client per
+  // session and fans out duplicate list fetches for the same directory
+  // (hp4: ~10 clients for one mock directory). One client per distinct
+  // directory preserves the wholesale-replace semantics exactly.
+  const clientsByDirectory = new Map<string, Client>()
+  if (connectionState.client) {
+    clientsByDirectory.set(connectionState.activeConnection?.directory ?? "", connectionState.client)
+  }
+  for (const session of useSessions.getState().sessions) {
+    if (!session.directory || clientsByDirectory.has(session.directory)) continue
+    const client = connectionState.clientForDirectory(session.directory)
+    if (client) clientsByDirectory.set(session.directory, client)
+  }
+  const clients = [...clientsByDirectory.values()]
+  // Server truth replaces per-session pending lists wholesale (#331 §5):
+  // collect every client's lists first, then set — sessions absent from
+  // all responses are cleared, so a dropped oversize permission/question
+  // event cannot leave a stale prompt behind.
+  const permissions = new Map<string, PendingPermission[]>()
+  const questions = new Map<string, unknown[]>()
   await Promise.all([...clients].map(async (client) => {
     try {
-      const pending = await client.permission.list()
-      const grouped = new Map<string, PendingPermission[]>()
+      const [pending, pendingQuestions] = await Promise.all([client.permission.list(), client.question.list()])
       for (const value of pending || []) {
         const normalized = normalizePendingPermission(value)
-        if (normalized) grouped.set(normalized.sessionID, [...(grouped.get(normalized.sessionID) || []), normalized])
+        if (normalized) permissions.set(normalized.sessionID, [...(permissions.get(normalized.sessionID) || []), normalized])
       }
-      useEvents.setState((state) => {
-        const permissions = { ...state.permissions }
-        for (const [sessionID, items] of grouped) permissions[sessionID] = mergePendingPermissions(permissions[sessionID] || [], items)
-        return { permissions }
-      })
+      for (const value of pendingQuestions || []) {
+        const sessionID = (value as { sessionID?: string })?.sessionID
+        if (sessionID) questions.set(sessionID, [...(questions.get(sessionID) || []), value])
+      }
     } catch (err) {
       console.warn("[Events] Failed to reconcile pending permissions:", err)
     }
   }))
+  useEvents.setState({
+    permissions: Object.fromEntries(
+      [...permissions.entries()].map(([sessionID, items]) => [sessionID, mergePendingPermissions([], items)]),
+    ),
+    questions: Object.fromEntries(questions.entries()) as EventsState["questions"],
+  })
 }
 
 // Re-sync any session currently marked "busy" against the server after an
@@ -220,6 +273,19 @@ async function resyncBusySessions() {
     }),
   )
 }
+
+// Oversize-drop resync (#331 §5): a dropped oversize SSE event (or a
+// capped-parse failure) reconciles through the full resync set — busy
+// sessions, pending permissions/questions, and the current session's
+// messages — coalesced so repeated drops during a run schedule one
+// trailing re-run instead of a storm.
+const oversizeResync = createOversizeResync({
+  resyncBusySessions,
+  refreshAllPending,
+  // Queues behind a cold load instead of no-oping: a drop during
+  // hydration reconciles at the select commit (#331 §5).
+  refreshCurrentSession: () => useSessions.getState().requestOversizeResync(),
+})
 
 export const useEvents = create<EventsState>((set, get) => ({
   connected: false,
@@ -344,6 +410,13 @@ export const useEvents = create<EventsState>((set, get) => ({
 
           // Liveness-only: no session payload to dispatch.
           if (type === SSE_LIVENESS_EVENT_TYPE) continue
+
+          // Oversize drop (#331 §5): the payload was discarded unparsed;
+          // reconcile from server truth instead of dispatching.
+          if (type === SSE_OVERSIZE_DROPPED_EVENT_TYPE) {
+            oversizeResync()
+            continue
+          }
 
           const props = payload.properties || {}
 

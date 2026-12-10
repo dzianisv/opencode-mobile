@@ -60,12 +60,20 @@ test("initial render is bounded and expand renders every logical line (issue #21
   // diff lines. Issue #21's guarantee survives as "no PERMANENT
   // truncation": the expand affordance must exist and render every line,
   // and chunking must be lossless split rendering (proven for chunkText in
-  // src/lib/scroll-config.test.ts), never a silent drop.
+  // src/lib/scroll-config.test.ts), never a silent drop. Composed
+  // (#331 §3 + #345): the line window steps +400 lines per line-step
+  // tap, rows mount in bounded windows inside it, and the label names
+  // both the remaining rows and shown/total lines.
   const codeBlock = readComponent("markdown/CodeBlock.tsx")
   assert.ok(codeBlock.includes('code.split("\\n")'), "CodeBlock must still split code into logical lines")
+  assert.ok(codeBlock.includes("useState(MAX_INITIAL_LINES)"), "CodeBlock initial window must use the shared line bound")
+  assert.ok(codeBlock.includes("lines.slice(0, visibleLines)"), "CodeBlock must mount only the visible line window")
   assert.ok(codeBlock.includes("MAX_INITIAL_LINES"), "CodeBlock initial window must use the shared line bound")
   assert.ok(codeBlock.includes("rows.slice(0, MAX_INITIAL_LINES * windows)"), "CodeBlock must mount only bounded row windows")
   assert.ok(codeBlock.includes('testID="code-block-expand"'), "CodeBlock must offer an expand affordance past the initial window")
+  assert.ok(codeBlock.includes("(${shown.length}/${lines.length})"), "expand affordance must name shown vs full line count")
+  assert.ok(codeBlock.includes("const LINE_STEP = 400"), "expand step must be the #331 400-line step")
+  assert.ok(codeBlock.includes("setVisibleLines((n) => n + LINE_STEP)"), "expand must step the window until every line renders")
   assert.ok(codeBlock.includes("Show more (${remaining} more)"), "expand affordance must name the remaining row count")
   // Issue #345 supersedes the #335 "expand mounts every line" contract:
   // mounting the whole rest in one batch is the -17 mount/detach cost.
@@ -92,7 +100,9 @@ test("chat text surfaces route server strings through the shared bound (issue #3
   const surfaces: Array<[string, string[]]> = [
     ["markdown/Markdown.tsx", ["chunkText", "MAX_TEXT_CHARS", "escape(", "html("]],
     ["markdown/LinkifiedText.tsx", ["chunkText", "MAX_TEXT_CHARS"]],
-    ["chat/ReasoningBlock.tsx", ["chunkText", "MAX_INITIAL_CHUNKS", 'testID="reasoning-show-more"']],
+    // ReasoningBlock composes #331's 32 Ki reveal window with #335
+    // chunking inside it (bounded Texts, stepped reveal).
+    ["chat/ReasoningBlock.tsx", ["chunkText(shown)", "const STEP = 32 * 1024", "reasoning-show-more"]],
     ["chat/MessageTextSheet.tsx", ["chunkText", "MAX_INITIAL_CHUNKS", 'testID="text-sheet-show-more"', "Clipboard.setStringAsync(text)"]],
     ["chat/ToolCallCard.tsx", ["boundForDisplay", "chunkText", "MAX_INITIAL_CHUNKS"]],
     ["chat/MessageBubble.tsx", ["chunkText(message.error.message)", "boundForDisplay"]],
@@ -117,11 +127,16 @@ test("chat text surfaces route server strings through the shared bound (issue #3
 
 test("copying a code block copies the raw string, not the wrapped rendering", () => {
   const src = readComponent("markdown/CodeBlock.tsx")
-  assert.ok(src.includes("Clipboard.setStringAsync(code)"), "Copy must hand the clipboard the untouched code")
+  // Byte-bound (#331 §3): an untruncated block copies the untouched code;
+  // a truncated part's block appends the truncation marker line so a
+  // copied prefix can never pass as the full code.
+  assert.ok(
+    src.includes("Clipboard.setStringAsync(copyMarker ? `${code}\\n${copyMarker}` : code)"),
+    "Copy must hand the clipboard the untouched code, plus the truncation marker when truncated",
+  )
   const code = codeOnly(src)
-  const writes = code.match(/setStringAsync\([^)]*\)/g) || []
+  const writes = code.match(/setStringAsync\(/g) || []
   assert.equal(writes.length, 1, "exactly one clipboard write, from the Copy button")
-  assert.equal(writes[0], "setStringAsync(code)", "the clipboard must receive the untouched string")
 })
 
 test("both components gate selection through the shared, unit-tested helper", () => {

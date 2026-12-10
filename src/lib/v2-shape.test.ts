@@ -366,6 +366,216 @@ test("toProviderCatalog rebuilds the v1 provider/model shape", () => {
   assert.deepEqual(catalog.default, { prov: "prov/model-a" })
 })
 
+// ---------------------------------------------------------------------------
+// Byte-bound shaping + translator caps (#331 §6 A2/A4/A6).
+// ---------------------------------------------------------------------------
+import { parseCappedString } from "./capped-json.ts"
+import { isStub } from "./part-caps.ts"
+
+const Ki = 1024
+const Mi = 1024 * 1024
+
+test("A4: file placeholder — truncated uri and source.path entries emit placeholders; payload-free skips", () => {
+  const msg = {
+    id: "u1",
+    sessionID: "s1",
+    type: "user",
+    time: { created: 1 },
+    text: "hi",
+    files: [
+      { uri: "file:///big.png", mime: "image/png", name: "big.png" },
+      { source: { type: "file", path: "/tmp/only-path.png" }, mime: "image/png", name: "path.png" },
+      { mime: "image/png", name: "no-payload.png" },
+    ],
+  }
+  // Tokenize with a content budget exhausted before the file tokens:
+  // simulate via truncation metas for uri + source.path.
+  const trunc = new Map([
+    [JSON.stringify(["files", 0, "uri"]), { originalChars: 3 * Mi, originalBytes: 3 * Mi, headChars: 2 * Mi, tailChars: 0 }],
+    [JSON.stringify(["files", 1, "source", "path"]), { originalChars: 5000, originalBytes: 5000, headChars: 0, tailChars: 0 }],
+  ])
+  const rows = toMessageWithParts([msg as never], [trunc])
+  assert.equal(rows.length, 1)
+  const files = rows[0].parts.filter((p) => p.type === "file")
+  assert.equal(files.length, 2, "payload-free entry skips, payload entries placeholder")
+  assert.equal(files[0].url, "")
+  assert.equal(files[0].filename, "big.png")
+  assert.equal(files[0].truncated?.originalBytes, 3 * Mi)
+  assert.equal(files[1].url, "")
+  assert.equal(files[1].filename, "path.png")
+})
+
+test("A2: two-block tool output shaping — joined caps with honest headChars", () => {
+  const block = (n: number, ch: string) => ({ type: "text", text: ch.repeat(n) })
+  const mk = (blocks: unknown[]) => ({
+    id: "a1",
+    sessionID: "s1",
+    type: "assistant",
+    time: { created: 1 },
+    content: [{ type: "tool", id: "c1", name: "bash", state: { status: "completed", input: {}, content: blocks } }],
+  })
+  // Tokenizer-shaped blocks: each 3 Mi original retained as 192K head + 128K tail.
+  const retainedBlock = (ch: string) => ch.repeat(192 * Ki) + ch.toLowerCase().repeat(128 * Ki)
+  const meta = { originalChars: 3 * Mi, originalBytes: 3 * Mi, headChars: 192 * Ki, tailChars: 128 * Ki }
+  const trunc = new Map([
+    [JSON.stringify(["content", 0, "state", "content", 0, "text"]), meta],
+    [JSON.stringify(["content", 0, "state", "content", 1, "text"]), meta],
+  ])
+  const rows = toMessageWithParts([mk([{ type: "text", text: retainedBlock("A") }, { type: "text", text: retainedBlock("B") }]) as never], [trunc])
+  const part = rows[0].parts[0]
+  const out = part.state!.output as string
+  assert.equal(out.length, 256 * Ki)
+  assert.equal(part.truncated?.headChars, 128 * Ki)
+  assert.ok(out.startsWith("A".repeat(100)), "joined head from first block")
+  assert.ok(out.endsWith("b".repeat(100)), "joined tail from last block")
+  assert.equal(part.truncated?.originalBytes, 6 * Mi + 1)
+  void block
+})
+
+test("A6: translator text accumulator caps with rolling tail + marker", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a1" })
+  ev("session.text.started", { sessionID: "s1", assistantMessageID: "a1", ordinal: 0 })
+  let last: unknown[] = []
+  for (let i = 0; i < 40; i++) {
+    last = ev("session.text.delta", { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, delta: "x".repeat(16 * Ki) })
+  }
+  const part = (last[0] as { properties: { part: Part } }).properties.part
+  assert.ok(part.text!.length <= 256 * Ki, `retained ${part.text!.length}`)
+  assert.equal(part.truncated?.headChars, 192 * Ki)
+  assert.ok((part.truncated?.originalBytes ?? 0) >= 40 * 16 * Ki)
+  // Ended evicts the buffer.
+  const retainedBefore = t.retainedChars()
+  ev("session.text.ended", { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, text: "final" })
+  assert.ok(t.retainedChars() < retainedBefore)
+})
+
+test("A6: translator tool input overflow skips JSON.parse and marks inputTruncated", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a1" })
+  ev("session.tool.input.started", { sessionID: "s1", assistantMessageID: "a1", id: "c1", name: "write" })
+  ev("session.tool.input.delta", { sessionID: "s1", assistantMessageID: "a1", id: "c1", delta: `{"content":"${"y".repeat(200 * Ki)}"}` })
+  const out = ev("session.tool.success", { sessionID: "s1", assistantMessageID: "a1", id: "c1", content: [{ type: "text", text: "done" }] })
+  const part = (out[0] as { properties: { part: Part } }).properties.part
+  assert.equal(typeof part.state!.input, "string", "overflowed input stays raw")
+  assert.ok((part.state!.input as string).length <= 128 * Ki)
+  assert.equal(part.truncated?.inputTruncated, true)
+  // Tool buffer evicted on success.
+  assert.equal(t.retainedChars(), 0)
+})
+
+test("A6: translator global cap bounds retained chars across buffers", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  // Many sessions, each streaming text: retained never exceeds 4 Mi.
+  for (let s = 0; s < 30; s++) {
+    ev("session.step.started", { sessionID: `s${s}`, assistantMessageID: `a${s}` })
+    ev("session.text.delta", { sessionID: `s${s}`, assistantMessageID: `a${s}`, ordinal: 0, delta: "z".repeat(256 * Ki) })
+    assert.ok(t.retainedChars() <= 4 * Mi, `retained ${t.retainedChars()}`)
+  }
+})
+
+test("A6 (Stage 4 F3): buffer-count flood — entry overhead charged, past-cap buffers count-only", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a1" })
+  // 40k empty text buffers in one step: entry overhead fills the 4 Mi
+  // global cap (~16k buffers), so the count is bounded by the cap
+  // instead of growing with server-supplied ordinals.
+  for (let i = 0; i < 40_000; i++) {
+    ev("session.text.started", { sessionID: "s1", assistantMessageID: "a1", ordinal: i })
+  }
+  assert.ok(t.retainedChars() <= 4 * Mi, `retained ${t.retainedChars()}`)
+  assert.ok(t.retainedChars() > 4 * Mi - 4096, `overhead charged: retained ${t.retainedChars()}`)
+  const charged = t.retainedChars()
+  // A past-cap ordinal (key longer than the remaining headroom, so the
+  // entry charge cannot fit) is count-only: its delta still emits a
+  // capped part, but nothing is retained.
+  const lateOrdinal = "z".repeat(4 * Mi - charged + 1024)
+  const out = ev("session.text.delta", { sessionID: "s1", assistantMessageID: "a1", ordinal: lateOrdinal, delta: "hello" })
+  const part = (out[out.length - 1] as { properties: { part: Part } }).properties.part
+  assert.equal(part.text, "hello")
+  assert.equal(t.retainedChars(), charged)
+  // The ended snapshot heals a count-only buffer with the full text.
+  const ended = ev("session.text.ended", { sessionID: "s1", assistantMessageID: "a1", ordinal: lateOrdinal, text: "final text" })
+  const endPart = (ended[ended.length - 1] as { properties: { part: Part } }).properties.part
+  assert.equal(endPart.text, "final text")
+  assert.equal(t.retainedChars(), charged)
+  // Tool buffers are count-only past the cap too.
+  ev("session.tool.called", { sessionID: "s1", assistantMessageID: "a1", id: "c".repeat(2048), name: "bash", input: { cmd: "ls" } })
+  assert.equal(t.retainedChars(), charged)
+})
+
+test("A6: translator evicts prior assistant per session on a new step", () => {
+  const t = new V2EventTranslator()
+  const ev = (type: string, data: Record<string, unknown>) => t.translate({ type, data } as never)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a1" })
+  ev("session.text.delta", { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, delta: "q".repeat(100 * Ki) })
+  const before = t.retainedChars()
+  assert.ok(before > 0)
+  ev("session.step.started", { sessionID: "s1", assistantMessageID: "a2" })
+  assert.equal(t.retainedChars(), 0, "prior assistant buffers evicted")
+})
+
+test("A4: shaping caps info strings and node-hostile inputs end to end", () => {
+  const rows = toMessageWithParts([
+    {
+      id: "a1",
+      sessionID: "s1",
+      type: "assistant",
+      time: { created: 1 },
+      agent: "a".repeat(5000),
+      error: { message: "e".repeat(20 * Ki) },
+      content: [
+        {
+          type: "tool",
+          id: "c1",
+          name: "bash",
+          state: { status: "completed", input: Array.from({ length: 19000 }, () => 7), content: [{ type: "text", text: "ok" }] },
+        },
+      ],
+    } as never,
+  ])
+  assert.equal(rows[0].info.agent!.length, 1 * Ki)
+  assert.equal(rows[0].info.error!.message.length, 8 * Ki)
+  const part = rows[0].parts[0]
+  assert.equal(part.truncated?.inputTruncated, true)
+  assert.ok((part.truncated?.droppedNodes ?? 0) > 0)
+  assert.equal(part.state!.output, "ok")
+  assert.equal(isStub(part), false)
+})
+
+test("A2: tokenizer + shaping integration — 25 MiB tool part shapes truncated", () => {
+  const wire = JSON.stringify({
+    data: [
+      {
+        id: "a1",
+        sessionID: "s1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          { type: "tool", id: "c1", name: "bash", state: { status: "completed", input: {}, content: [{ type: "text", text: "o".repeat(25 * Mi) }] } },
+        ],
+      },
+    ],
+    cursor: { next: null },
+  })
+  const rows: unknown[] = []
+  const truncs: unknown[] = []
+  parseCappedString(wire, {
+    onMessageRow: (row, trunc) => {
+      rows.push(row)
+      truncs.push(trunc)
+    },
+  })
+  const shaped = toMessageWithParts(rows as never, truncs as never)
+  const part = shaped[0].parts[0]
+  assert.equal((part.state!.output as string).length, 256 * Ki)
+  assert.equal(part.truncated?.originalBytes, 25 * Mi)
+})
+
 // #343 regression: mid-run session stats must track the LATEST step usage,
 // never the sum of cumulative usage snapshots. Server semantics (upstream
 // opencode v2): session.step.ended carries PER-STEP cost/tokens;
@@ -390,7 +600,8 @@ test("streaming usage: mid-run stats equal latest step usage, not summed snapsho
   const apply = (events: ReturnType<V2EventTranslator["translate"]>) => {
     for (const e of events) {
       if (e.type === "message.updated") {
-        messages = mergeIncomingMessage(messages, e.properties.info as Message)
+        // #331: mergeIncomingMessage returns { messages, resolvedTempID? }.
+        messages = mergeIncomingMessage(messages, e.properties.info as Message).messages
       }
       if (e.type === "session.usage") {
         serverCost = e.properties.cost as number
@@ -440,4 +651,31 @@ test("streaming usage: mid-run stats equal latest step usage, not summed snapsho
   assert.equal(displayedCost(), 0.6)
   // Per-message cost accumulates its steps (0.1+0.2+0.3), duplicate ignored.
   assert.equal(messages.find((m) => m.id === "msg_a1")?.cost, 0.6)
+})
+
+test("streaming usage: step-end dedupe set is FIFO-bounded (#343 + #331)", () => {
+  const t = new V2EventTranslator()
+  const ended = (id: string): V2RawEvent => ({
+    id,
+    created: 3000,
+    type: "session.step.ended",
+    data: {
+      sessionID: "ses_1",
+      assistantMessageID: "msg_a1",
+      finish: "stop",
+      cost: 1,
+      tokens: { input: 10, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+    },
+  })
+  t.translate({ id: "evt-start", created: 2999, type: "session.step.started", data: { sessionID: "ses_1", assistantMessageID: "msg_a1" } })
+  const costOf = (events: ReturnType<V2EventTranslator["translate"]>) =>
+    (events[0] as { properties: { info: Message } }).properties.info.cost
+  let last: ReturnType<V2EventTranslator["translate"]> = []
+  for (let i = 0; i < 5000; i++) last = t.translate(ended(`evt-end-${i}`))
+  assert.equal(costOf(last), 5000)
+  // The most recent step-end is still deduped on replay.
+  assert.equal(costOf(t.translate(ended("evt-end-4999"))), 5000)
+  // The oldest id fell out of the 4096-entry FIFO window: its replay
+  // double-adds one step (the next session.usage total supersedes it).
+  assert.equal(costOf(t.translate(ended("evt-end-0"))), 5001)
 })

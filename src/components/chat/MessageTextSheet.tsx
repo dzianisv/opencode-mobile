@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useTranslation } from "react-i18next"
-import { chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
+import { chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_VIEWS } from "../../lib/text-bounds"
 
 interface Props {
   visible: boolean
@@ -30,16 +30,22 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
   const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
-  const [windows, setWindows] = useState(1)
+  const [mountedChunks, setMountedChunks] = useState(MAX_INITIAL_CHUNKS)
 
   // Each open starts from the bounded initial window, whatever the
   // previous message's expansion state was.
   useEffect(() => {
-    if (visible) setWindows(1)
+    if (visible) setMountedChunks(MAX_INITIAL_CHUNKS)
   }, [visible, text])
 
   const chunks = chunkText(text)
-  const visibleChunks = chunks.slice(0, MAX_INITIAL_CHUNKS * windows)
+  // Composed step (#331 + #345): the sheet text is byte-capped
+  // (<=256 Ki, so <=131 chunks), so one tap mounts at most one
+  // MAX_INITIAL_VIEWS batch and reaches the end; the initial window
+  // stays MAX_INITIAL_CHUNKS. Mounting the whole sheet in one tap was
+  // the pre-#345 behavior this replaces — bounded now by the view
+  // budget, not by chunk count alone.
+  const visibleChunks = chunks.slice(0, mountedChunks)
   const hasMore = visibleChunks.length < chunks.length
 
   const copyAll = async () => {
@@ -67,7 +73,7 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
             </Text>
           ))}
           {hasMore && (
-            <TouchableOpacity onPress={() => setWindows((w) => w + 1)} testID="text-sheet-show-more" hitSlop={8}>
+            <TouchableOpacity onPress={() => setMountedChunks((n) => n + MAX_INITIAL_VIEWS)} testID="text-sheet-show-more" hitSlop={8}>
               <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
             </TouchableOpacity>
           )}

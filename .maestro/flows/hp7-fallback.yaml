@@ -1,0 +1,83 @@
+appId: cc.agentlabs.opencode
+name: HP7 - v1 fallback window refusal surfaces history-limited
+---
+- launchApp:
+    clearState: true
+# App-start flake guard (same as hp5, run 48363892752; hp7/hp8a hit it
+# in run 48421182720: consent card never rendered inside 60s, app pid
+# alive, zero crash frames, all byte bounds green). One relaunch
+# retry, state-driven: wait optionally, relaunch only if the card is
+# still absent, then the hard wait inside the retry still gates the
+# leg. No assertion or bound is relaxed.
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "telemetry-consent-card"
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible:
+            id: "telemetry-consent-card"
+          timeout: 60000
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      text: "HP History Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP History Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+# Fallback load-older re-downloads growing windows; past the 32 MiB
+# wire estimate the store refuses and surfaces history-limited instead
+# of fetching more.
+- repeat:
+    times: 6
+    commands:
+      - repeat:
+          times: 10
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 200
+      - waitForAnimationToEnd:
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "history-limited"
+    direction: UP
+    speed: 40
+    waitToSettleTimeoutMs: 2000
+    timeout: 1200000
+- takeScreenshot: hp7-history-limited
+- assertVisible:
+    text: ".*Older history.*"
+- assertVisible:
+    id: "chat-message-input"
+- back

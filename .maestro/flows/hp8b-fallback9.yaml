@@ -1,0 +1,30 @@
+appId: cc.agentlabs.opencode
+name: HP8b - A15b capped fallback rejects 9MiB body with error surface
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Part9 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Part9 Session"
+# Body exceeds the 8 MiB fallback cap: the load fails cleanly with the
+# session error banner; the app stays alive (no OOM, no hang).
+- extendedWaitUntil:
+    visible:
+      text: ".*Failed to load session.*"
+    timeout: 120000
+- takeScreenshot: hp8b-fallback9-error
+- assertVisible:
+    id: "chat-message-input"
+- back
