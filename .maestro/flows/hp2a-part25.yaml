@@ -18,10 +18,15 @@ name: HP2a - 25MiB single tool part (truncation affordance + END)
     timeout: 60000
 - tapOn:
     text: "HP Part25 Session"
+# 120s like every sibling post-tap truncated wait (hp2/hp2b 120s,
+# hp4 240s): the 30s outlier expired under emulator load in validate
+# run 48459423079 attempt 2 while the row rendered correctly seconds
+# later (leg-end screenshot shows it). The hard gate is unchanged —
+# the truncated row must render; this wait is not a render bound.
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-part25-tHUGE"
-    timeout: 30000
+    timeout: 120000
 - takeScreenshot: hp2a-part25-open
 - assertVisible:
     text: ".*Output truncated.*"

@@ -41,8 +41,27 @@ name: HP3 - 30MiB text part (chunked render <=30s + Show more)
     speed: 40
     waitToSettleTimeoutMs: 300
     timeout: 300000
+# Tap-misland guard (validate run 48459423079 attempt 1): the
+# show-more tap landed while the chunked list was still settling and
+# opened the composer's Select Model sheet instead; the sheet covered
+# the chat and the part-truncated seek below scrolled against it for
+# 600s. Settle before the tap, and if the sheet opened anyway,
+# dismiss it and tap show-more once more. The hard part-truncated
+# seek below still gates the leg; no assertion or bound is relaxed.
+- waitForAnimationToEnd:
+    timeout: 30000
 - tapOn:
     id: "markdown-show-more-hp-hugetext-pHUGE"
+- runFlow:
+    when:
+      visible:
+        text: "Select Model"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 30000
+      - tapOn:
+          id: "markdown-show-more-hp-hugetext-pHUGE"
 - scrollUntilVisible:
     element:
       id: "part-truncated-hp-hugetext-pHUGE"

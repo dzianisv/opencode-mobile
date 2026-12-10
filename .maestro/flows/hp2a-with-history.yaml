@@ -42,7 +42,8 @@ name: HP2a-with-history - history retention loaded, then 25MiB part
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-part25-tHUGE"
-    timeout: 30000
+    # 120s sibling alignment (see hp2a-part25.yaml; run 48459423079).
+    timeout: 120000
 - tapOn:
     text: ".*HP part25 bash.*"
 - scrollUntilVisible:
