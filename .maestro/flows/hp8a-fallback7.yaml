@@ -3,10 +3,28 @@ name: HP8a - A15a capped fallback parses 7.9MiB body (7.6MiB part)
 ---
 - launchApp:
     clearState: true
+# App-start flake guard (same as hp5, run 48363892752; hp7/hp8a hit it
+# in run 48421182720: consent card never rendered inside 60s, app pid
+# alive, zero crash frames, all byte bounds green). One relaunch
+# retry, state-driven: wait optionally, relaunch only if the card is
+# still absent, then the hard wait inside the retry still gates the
+# leg. No assertion or bound is relaxed.
 - extendedWaitUntil:
     visible:
       id: "telemetry-consent-card"
     timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "telemetry-consent-card"
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible:
+            id: "telemetry-consent-card"
+          timeout: 60000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
