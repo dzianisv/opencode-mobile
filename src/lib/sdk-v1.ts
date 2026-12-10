@@ -716,11 +716,21 @@ export function createV1Client(config: ClientConfig) {
             { target },
           )
           bytes += body.bytesRead
-          if (bytes > 64 * 1024 * 1024) return { messages: [], nextCursor: null, found: false }
           if (body.rowCount === 0) return { messages: [], nextCursor: null, found: false }
           if (body.rows.some((r) => r.info.id === messageID)) {
             return { messages: body.rows, nextCursor: nextCursorFromHeaders(body.headers), found: true }
           }
+          // The cumulative budget bounds scanning *past* non-containing
+          // pages; it must not veto the containing page itself (v2
+          // parity, b4870c3; Stage 4 F1 on PR #342). A target whose
+          // page pushes cumulative scanned bytes past 64 MiB — the
+          // 100 MiB part case §2.4 exists for — was already read and
+          // target-shaped by fetchMessageRows (3 MiB head + 1 MiB
+          // tail, enforcePageBudget per row); returning not-found
+          // here made v1 Load full uncommittable for exactly those
+          // parts. Retained bytes stay bounded by that shaping and
+          // by planHydrate's store enforcement on commit.
+          if (bytes > 64 * 1024 * 1024) return { messages: [], nextCursor: null, found: false }
           if (cmp(body.newest) < 0 || cmp(body.oldest) <= 0) return { messages: [], nextCursor: null, found: false }
           cursor = nextCursorFromHeaders(body.headers)
         }

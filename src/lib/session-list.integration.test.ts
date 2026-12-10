@@ -1006,3 +1006,182 @@ test("F2 (#336): idle watchdog is monotonic — a backward Date.now step does no
     await silent.close()
   }
 })
+
+// --- #331 §2.4 / A13: v1 pageContaining budget order (Stage 4 F1) -------
+//
+// The v2 client was fixed in b4870c3 so the 64 MiB cumulative scan budget
+// bounds scanning *past* non-containing pages but never vetoes the
+// containing page itself. The v1 cursor loop kept the old order (budget
+// return before the found check), so v1 Load full could never commit for
+// a target whose containing page pushes cumulative scanned bytes past
+// 64 MiB — exactly the 100 MiB-part case §2.4 exists for. These legs
+// drive the production v1 client (createClient api:"v1") against a real
+// HTTP paging server: page 1 is 25 newer rows + x-next-cursor, page 2
+// carries a 70 MiB text part.
+
+const F1_TARGET_TIME = 1_700_000_000_000
+const F1_TARGET_ID = "msg_f1_target"
+const F1_PART_ID = "prt_f1_target"
+
+function f1Row(id: string, created: number, text: string) {
+  return {
+    info: { id, sessionID: "ses_331", role: "assistant", time: { created } },
+    parts: [{ id: `prt_${id}`, sessionID: "ses_331", messageID: id, type: "text", text }],
+  }
+}
+
+function f1FirstPage() {
+  return {
+    rows: Array.from({ length: 25 }, (_, i) =>
+      f1Row(`msg_f1_newer_${i}`, F1_TARGET_TIME + (25 - i) * 1000, `newer ${i}`),
+    ),
+    nextCursor: "cursor-1",
+  }
+}
+
+async function startV1PagingServer(
+  pages: Map<string | null, { rows: unknown[]; nextCursor: string | null }>,
+): Promise<{ url: string; befores: Array<string | null>; close: () => Promise<void> }> {
+  const befores: Array<string | null> = []
+  const sockets = new Set<import("node:net").Socket>()
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1")
+    const before = url.searchParams.get("before")
+    befores.push(before)
+    const page = pages.get(before)
+    if (!page) {
+      res.writeHead(404, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ error: "no such page" }))
+      return
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    if (page.nextCursor) headers["x-next-cursor"] = page.nextCursor
+    res.writeHead(200, headers)
+    res.end(JSON.stringify(page.rows))
+  })
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address() as { port: number }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    befores,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+test("A13 (#331 §2.4, Stage 4 F1): v1 pageContaining commits the containing page past the 64 MiB cumulative budget", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const { planHydrate } = await import("./message-merge.ts")
+  const { stubPart } = await import("./part-caps.ts")
+  const hugeText = `BEGIN-${"x".repeat(70 * 1024 * 1024)}-END`
+  const srv = await startV1PagingServer(
+    new Map<string | null, { rows: unknown[]; nextCursor: string | null }>([
+      [null, f1FirstPage()],
+      [
+        "cursor-1",
+        {
+          rows: [
+            {
+              info: { id: F1_TARGET_ID, sessionID: "ses_331", role: "assistant", time: { created: F1_TARGET_TIME } },
+              parts: [
+                { id: F1_PART_ID, sessionID: "ses_331", messageID: F1_TARGET_ID, type: "text", text: hugeText },
+              ],
+            },
+          ],
+          nextCursor: "cursor-2",
+        },
+      ],
+    ]),
+  )
+  try {
+    const client = createClient({ baseUrl: srv.url, api: "v1" })
+    const page = await client.session.pageContaining("ses_331", F1_TARGET_ID, {
+      targetTime: F1_TARGET_TIME,
+      targetPartID: F1_PART_ID,
+      loadedChatCount: 26,
+      newerCount: 25,
+    })
+    assert.equal(page.found, true, "containing page past the 64 MiB budget must be found, not vetoed")
+    const target = page.messages.find((m) => m.info.id === F1_TARGET_ID)
+    assert.ok(target, "containing page must carry the target row")
+    const part = target.parts.find((p) => p.id === F1_PART_ID)
+    assert.ok(part && typeof part.text === "string", "target part must be present")
+    // Retained bytes stay bounded by target-mode shaping (3 MiB head +
+    // 1 MiB tail) even though the scanned page was 70 MiB.
+    assert.ok(part.text.length <= 4 * 1024 * 1024 + 4096, `retained text bounded, got ${part.text.length}`)
+    assert.ok(part.text.startsWith("BEGIN-"), "head window retained")
+    assert.ok(part.text.endsWith("-END"), "tail window retained")
+    assert.ok((part.truncated?.originalBytes ?? 0) > 64 * 1024 * 1024, "truncation meta records the 70 MiB original")
+
+    // The page commits: planHydrate over a window whose target row is
+    // stubbed replaces the stub with the shaped full part.
+    const decision = planHydrate(
+      {
+        messages: [target.info],
+        parts: { [F1_TARGET_ID]: [stubPart(part, 256)] },
+        hasMore: true,
+        olderCursor: "cursor-1",
+        droppedParts: {},
+      },
+      page,
+      F1_TARGET_ID,
+      { touched: new Set(), removed: new Set() },
+    )
+    assert.equal(decision.kind, "commit", "found page must commit through planHydrate")
+    if (decision.kind === "commit") {
+      const committed = decision.parts[F1_TARGET_ID]?.[0]
+      assert.ok(committed && typeof committed.text === "string", "committed target part present")
+      assert.ok(committed.text.length > 3 * 1024 * 1024, "committed part is the shaped full part, not the stub preview")
+      assert.ok(committed.text.length <= 4 * 1024 * 1024 + 4096, "committed retention stays within the shaping bound")
+      assert.ok(committed.text.startsWith("BEGIN-") && committed.text.endsWith("-END"), "committed part keeps head+tail")
+    }
+  } finally {
+    await srv.close()
+  }
+})
+
+test("A13 (#331 §2.4, Stage 4 F1): v1 pageContaining budget still stops the scan past a non-containing page", async () => {
+  const { createClient } = await import("./sdk.ts")
+  const srv = await startV1PagingServer(
+    new Map<string | null, { rows: unknown[]; nextCursor: string | null }>([
+      [null, f1FirstPage()],
+      [
+        "cursor-1",
+        {
+          // Non-containing page, still newer than the target (the range
+          // check alone would keep scanning), but 70 MiB pushes the
+          // cumulative scan past the budget: the scan must stop here.
+          rows: [f1Row("msg_f1_other", F1_TARGET_TIME + 500, "y".repeat(70 * 1024 * 1024))],
+          nextCursor: "cursor-2",
+        },
+      ],
+      [
+        "cursor-2",
+        {
+          rows: [f1Row(F1_TARGET_ID, F1_TARGET_TIME, "small target")],
+          nextCursor: null,
+        },
+      ],
+    ]),
+  )
+  try {
+    const client = createClient({ baseUrl: srv.url, api: "v1" })
+    const page = await client.session.pageContaining("ses_331", F1_TARGET_ID, {
+      targetTime: F1_TARGET_TIME,
+      targetPartID: F1_PART_ID,
+      loadedChatCount: 26,
+      newerCount: 25,
+    })
+    assert.equal(page.found, false, "over-budget non-containing page must stop the scan")
+    assert.deepEqual(page.messages, [])
+    assert.ok(!srv.befores.includes("cursor-2"), "budget stop must not fetch the next page")
+  } finally {
+    await srv.close()
+  }
+})
