@@ -1,0 +1,166 @@
+appId: cc.agentlabs.opencode
+name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB cumulative (F1)
+---
+# Stage 6 variant B: v1 Load full where the containing page itself
+# pushes the pageContaining scan past the 64 MiB cumulative budget
+# (Stage 4 F1 surface). 1,000 newer rows (~56 MiB raw) sit above the
+# 25 MiB target part. Scroll to the target, Load full/part, and prove
+# the commit in the UI: the detail's retained-size marker becomes
+# 4.0 MiB (target-mode 3 Mi head + 1 Mi tail). The request-log leg of
+# the proof is graded in assert-hugepart.mjs (scan cumulative > 64 MiB,
+# cumulative before the containing page <= 64 MiB).
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP V1F1 Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP V1F1 Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 120000
+- takeScreenshot: hp10-v1f1-open
+# Traverse to the target (1,000 rows up; load-older pages as flings
+# cross the end threshold — same transit pattern as hp1).
+- repeat:
+    times: 40
+    commands:
+      - repeat:
+          times: 20
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 150
+      - waitForAnimationToEnd:
+          timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-BEGIN.*"
+    direction: UP
+    speed: 40
+    waitToSettleTimeoutMs: 500
+    timeout: 600000
+- takeScreenshot: hp10-v1f1-target
+# The target part is truncated (or stubbed by the store ladder after
+# the deep scroll); either affordance runs the same pageContaining
+# hydration. Expand the card first so the detail marker is checkable.
+- scrollUntilVisible:
+    element:
+      text: ".*HP v1f1 bash.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- tapOn:
+    text: ".*HP v1f1 bash.*"
+# END pre-load: reachable when the part is retained-truncated; absent
+# when the store ladder stubbed it (preview carries BEGIN only). The
+# hard END assertion runs after hydration below.
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 120000
+    optional: true
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp10-v1f1-expanded
+# Pre-load retained marker is 256 KiB (128 Ki head + 128 Ki tail); the
+# 4.0 MiB marker must not be present before hydration commits.
+- assertNotVisible:
+    text: ".*4\\.0 MiB.*"
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-v1f1-tTARGET"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-hp-v1f1-tTARGET"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-v1f1-tTARGET"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-hp-v1f1-tTARGET"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+- runFlow:
+    when:
+      visible:
+        id: "part-load-full-hp-v1f1-tTARGET"
+    commands:
+      - tapOn:
+          id: "part-load-full-hp-v1f1-tTARGET"
+- runFlow:
+    when:
+      visible:
+        id: "part-load-hp-v1f1-tTARGET"
+    commands:
+      - tapOn:
+          id: "part-load-hp-v1f1-tTARGET"
+# Commit proof: after the scan crosses 64 MiB on the containing page,
+# hydration commits and the detail marker shows the 4.0 MiB retained
+# target window. A vetoed containing page (pre-F1) leaves the 256 KiB
+# marker and this seek times out.
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-v1f1-tTARGET"
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*4\\.0 MiB.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp10-v1f1-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

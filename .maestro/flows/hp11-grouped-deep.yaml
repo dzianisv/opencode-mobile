@@ -1,0 +1,104 @@
+appId: cc.agentlabs.opencode
+name: HP11 (Stage 6 variant) - depth-40 nested input in grouped mode, 12MiB output
+---
+# Stage 6 variant C (hostile): depth-40 nested tool input (shaping
+# bound is 32) inside a compact activity group with a 12 MiB output.
+# Collapsed group -> expand -> card renders bounded -> Load full commits.
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Grouped Deep Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Grouped Deep Session"
+- extendedWaitUntil:
+    visible:
+      id: "activity-group-row"
+    timeout: 120000
+- takeScreenshot: hp11-deep-collapsed
+- assertNotVisible:
+    id: "part-truncated-hp-grouped-deep-tGHUGE"
+- assertNotVisible:
+    text: ".*HP-DEEP-BEGIN.*"
+- tapOn:
+    id: "activity-group-row"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-grouped-deep-tGHUGE"
+    timeout: 120000
+- tapOn:
+    text: ".*HP deep grouped tool.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-DEEP-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-DEEP-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp11-deep-expanded
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-grouped-deep-tGHUGE"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-grouped-deep-tGHUGE"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: "part-load-full-hp-grouped-deep-tGHUGE"
+    timeout: 60000
+- tapOn:
+    id: "part-load-full-hp-grouped-deep-tGHUGE"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-grouped-deep-tGHUGE"
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*4\\.0 MiB.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-DEEP-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp11-deep-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

@@ -94,48 +94,21 @@ run_leg() {
   fi
 }
 
-# Mode A: v1 cursor server.
+# Stage 6 variant legs only (throwaway validation branch; the full
+# 18-leg suite runs on main). App code is byte-identical to main
+# 3a876d7 — only harness files differ on this branch.
+
+# Mode A: v1 cursor server — grouped-mode variants.
 start_mock a
-run_leg hp1 .maestro/flows/hp1-history.yaml
-run_leg hp2a-with-history .maestro/flows/hp2a-with-history.yaml
-run_leg hp2a .maestro/flows/hp2a-part25.yaml
-run_leg hp2b .maestro/flows/hp2b-part50.yaml
-run_leg hp2 .maestro/flows/hp2-hugepart.yaml
-run_leg hp3a .maestro/flows/hp3a-text5.yaml
-run_leg hp3 .maestro/flows/hp3-hugetext.yaml
-run_leg hp4 .maestro/flows/hp4-sse.yaml
-run_leg hp4b .maestro/flows/hp4b-sse-small.yaml
-run_leg hp6 .maestro/flows/hp6-permission.yaml
-run_leg hp6-sheet .maestro/flows/hp6-sheet.yaml
+run_leg hp9 .maestro/flows/hp9-grouped.yaml
+run_leg hp11 .maestro/flows/hp11-grouped-deep.yaml
 save_requests a
 
-# Mode A2: chunked transfer (no Content-Length).
-start_mock a2 HP_CHUNKED=1
-run_leg hp2a-chunked .maestro/flows/hp2a-part25.yaml
-save_requests a2
-
-# Mode B: v2 envelope server.
-start_mock b HP_V2=1
-run_leg hp5 .maestro/flows/hp5-v2.yaml
-save_requests b
-
-# Mode C: v1 fallback window server (no cursor header).
-start_mock c HP_V1_FALLBACK=1
-run_leg hp7 .maestro/flows/hp7-fallback.yaml
-run_leg hp7b .maestro/flows/hp7b-fallback-depth.yaml
-save_requests c
-
-# Mode D: capped-fallback APK against the fallback server (A15a/b).
-adb install -r "$APK_FALLBACK" 2>&1 | tail -2
-start_mock d HP_V1_FALLBACK=1
-run_leg hp8a .maestro/flows/hp8a-fallback7.yaml
-run_leg hp8b .maestro/flows/hp8b-fallback9.yaml
-save_requests d
-
-# Mode E: capped-fallback APK, gzip-encoded fallback bodies (A15c).
-start_mock e HP_V1_FALLBACK=1 HP_GZIP=1
-run_leg hp8c .maestro/flows/hp8c-gzip.yaml
-save_requests e
+# Mode F: fresh v1 cursor server so the hp10 request log isolates the
+# pageContaining scan for the F1 cumulative-budget assertion.
+start_mock f
+run_leg hp10 .maestro/flows/hp10-v1f1.yaml
+save_requests f
 
 kill $SAMPLER 2>/dev/null || true
 sleep 1

@@ -205,6 +205,143 @@ seed("hp-fallback-small", "HP Fallback Small Session", () => {
   return out
 })
 
+// --- Stage 6 variant seeds (throwaway validation branch only) -------------
+// hp-grouped: newest assistant message carries 3 tool parts (one 25 MiB)
+// + reasoning, so compact display mode folds it into an activity group
+// (count >= 3). Fixtures before Stage 6 never put a huge part in a group.
+function groupedMsg(sid, base, hugeTitle, hugeOutput, hugeInput, hugeTool, prefix) {
+  return {
+    info: { id: `${sid}-mGROUP`, sessionID: sid, role: "assistant", time: { created: base + 29000, completed: base + 29500 }, modelID: "mock-model", providerID: "mock", cost: 0.001 },
+    parts: [
+      { id: `${sid}-pGROUP`, sessionID: sid, messageID: `${sid}-mGROUP`, type: "text", text: `${prefix}-BEGIN grouped huge tool below` },
+      { id: `${sid}-rGROUP`, sessionID: sid, messageID: `${sid}-mGROUP`, type: "reasoning", text: `${prefix}-THINKING grouped reasoning` },
+      {
+        id: `${sid}-tG1`,
+        sessionID: sid,
+        messageID: `${sid}-mGROUP`,
+        type: "tool",
+        tool: "bash",
+        callID: `${sid}-cG1`,
+        state: { status: "completed", title: `${prefix} small one`, input: { command: "echo one" }, output: `${prefix}-SMALL-1` },
+      },
+      {
+        id: `${sid}-tGHUGE`,
+        sessionID: sid,
+        messageID: `${sid}-mGROUP`,
+        type: "tool",
+        tool: hugeTool,
+        callID: `${sid}-cGHUGE`,
+        state: { status: "completed", title: hugeTitle, input: hugeInput, output: hugeOutput },
+      },
+      {
+        id: `${sid}-tG2`,
+        sessionID: sid,
+        messageID: `${sid}-mGROUP`,
+        type: "tool",
+        tool: "bash",
+        callID: `${sid}-cG2`,
+        state: { status: "completed", title: `${prefix} small two`, input: { command: "echo two" }, output: `${prefix}-SMALL-2` },
+      },
+    ],
+  }
+}
+
+seed("hp-grouped", "HP Grouped Session", () => {
+  const base = Date.now() - 600000
+  const out = []
+  for (let i = 0; i < 29; i++) out.push(textOnly("hp-grouped", i, base))
+  out.push(
+    groupedMsg(
+      "hp-grouped",
+      base,
+      "HP grouped huge bash",
+      "HP-GROUP-TOOL-BEGIN\n" + filler(25 * MiB, "grouped") + "\nHP-GROUP-TOOL-END",
+      { command: "cat /dev/big" },
+      "bash",
+      "HP-GROUP",
+    ),
+  )
+  return out
+})
+
+// hp-grouped-deep: hostile variant — depth-40 nested tool input inside a
+// grouped message with a 12 MiB output (shaping depth bound is 32).
+function nestDepth(depth) {
+  let cur = { leaf: "HP-DEEP-LEAF", blob: filler(2000, "deep") }
+  for (let i = 0; i < depth; i++) cur = { level: i, child: cur, tag: `HP-DEEP-L${i}` }
+  return cur
+}
+seed("hp-grouped-deep", "HP Grouped Deep Session", () => {
+  const base = Date.now() - 600000
+  const out = []
+  for (let i = 0; i < 29; i++) out.push(textOnly("hp-grouped-deep", i, base))
+  out.push(
+    groupedMsg(
+      "hp-grouped-deep",
+      base,
+      "HP deep grouped tool",
+      "HP-DEEP-BEGIN\n" + filler(12 * MiB, "deepout") + "\nHP-DEEP-END",
+      { command: "cat /dev/big", payload: nestDepth(40) },
+      "generic-tool",
+      "HP-DEEP",
+    ),
+  )
+  return out
+})
+
+// hp-v1f1: v1 pageContaining F1 surface. 1,000 newer rows (500 assistant
+// rows with ~118 KiB tool outputs, ~56 MiB raw) sit above a target
+// message whose tool part is 25 MiB. A Load-full scan from the newest
+// page accumulates <=64 MiB before the containing page and crosses
+// 64 MiB only on the containing page itself — the page the pre-F1
+// budget vetoed.
+seed("hp-v1f1", "HP V1F1 Session", () => {
+  const base = Date.now() - 3600000
+  const out = []
+  for (let i = 0; i < 5; i++) out.push(textOnly("hp-v1f1", i, base))
+  out.push({
+    info: { id: "hp-v1f1-mTARGET", sessionID: "hp-v1f1", role: "assistant", time: { created: base + 10000, completed: base + 10500 }, modelID: "mock-model", providerID: "mock", cost: 0.001 },
+    parts: [
+      { id: "hp-v1f1-pTARGET", sessionID: "hp-v1f1", messageID: "hp-v1f1-mTARGET", type: "text", text: "HP-V1F1-BEGIN target below" },
+      {
+        id: "hp-v1f1-tTARGET",
+        sessionID: "hp-v1f1",
+        messageID: "hp-v1f1-mTARGET",
+        type: "tool",
+        tool: "bash",
+        callID: "hp-v1f1-cTARGET",
+        state: { status: "completed", title: "HP v1f1 bash", input: { command: "cat /dev/big" }, output: "HP-V1F1-TOOL-BEGIN\n" + filler(25 * MiB, "v1f1") + "\nHP-V1F1-TOOL-END" },
+      },
+    ],
+  })
+  for (let i = 0; i < 1000; i++) {
+    const created = base + 20000 + i * 1000
+    if (i % 2 === 0) {
+      out.push({
+        info: { id: `hp-v1f1-m${1000 + i}`, sessionID: "hp-v1f1", role: "user", time: { created, completed: created } },
+        parts: [{ id: `hp-v1f1-p${1000 + i}`, sessionID: "hp-v1f1", messageID: `hp-v1f1-m${1000 + i}`, type: "text", text: `HP-V1F1 user ${i}` }],
+      })
+    } else {
+      out.push({
+        info: { id: `hp-v1f1-m${1000 + i}`, sessionID: "hp-v1f1", role: "assistant", time: { created, completed: created + 500 }, modelID: "mock-model", providerID: "mock", cost: 0.001 },
+        parts: [
+          { id: `hp-v1f1-p${1000 + i}`, sessionID: "hp-v1f1", messageID: `hp-v1f1-m${1000 + i}`, type: "text", text: `HP-V1F1 assistant ${i}` },
+          {
+            id: `hp-v1f1-t${1000 + i}`,
+            sessionID: "hp-v1f1",
+            messageID: `hp-v1f1-m${1000 + i}`,
+            type: "tool",
+            tool: "bash",
+            callID: `hp-v1f1-c${1000 + i}`,
+            state: { status: "completed", title: `hp v1f1 bulk ${i}`, input: { command: `seed ${i}` }, output: `HP-V1F1-OUT-${i}\n` + filler(118000, `v1f1bulk${i}`) + `\nHP-V1F1-OUT-END-${i}` },
+          },
+        ],
+      })
+    }
+  }
+  return out
+})
+
 // v2 seeds: 24 small chats + the hugepart chat (oldest row = 100 MiB
 // tool part, then 2,000 marker rows).
 const v2Sessions = []

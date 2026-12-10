@@ -29,26 +29,9 @@ for (const line of read("legs.jsonl").split("\n")) {
   Object.assign(leg, row)
   legs.set(row.leg, leg)
 }
-const EXPECTED_LEGS = [
-  "hp1",
-  "hp2a-with-history",
-  "hp2a",
-  "hp2b",
-  "hp2",
-  "hp3a",
-  "hp3",
-  "hp4",
-  "hp4b",
-  "hp6",
-  "hp6-sheet",
-  "hp2a-chunked",
-  "hp5",
-  "hp7",
-  "hp7b",
-  "hp8a",
-  "hp8b",
-  "hp8c",
-]
+// Stage 6 variant branch: only the three variant legs run here (the
+// full 18-leg suite is graded on main).
+const EXPECTED_LEGS = ["hp9", "hp11", "hp10"]
 for (const name of EXPECTED_LEGS) {
   if (!legs.has(name)) fail(`leg ${name} missing from legs.jsonl`)
 }
@@ -115,72 +98,46 @@ const gets = (mode, sid) => requests(mode).filter((r) => r.sessionID === sid && 
 const emitTs = (mode, sid) => requests(mode).find((r) => r.kind === "sse-emit" && r.sessionID === sid)?.ts
 
 console.log("\n== request-log assertions ==")
-// hp4: oversize SSE drop reconciles via a resync GET after the emit.
+// hp10 (Stage 6 variant B, F1 surface): the pageContaining scan is the
+// last limit=25 chain that starts with a before=no GET for hp-v1f1.
+// The containing page is the >20 MiB response (the 25 MiB target part).
+// F1 proof: cumulative scan bytes BEFORE the containing page <= 64 MiB
+// and cumulative INCLUDING it > 64 MiB — the containing page itself
+// crosses the budget and must still commit (the flow's 4.0 MiB marker
+// assertion grades the commit; this grades the scan shape).
 {
-  const emit = emitTs("a", "hp-sse")
-  if (emit === undefined) fail("hp4: no sse-emit logged for hp-sse")
+  const rows = gets("f", "hp-v1f1").filter((r) => r.limit === 25)
+  if (rows.length === 0) fail("hp10: no limit=25 GETs logged for hp-v1f1")
   else {
-    const after = gets("a", "hp-sse").filter((r) => r.ts > emit && r.ts <= emit + 300000)
-    if (after.length >= 1) ok(`hp4: ${after.length} resync GET(s) after oversize emit`)
-    else fail("hp4: no message GET after oversize SSE emit (resync did not reconcile)")
+    let scanStart = -1
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].before === "no") { scanStart = i; break }
+    }
+    if (scanStart === -1) fail("hp10: no scan-start (before=no) GET found")
+    else {
+      const scan = rows.slice(scanStart)
+      const ci = scan.findIndex((r) => r.responseBytes > 20 * MiB)
+      if (ci === -1) fail("hp10: no containing page (>20 MiB response) in scan")
+      else {
+        const before = scan.slice(0, ci).reduce((a, r) => a + r.responseBytes, 0)
+        const incl = before + scan[ci].responseBytes
+        console.log(`hp10: scan pages=${ci + 1} cumulative-before=${(before / MiB).toFixed(1)} MiB containing=${(scan[ci].responseBytes / MiB).toFixed(1)} MiB cumulative-incl=${(incl / MiB).toFixed(1)} MiB`)
+        if (before <= 64 * MiB && incl > 64 * MiB) ok("hp10: containing page crosses the 64 MiB cumulative budget (F1 surface exercised)")
+        else fail(`hp10: scan shape before=${(before / MiB).toFixed(1)} MiB incl=${(incl / MiB).toFixed(1)} MiB (expected before <=64, incl >64)`)
+        if (ci + 1 >= 20) ok(`hp10: scan walked ${ci + 1} pages to the containing page`)
+        else fail(`hp10: scan reached containing page in only ${ci + 1} pages (< 20)`)
+      }
+    }
   }
 }
-// hp4b: under-cap SSE event applies directly — zero GETs after the emit.
-{
-  const emit = emitTs("a", "hp-sse-small")
-  if (emit === undefined) fail("hp4b: no sse-emit logged for hp-sse-small")
-  else {
-    const after = gets("a", "hp-sse-small").filter((r) => r.ts > emit)
-    if (after.length === 0) ok("hp4b: no GET after under-cap SSE emit")
-    else fail(`hp4b: ${after.length} GET(s) after under-cap SSE emit (spurious resync)`)
-  }
-}
-// hp5: Load-full scans >= 40 raw v2 pages.
-{
-  const pages = gets("b", "hp-v2-hugepart")
-  if (pages.length >= 40) ok(`hp5: ${pages.length} raw v2 pages fetched`)
-  else fail(`hp5: only ${pages.length} raw v2 pages (< 40)`)
-}
-// hp7: fallback refusal stops window growth past the 32 MiB estimate.
-{
-  const fb = gets("c", "hp-history")
-  if (fb.length === 0) fail("hp7: no fallback GETs logged")
-  else {
-    const maxLimit = Math.max(...fb.map((r) => r.limit || 0))
-    // 118 KiB outputs: the 32 MiB estimate crosses at window ~500
-    // messages; refusal must fire within one page past it (and the
-    // window must actually have grown there — a stalled pager at
-    // limit=25 must not pass vacuously).
-    if (maxLimit >= 475 && maxLimit <= 550) ok(`hp7: fallback window stopped at limit=${maxLimit}`)
-    else fail(`hp7: fallback window stopped at limit=${maxLimit} (expected 475-550 at the 32 MiB estimate crossing)`)
-  }
-}
-// hp7b: fallback depth leg reaches the oldest row (window grew to 4,000).
-{
-  const fb = gets("c", "hp-fallback-small")
-  if (fb.length === 0) fail("hp7b: no fallback GETs logged for hp-fallback-small")
-  else {
-    const maxLimit = Math.max(...fb.map((r) => r.limit || 0))
-    if (maxLimit >= 4000) ok(`hp7b: fallback window grew to limit=${maxLimit}`)
-    else fail(`hp7b: fallback window stopped at limit=${maxLimit} (< 4000, oldest not reached)`)
-  }
-}
-// hp8a: A15a body under the 8 MiB fallback cap.
-{
-  const p7 = gets("d", "hp-part7")
-  const maxBytes = p7.length ? Math.max(...p7.map((r) => r.responseBytes)) : 0
-  if (maxBytes > 7 * MiB && maxBytes <= 8 * MiB) ok(`hp8a: part7 body ${(maxBytes / MiB).toFixed(2)} MiB within fallback cap`)
-  else fail(`hp8a: part7 max body ${maxBytes} B outside (7 MiB, 8 MiB]`)
-}
-// hp8b/c: A15b/c bodies over the cap reached the app (error path graded
-// by the flow's error-banner assertion + exit 0).
-for (const [mode, leg] of [["d", "hp8b"], ["e", "hp8c"]]) {
-  const p9 = gets(mode, "hp-part9")
-  if (p9.length >= 1) ok(`${leg}: part9 fetched (${p9.length} GET(s), mode ${mode})`)
-  else fail(`${leg}: no part9 GET logged in mode ${mode}`)
+// hp9/hp11: the grouped sessions were fetched with bounded pages.
+for (const sid of ["hp-grouped", "hp-grouped-deep"]) {
+  const rows = gets("a", sid)
+  if (rows.length >= 1) ok(`${sid}: ${rows.length} bounded GET(s)`)
+  else fail(`${sid}: no GETs logged`)
 }
 // No unbounded fetches anywhere: every message GET carried a limit.
-for (const mode of ["a", "a2", "b", "c", "d", "e"]) {
+for (const mode of ["a", "f"]) {
   const noLimit = requests(mode).filter((r) => r.error === "no-limit")
   if (noLimit.length > 0) fail(`mode ${mode}: ${noLimit.length} no-limit message GET(s)`)
 }

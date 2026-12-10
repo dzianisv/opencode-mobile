@@ -1,0 +1,141 @@
+appId: cc.agentlabs.opencode
+name: HP9 (Stage 6 variant) - compact grouped mode, 25MiB tool part, expand + Load full
+---
+# Stage 6 variant A: grouped display (#320) with a huge part. Fresh
+# install defaults to compact; the grouped message has 3 tool parts +
+# reasoning (count >= 3), so it must render as one collapsed activity
+# group with NO tool card mounted, then expand + Load full must hydrate
+# the 25 MiB part within bounds (graded by assert-hugepart.mjs).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "telemetry-consent-card"
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible:
+            id: "telemetry-consent-card"
+          timeout: 60000
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      text: "HP Grouped Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Grouped Session"
+# Collapsed group: the summary row renders; the huge tool card (and its
+# truncation footer) must NOT be mounted while collapsed.
+- extendedWaitUntil:
+    visible:
+      id: "activity-group-row"
+    timeout: 120000
+- takeScreenshot: hp9-grouped-collapsed
+- assertNotVisible:
+    id: "part-truncated-hp-grouped-tGHUGE"
+- assertNotVisible:
+    text: ".*HP-GROUP-TOOL-BEGIN.*"
+# Expand the group: bounded tool cards mount, huge part shows its
+# truncation footer.
+- tapOn:
+    id: "activity-group-row"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-grouped-tGHUGE"
+    timeout: 120000
+- assertVisible:
+    text: ".*Output truncated.*"
+- tapOn:
+    text: ".*HP grouped huge bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-GROUP-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-GROUP-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp9-grouped-expanded
+# Load full inside the group: target-mode hydration must commit
+# (retained-size marker in the detail becomes 4.0 MiB) and BEGIN/END
+# stay reachable.
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-grouped-tGHUGE"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-grouped-tGHUGE"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: "part-load-full-hp-grouped-tGHUGE"
+    timeout: 60000
+- tapOn:
+    id: "part-load-full-hp-grouped-tGHUGE"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-grouped-tGHUGE"
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*4\\.0 MiB.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-GROUP-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp9-grouped-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back
