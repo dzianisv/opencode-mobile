@@ -65,6 +65,7 @@ function fillerParas(chars) {
 
 const sessions = new Map()
 const messagesBySession = new Map()
+let v1f1TargetServes = 0
 const log = []
 let seq = 0
 const pad = (i) => String(i).padStart(4, "0")
@@ -310,7 +311,7 @@ seed("hp-v1f1", "HP V1F1 Session", () => {
         type: "tool",
         tool: "bash",
         callID: "hp-v1f1-cTARGET",
-        state: { status: "completed", title: "HP v1f1 bash", input: { command: "cat /dev/big" }, output: "HP-V1F1-TOOL-BEGIN\n" + filler(25 * MiB, "v1f1") + "\nHP-V1F1-TOOL-END" },
+        state: { status: "completed", title: "HP v1f1 bash", input: { command: "cat /dev/big" }, output: "HP-V1F1-TOOL-BEGIN-V1\n" + filler(25 * MiB, "v1f1") + "\nHP-V1F1-TOOL-END-V1" },
       },
     ],
   })
@@ -673,6 +674,19 @@ const server = http.createServer((req, res) => {
     const bytes = sendBody(res, 200, rowsJson(out), headers, true)
     logReq({ route: "v1", sessionID: sid, limit, before: url.searchParams.get("before") ? "yes" : "no", status: 200, responseBytes: bytes, count: out.length, firstId: out[0]?.info.id ?? null, lastId: out[out.length - 1]?.info.id ?? null })
     maybeTriggerSse(sid)
+    // Stage 6 commit discriminator (hp10): after the containing page
+    // has been served once (traversal), swap the target output to the
+    // V2 markers. A Load-full scan then fetches V2; V2 markers in the
+    // UI prove the hydration commit replaced the part, V1 markers
+    // prove it did not — independent of the retained-size marker.
+    if (sid === "hp-v1f1" && out.some((m) => m.info.id === "hp-v1f1-mTARGET")) {
+      v1f1TargetServes += 1
+      if (v1f1TargetServes >= 1) {
+        const target = messagesBySession.get(sid).find((m) => m.info.id === "hp-v1f1-mTARGET")
+        target.parts[1].state.output = "HP-V1F1-TOOL-BEGIN-V2\n" + filler(25 * MiB, "v1f1") + "\nHP-V1F1-TOOL-END-V2"
+        rowJsonCache.delete("hp-v1f1-mTARGET")
+      }
+    }
     return
   }
   if (method === "POST") {

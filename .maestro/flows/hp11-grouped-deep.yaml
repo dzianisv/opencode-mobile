@@ -80,10 +80,35 @@ name: HP11 (Stage 6 variant) - depth-40 nested input in grouped mode, 12MiB outp
     timeout: 60000
 - tapOn:
     id: "part-load-full-hp-grouped-deep-tGHUGE"
+# Tap guard (run 48555077959: tap toggled the card, no scan started;
+# request log showed a single GET). Second tap dedupes via the
+# hydrating guard or re-scans to the same content.
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    id: "part-load-full-hp-grouped-deep-tGHUGE"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-grouped-deep-tGHUGE"
     timeout: 180000
+# Re-expand if the commit re-layout remounted the card collapsed.
+- runFlow:
+    when:
+      notVisible:
+        text: ".*HP-DEEP-TOOL-BEGIN.*"
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*HP deep grouped tool.*"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - tapOn:
+          text: ".*HP deep grouped tool.*"
+          optional: true
 - scrollUntilVisible:
     element:
       text: ".*4\\.0 MiB.*"

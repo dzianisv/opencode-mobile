@@ -89,7 +89,7 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
 # hard END assertion runs after hydration below.
 - scrollUntilVisible:
     element:
-      text: ".*HP-V1F1-TOOL-END.*"
+      text: ".*HP-V1F1-TOOL-END-V1.*"
     direction: DOWN
     speed: 20
     visibilityPercentage: 50
@@ -97,7 +97,7 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     optional: true
 - scrollUntilVisible:
     element:
-      text: ".*HP-V1F1-TOOL-BEGIN.*"
+      text: ".*HP-V1F1-TOOL-BEGIN-V1.*"
     direction: UP
     speed: 20
     visibilityPercentage: 50
@@ -139,6 +139,15 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     timeout: 60000
 - tapOn:
     id: "part-load-full-hp-v1f1-tTARGET"
+# Tap guard (hp11 run 48555077959: a tap that toggles the card
+# instead of pressing the inner Load-full touchable starts no scan).
+# A second tap is harmless: the hydrating guard dedupes an in-flight
+# scan, and a landed commit re-scans to the same V2 content.
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    id: "part-load-full-hp-v1f1-tTARGET"
+    optional: true
 # Commit proof: after the scan crosses 64 MiB on the containing page,
 # hydration commits and the detail marker shows the 4.0 MiB retained
 # target window. A vetoed containing page (pre-F1) leaves the 256 KiB
@@ -194,58 +203,39 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
 - runFlow:
     when:
       notVisible:
-        text: ".*HP-V1F1-TOOL-BEGIN.*"
+        text: ".*HP-V1F1-TOOL-BEGIN-V.*"
     commands:
       - tapOn:
           text: ".*HP v1f1 bash.*"
-- scrollUntilVisible:
-    element:
-      text: ".*HP-V1F1-TOOL-BEGIN.*"
-    direction: DOWN
-    speed: 20
-    visibilityPercentage: 50
-    timeout: 300000
-- takeScreenshot: hp10-v1f1-postload-begin
-# Diagnostic seeks (runs 48538951885/48546833898: marker seek timed
-# out with the card expanded and BEGIN visible). Record which
-# retained-size marker the detail actually shows: 256 KiB = commit
-# did not land; 4.0 MiB = target window retained. Optional seeks
-# log COMPLETED/WARNED either way; the hard 4.0 MiB seek below is
-# the assertion.
-- scrollUntilVisible:
-    element:
-      text: ".*256 KiB.*"
-    direction: DOWN
-    speed: 20
-    visibilityPercentage: 50
-    timeout: 60000
-    optional: true
-- takeScreenshot: hp10-v1f1-postload-marker256
-- scrollUntilVisible:
-    element:
-      text: ".*HP-V1F1-TOOL-BEGIN.*"
-    direction: UP
-    speed: 20
-    visibilityPercentage: 50
+# Commit discriminator: the mock swaps the target output to V2
+# markers after the traversal serve, so only a landed hydration
+# commit can show V2 in the UI (run 48555077959: scan ran, retained
+# marker stayed 256 KiB). V2-BEGIN visible = commit replaced the
+# part; the 4.0 MiB seek then grades target-mode retention.
+- repeat:
+    times: 3
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V1F1-TOOL-BEGIN-V2.*"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V1F1-TOOL-BEGIN-V2.*"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-V1F1-TOOL-BEGIN-V2.*"
     timeout: 120000
-    optional: true
-- scrollUntilVisible:
-    element:
-      text: ".*4\\.0 MiB.*"
-    direction: DOWN
-    speed: 20
-    visibilityPercentage: 50
-    timeout: 120000
-    optional: true
-- takeScreenshot: hp10-v1f1-postload-marker4
-- scrollUntilVisible:
-    element:
-      text: ".*HP-V1F1-TOOL-BEGIN.*"
-    direction: UP
-    speed: 20
-    visibilityPercentage: 50
-    timeout: 120000
-    optional: true
+- takeScreenshot: hp10-v1f1-postload-v2
 - scrollUntilVisible:
     element:
       text: ".*4\\.0 MiB.*"
@@ -255,7 +245,7 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     timeout: 300000
 - scrollUntilVisible:
     element:
-      text: ".*HP-V1F1-TOOL-END.*"
+      text: ".*HP-V1F1-TOOL-END-V2.*"
     direction: DOWN
     speed: 20
     visibilityPercentage: 50
