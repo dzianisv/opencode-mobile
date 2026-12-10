@@ -116,7 +116,7 @@ kill $LOGCAT_PID 2>/dev/null || true
 if [ -n "$MOCK_PID" ]; then kill "$MOCK_PID" 2>/dev/null || true; fi
 cp "$DIAG/logcat-stream.txt" "$DIAG/logcat.txt" 2>/dev/null || adb logcat -d > "$DIAG/logcat.txt" 2>&1 || true
 adb shell ls -la /data/tombstones/ > "$DIAG/tombstones.txt" 2>&1 || true
-cp ~/.maestro/tests/*/screenshot*.png artifacts/screenshots/ 2>/dev/null || true
+find ~/.maestro/tests -name "*.png" -exec cp {} artifacts/screenshots/ \; 2>/dev/null || true
 ls -la artifacts/screenshots artifacts/diag | head -40
 
 node scripts/assert-hugepart.mjs | tee "$DIAG/assert-summary.txt"

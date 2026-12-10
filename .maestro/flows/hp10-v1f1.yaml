@@ -205,6 +205,47 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     speed: 20
     visibilityPercentage: 50
     timeout: 300000
+- takeScreenshot: hp10-v1f1-postload-begin
+# Diagnostic seeks (runs 48538951885/48546833898: marker seek timed
+# out with the card expanded and BEGIN visible). Record which
+# retained-size marker the detail actually shows: 256 KiB = commit
+# did not land; 4.0 MiB = target window retained. Optional seeks
+# log COMPLETED/WARNED either way; the hard 4.0 MiB seek below is
+# the assertion.
+- scrollUntilVisible:
+    element:
+      text: ".*256 KiB.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 60000
+    optional: true
+- takeScreenshot: hp10-v1f1-postload-marker256
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 120000
+    optional: true
+- scrollUntilVisible:
+    element:
+      text: ".*4\\.0 MiB.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 120000
+    optional: true
+- takeScreenshot: hp10-v1f1-postload-marker4
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 120000
+    optional: true
 - scrollUntilVisible:
     element:
       text: ".*4\\.0 MiB.*"
