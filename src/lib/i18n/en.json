@@ -11,11 +11,34 @@
   },
   "settings": {
     "sections": {
+      "chat": "Chat",
       "security": "Security",
       "notifications": "Notifications",
+      "display": "Display",
       "privacy": "Privacy",
       "about": "About",
       "appearance": "Appearance"
+    },
+    "chat": {
+      "display": {
+        "label": "Chat display",
+        "description": "How tool activity appears in sessions",
+        "footer": "Applies to all sessions. Session data is never changed — display only.",
+        "modes": {
+          "full": {
+            "label": "Full Activity",
+            "description": "Every tool call as its own card, as today"
+          },
+          "compact": {
+            "label": "Compact",
+            "description": "Tool calls grouped into one collapsible row"
+          },
+          "messages": {
+            "label": "Messages Only",
+            "description": "Only messages; activity behind one chip"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -34,6 +57,12 @@
     },
     "notifications": {
       "disabledNotice": "Notifications are disabled at the system level. Enable them in Settings to receive alerts."
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "Message timestamps",
+        "description": "Show the date and time each message was sent"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -100,6 +129,11 @@
       "dismiss": "Dismiss",
       "errorNextAction": "Check the server connection, then resend."
     },
+    "displayHint": {
+      "message": "New: chat display modes — Tool activity can now fold into one row, so long tasks stay readable. Your current view stays Full until you switch.",
+      "tryCompact": "Try Compact",
+      "keepFull": "Keep Full"
+    },
     "nav": {
       "previous": "Previous",
       "next": "Next",
@@ -162,7 +196,21 @@
       "imageFailedMessage": "One or more images could not be processed. Please try a different photo.",
       "speechErrorTitle": "Voice input failed",
       "speechErrorMessage": "Could not use voice input. Check your microphone permission and try again."
-    }
+    },
+    "partTruncated": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partTruncatedCopy": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partStub": "Not loaded — original {{size}}.",
+    "loadFull": "Load full",
+    "loadPart": "Load part",
+    "imageTooLarge": "Image too large to show ({{size}})",
+    "historyLimitServer": "Older history can't be loaded — the server window is too large.",
+    "historyLimitRows": "Older history was trimmed to keep the app responsive.",
+    "revertTooLarge": "This message is too large to edit — it was not fully loaded.",
+    "showMore": "Show more",
+    "toolOutputTruncated": "Output truncated — original {{size}}.",
+    "partsDropped": "{{count}} parts of this message were not loaded.",
+    "couldntLoadPart": "Couldn't load this part. It may no longer be available.",
+    "sheetTruncated": "Truncated — the rest of this message was not loaded."
   },
   "connection": {
     "shared": {
@@ -447,6 +495,26 @@
       "patternOnly": "Pattern: {{pattern}}",
       "patternWithPath": "Pattern: {{pattern}} in {{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 action",
+      "actions": "{{count}} actions",
+      "actionsSoFar": "{{count}} actions so far",
+      "editOne": "1 edit",
+      "edits": "{{count}} edits",
+      "commandOne": "1 command",
+      "commands": "{{count}} commands",
+      "readOne": "1 read",
+      "reads": "{{count}} reads",
+      "thinking": "thinking",
+      "failed": "{{count}} failed",
+      "moreFailures": "+{{count}} more",
+      "failureExit": "{{title}} — exit code {{code}}",
+      "failedTitle": "{{title}} failed",
+      "tapToExpand": "Tap to expand",
+      "working": "Working…",
+      "showMore": "Show more",
+      "showMoreTools": "Show more tool calls ({{count}} more)"
+    },
     "sessionInfo": {
       "noUsageData": "No usage data yet",
       "loading": "Loading...",
@@ -500,6 +568,10 @@
     "body": "Version {{version}} is out. You're on {{current}}.",
     "action": "Get it",
     "dismiss": "Not now",
-    "upToDate": "Up to date"
+    "upToDate": "Up to date",
+    "playAvailable": "New version rolling out",
+    "playBody": "Version {{version}} is rolling out in stages. Play will offer it when it reaches your account. You're on {{current}}.",
+    "playAction": "Check Play",
+    "playRollingOut": "rolling out in stages"
   }
 }

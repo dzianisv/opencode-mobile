@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
 import { useAppTheme } from "../../src/hooks/useAppTheme"
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
 import {
   View,
   Text,
@@ -47,8 +47,10 @@ import { useEvents, refreshPending } from "../../src/stores/events"
 import { useConnections } from "../../src/stores/connections"
 import { useAuth } from "../../src/stores/auth"
 import { useCatalog } from "../../src/stores/catalog"
+import { useSettings } from "../../src/stores/settings"
 import { useSpeech } from "../../src/lib/speech"
 import { messagePartsToSelectableText } from "../../src/lib/message-text"
+import { boundForDisplay, chunkText } from "../../src/lib/text-bounds"
 import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
@@ -57,6 +59,9 @@ import {
   buildMessageRows,
   indexAtOffset,
   layoutForIndex,
+  loadOlderDistTrigger,
+  isOldestRowViewable,
+  edgeIntentNext,
   recordMeasuredHeight,
   type MessageRow,
 } from "../../src/lib/list-layout"
@@ -66,8 +71,10 @@ import {
   keyboardPadding,
   keyboardVerticalOffset,
 } from "../../src/lib/keyboard-offset"
-import { composerMaxHeight } from "../../src/lib/session-layout"
+import { composerMaxHeight, estimateMessageRowHeightPx } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
+import { resolveLocale } from "../../src/lib/i18n/locale-resolve"
+import { deviceLocaleTags } from "../../src/lib/i18n/config"
 
 // --- Builtin slash commands ---
 const BUILTIN_COMMANDS: SlashCommand[] = [
@@ -129,6 +136,12 @@ export default function SessionScreen() {
   const { isDark, isAmoled } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
+  const { locale, showMessageTimestamps } = useSettings()
+  // Timestamps follow the resolved app locale (same resolution the UI
+  // catalogs use), not the raw device locale: under "system" an unsupported
+  // device tag (fr-FR) or a regional variant (zh-TW, en-GB) must format in
+  // the catalog locale the UI actually renders in.
+  const timestampLocale = resolveLocale(locale, deviceLocaleTags())
 
   const flatListRef = useRef<FlatList<Row>>(null)
   const modelSheetRef = useRef<BottomSheet>(null)
@@ -136,6 +149,25 @@ export default function SessionScreen() {
   const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [showInfo, setShowInfo] = useState(false)
+
+  // Chat display mode (issue #320): the mode is a global setting; group
+  // expansion lives here in a set keyed by message id so it survives
+  // FlatList cell recycling while scrolling and resets on app restart.
+  // Collapsed is always the initial state in Compact/Messages Only.
+  const chatDisplayMode = useSettings((state) => state.chatDisplayMode)
+  const chatDisplayHintSeen = useSettings((state) => state.chatDisplayHintSeen)
+  const settingsLoaded = useSettings((state) => state.loaded)
+  const setChatDisplayMode = useSettings((state) => state.setChatDisplayMode)
+  const dismissChatDisplayHint = useSettings((state) => state.dismissChatDisplayHint)
+  const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleActivity = useCallback((messageID: string) => {
+    setExpandedActivity((prev) => {
+      const next = new Set(prev)
+      if (next.has(messageID)) next.delete(messageID)
+      else next.add(messageID)
+      return next
+    })
+  }, [])
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [keyboardHeight, setKeyboardHeight] = useState(() => Keyboard.metrics()?.height ?? 0)
   const [keyboardY, setKeyboardY] = useState<number | null>(null)
@@ -179,6 +211,9 @@ export default function SessionScreen() {
   const isLoading = useSessions((s) => s.isLoading)
   const loadingMore = useSessions((s) => s.loadingMore)
   const hasMore = useSessions((s) => s.hasMore)
+  const droppedParts = useSessions((s) => s.droppedParts)
+  const historyLimited = useSessions((s) => s.historyLimited)
+  const couldntLoad = useSessions((s) => s.couldntLoad)
   const error = useSessions((s) => s.error)
   const selectSession = useSessions((s) => s.selectSession)
   const sendMessage = useSessions((s) => s.sendMessage)
@@ -259,6 +294,48 @@ export default function SessionScreen() {
   // compensation above: refs, not state, so scroll frames never
   // re-render the screen.
   const scrollOffsetRef = useRef(0)
+  const nearEndRef = useRef(false)
+  // Live list metrics for the parked-edge load-older recovery (#331):
+  // content size and viewport height tracked outside scroll events
+  // (onContentSizeChange / onLayout are not throttled), so the chain
+  // trigger can compute distance-to-end on a timer even when the
+  // trailing scroll event was throttled away at the pinned edge.
+  const contentSizeRef = useRef(0)
+  const viewportHeightRef = useRef(0)
+  // Event-consistent distance-to-end (from the last scroll event's own
+  // metrics) and native viewability of the oldest row. Content-size
+  // arithmetic across separately-updated refs overstates the distance
+  // by the cumulative row-height estimate error (run 47966596556:
+  // measured dist=8095px at the pinned edge), which starved every
+  // distance band; viewability is native-measured and cannot drift.
+  const distToEndRef = useRef(Number.POSITIVE_INFINITY)
+  // Last user-driven scroll event time: insert-jump compensation must
+  // not fight an active user scroll (see compensation effect).
+  const lastUserScrollAtRef = useRef(0)
+  const oldestViewableRef = useRef(false)
+  const messageCountRef = useRef(0)
+  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 1 })
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
+      oldestViewableRef.current = isOldestRowViewable(
+        viewableItems.map((v) => v.index ?? -1),
+        messageCountRef.current,
+      )
+    },
+  )
+  const parkedOffsetRef = useRef(0)
+  const parkedTicksRef = useRef(0)
+  // Edge intent (#331 hp7b, run 48050495239): once an edge trigger
+  // engages, paging intent holds across prepends (a fallback prepend
+  // adds ~66 viewports, so distance bands alone stall the chain
+  // until full re-traversal). Anchor = offset at engagement; intent
+  // clears when the reader scrolls back toward newer past the
+  // deadband, when older pages run out, or when interval retries
+  // stop producing growth (refused/stalled load).
+  const edgeIntentRef = useRef(false)
+  const edgeIntentAnchorRef = useRef(0)
+  const edgeIntentStallRef = useRef(0)
+  const edgeIntentLengthRef = useRef(-1)
 
   // Stable list metrics (#262, see src/lib/list-layout.ts): row wrappers
   // keep identity per message id across streamed tokens, measured heights
@@ -360,9 +437,16 @@ export default function SessionScreen() {
   // unmounted and index-shifted cells deterministic instead of estimate-
   // and jitter-driven, so the window update bails instead of nesting.
   const layoutIds = useMemo(() => messageData.map((row) => row.message.id), [messageData])
+  // Per-row content-derived height estimates for unmeasured rows
+  // (#331): a capped huge bubble estimated at the constant fallback
+  // jumps the content size by its full height on first measurement.
+  const rowEstimates = useMemo(
+    () => new Map(messageData.map((row) => [row.message.id, estimateMessageRowHeightPx(row.message, row.parts)])),
+    [messageData],
+  )
   const layoutTable = useMemo(
-    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING),
-    [layoutIds, layoutVersion, heightCache],
+    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING, undefined, rowEstimates),
+    [layoutIds, layoutVersion, heightCache, rowEstimates],
   )
   const getItemLayout = useCallback(
     (_data: ArrayLike<Row> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
@@ -389,6 +473,22 @@ export default function SessionScreen() {
     if (!prev || !anchorRef.current) return
     if (nav.target) return
     if (isAtBottom(scrollOffsetRef.current)) return
+    // Never fight an active user scroll: measurement refinements
+    // (estimate -> actual) of rows above the anchor shrink the
+    // anchor's table offset on every fast-scroll batch, and
+    // compensating each batch pulls the offset back by the swipe's
+    // own progress — the list freezes short of the older edge
+    // (hp5/hp7b, run 47991072663: offset pinned 6021px from the end
+    // for 30 min under continuous swipes). While the user is
+    // scrolling the native offset is user-owned; re-anchor at the
+    // current offset so the next stationary compensation (insertion
+    // / streaming growth) measures from here.
+    if (Date.now() - lastUserScrollAtRef.current < 600) {
+      const index = indexAtOffset(layoutTable, scrollOffsetRef.current)
+      const id = layoutIds[index]
+      if (id) anchorRef.current = { id, offset: layoutTable.offsets[index] }
+      return
+    }
     const delta = anchorOffsetDelta(prev.ids, prev.table, layoutIds, layoutTable, anchorRef.current.id)
     if (delta === null) {
       // Anchor row was deleted: re-anchor at the current offset and let
@@ -525,7 +625,12 @@ export default function SessionScreen() {
 
   const applyRevertResult = useCallback((result: Awaited<ReturnType<typeof revertToMessage>>) => {
     if (!result.ok) {
-      if (result.reason === "unsupported") {
+      if (result.reason === "too-large") {
+        // Byte-bound guard (#331 §2.6): the server-side revert stands,
+        // but the composer is left untouched — prefilling a truncated
+        // prefix would silently lose the unloaded content on resend.
+        Alert.alert(t("session.alerts.editFailedTitle"), t("session.revertTooLarge"))
+      } else if (result.reason === "unsupported") {
         Alert.alert(t("session.alerts.notSupportedTitle"), t("session.alerts.notSupportedMessage"))
       } else if (result.reason === "auth") {
         Alert.alert(t("session.alerts.revertAuthFailedTitle"), t("session.alerts.revertAuthFailedMessage"))
@@ -553,16 +658,26 @@ export default function SessionScreen() {
   // just text parts. Stable so MessageBubble's memo comparator can bail early.
   const openSelectTextSheet = useCallback(
     (messageID: string) => {
-      const messageParts = useSessions.getState().parts[messageID] || []
+      const state = useSessions.getState()
+      const messageParts = state.parts[messageID] || []
       setTextSheet(
-        messagePartsToSelectableText(messageParts, {
-          thinking: t("session.sheet.thinking"),
-          tool: t("session.sheet.tool"),
-          input: t("session.sheet.input"),
-          result: t("session.sheet.result"),
-          error: t("session.sheet.error"),
-          file: t("session.sheet.file"),
-        }),
+        messagePartsToSelectableText(
+          messageParts,
+          {
+            thinking: t("session.sheet.thinking"),
+            tool: t("session.sheet.tool"),
+            input: t("session.sheet.input"),
+            result: t("session.sheet.result"),
+            error: t("session.sheet.error"),
+            file: t("session.sheet.file"),
+            truncated: (size) => t("session.partTruncatedCopy", { size }),
+            stub: (size) => t("session.partStub", { size }),
+            fileTooLarge: (size) => t("session.imageTooLarge", { size }),
+            partsDropped: (count) => t("session.partsDropped", { count }),
+            sheetTruncated: t("session.sheetTruncated"),
+          },
+          state.droppedParts[messageID] ?? 0,
+        ),
       )
     },
     [t],
@@ -861,6 +976,21 @@ export default function SessionScreen() {
     }
   }
 
+  // Debounce: onEndReached can fire multiple times during a single scroll gesture
+  const loadingTriggered = useRef(false)
+  const handleLoadMore = useCallback(() => {
+    nearEndRef.current = true
+    if (hasMore && !loadingMore && !loadingTriggered.current) {
+      loadingTriggered.current = true
+      loadOlderMessages()
+    }
+  }, [hasMore, loadingMore, loadOlderMessages])
+
+  // Reset trigger when loading finishes
+  useEffect(() => {
+    if (!loadingMore) loadingTriggered.current = false
+  }, [loadingMore])
+
   // In inverted mode, offset 0 = bottom (newest message). The live
   // offset lives in scrollOffsetRef (declared with the nav refs above):
   // the auto-scroll effect needs the current position without taking
@@ -868,8 +998,51 @@ export default function SessionScreen() {
   // frame.
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, layoutMeasurement } = event.nativeEvent
+      const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent
       scrollOffsetRef.current = contentOffset.y
+      contentSizeRef.current = contentSize.height
+      viewportHeightRef.current = layoutMeasurement.height
+      distToEndRef.current = contentSize.height - contentOffset.y - layoutMeasurement.height
+      // End engagement for the load-older chain, wide hysteresis:
+      // engage within 2 viewports of the end, disengage only beyond
+      // 12 viewports. A prepend grows the distance-to-end by its own
+      // height (~4 viewports per page) with no native compensation in
+      // an inverted list; the old 0.5/4 bands dropped the engagement
+      // on that growth and the chain stalled with hasMore=true
+      // (hp5/hp7b, runs 47888885355 + 47934540362: viewport parked
+      // ~3.5 viewports from the end, zero fetches for 30 min). The
+      // 24-viewport disengage keeps the latch across prepends while
+      // still releasing a reader who scrolls back to newer content.
+      const distToEnd = contentSize.height - contentOffset.y - layoutMeasurement.height
+      if (distToEnd < layoutMeasurement.height * 2) {
+        nearEndRef.current = true
+        // Scroll-driven load trigger: VirtualizedList fires
+        // onEndReached once per content length, and a prepend can
+        // consume that one firing while a load is still in flight
+        // (guard-blocked) or before engagement re-arms — after
+        // which no further scroll event re-fires it and paging
+        // stalls at the parked edge. Triggering from the scroll
+        // stream itself (same guards) makes re-engagement by
+        // scrolling sufficient to resume paging.
+        handleLoadMore()
+      } else if (distToEnd > layoutMeasurement.height * 24) nearEndRef.current = false
+      if (
+        edgeIntentRef.current &&
+        !edgeIntentNext(
+          true,
+          false,
+          contentOffset.y,
+          edgeIntentAnchorRef.current,
+          layoutMeasurement.height,
+          true,
+        )
+      ) {
+        edgeIntentRef.current = false
+        edgeIntentStallRef.current = 0
+      }
+      if (nav.expected === undefined || Math.abs(nav.expected - contentOffset.y) > 1) {
+        lastUserScrollAtRef.current = Date.now()
+      }
       nav.observe(contentOffset.y, layoutMeasurement.height)
       // The strip and auto-follow share one threshold
       // (AT_BOTTOM_THRESHOLD_PX inside shouldShowScrollButton) — the strip
@@ -898,7 +1071,7 @@ export default function SessionScreen() {
       // through scheduleSeek's RAF), not from a polling timer.
       if (nav.target) scheduleSeek()
     },
-    [nav, dispatchNavIndex, scheduleSeek],
+    [nav, dispatchNavIndex, scheduleSeek, handleLoadMore],
   )
 
   const moveMessage = (direction: 1 | -1) => {
@@ -939,28 +1112,169 @@ export default function SessionScreen() {
     dispatchNavIndex()
   }, [messageData, dispatchNavIndex])
 
-  // Debounce: onEndReached can fire multiple times during a single scroll gesture
-  const loadingTriggered = useRef(false)
-  const handleLoadMore = useCallback(() => {
-    if (hasMore && !loadingMore && !loadingTriggered.current) {
-      loadingTriggered.current = true
+  // Load-older chaining (#331): onEndReached fires once per content
+  // length, and a prepend can leave the viewport parked at the end
+  // with no further scroll event to refire it (the list does not move
+  // when already at its edge), stalling history paging mid-way. While
+  // the reader stays near the end, chain the next page whenever a
+  // load actually grew the list; a failed load (no growth) does not
+  // rechain, and scrolling away from the end stops the chain. Nearness
+  // is read from live metrics as well as the engagement flag: the
+  // flag can be lost to a disengaging scroll sample during a prepend
+  // or fling (hp5/hp7b), while the metrics still show the reader at
+  // the edge.
+  const chainedCountRef = useRef(-1)
+  useEffect(() => {
+    if (!hasMore || loadingMore) return
+    const distToEnd = distToEndRef.current
+    // stableTicks=2 (the parked band): this effect only rechains on
+    // actual growth, and growth means the reader was at the edge when
+    // the load fired — post-prepend distance is the prepend height,
+    // which must not stall the chain (fallback window growth prepends
+    // ~6 viewports per step). Scrolling away grows the distance past
+    // the band and stops the chain.
+    const engaged =
+      nearEndRef.current ||
+      oldestViewableRef.current ||
+      loadOlderDistTrigger(distToEnd, viewportHeightRef.current, 2, scrollOffsetRef.current)
+    if (engaged) {
+      edgeIntentRef.current = true
+      edgeIntentAnchorRef.current = scrollOffsetRef.current
+      edgeIntentStallRef.current = 0
+    }
+    if (
+      !edgeIntentNext(
+        edgeIntentRef.current,
+        engaged,
+        scrollOffsetRef.current,
+        edgeIntentAnchorRef.current,
+        viewportHeightRef.current,
+        hasMore,
+      )
+    )
+      return
+    if (messageData.length === chainedCountRef.current) return
+    chainedCountRef.current = messageData.length
+    edgeIntentLengthRef.current = messageData.length
+    edgeIntentStallRef.current = 0
+    if (engaged) {
+      loadOlderMessages()
+      return
+    }
+    // Intent-only chaining is paced (#331 hp1, run 48114941906):
+    // firing the next fetch the instant a prepend lands overlaps
+    // its parse + retention pass with rendering the prepended
+    // cells, and the burst composition pushed native peak to
+    // 207.5 MiB (settled 171) vs 144.1 with traversal-paced
+    // chaining. A short settle delay keeps intent chaining
+    // (hp7b reaches exhaustion in ~160 steps) without stacking
+    // transients; intent is re-checked at fire time.
+    let timer: ReturnType<typeof setTimeout>
+    const attempt = () => {
+      if (
+        !edgeIntentNext(
+          edgeIntentRef.current,
+          false,
+          scrollOffsetRef.current,
+          edgeIntentAnchorRef.current,
+          viewportHeightRef.current,
+          true,
+        )
+      )
+        return
+      // Pause intent fetching while the reader is actively
+      // scrolling (#331 hp1, runs 48114941906/48142580329):
+      // intent prepends landing mid-fling stack parse +
+      // retention + layout-table rebuilds on top of traversal
+      // rendering (native peak 213 MiB vs 118-144 pre-intent).
+      // Fetch when the scroll settles; engaged-at-edge fires
+      // stay immediate.
+      if (Date.now() - lastUserScrollAtRef.current < 1000) {
+        timer = setTimeout(attempt, 800)
+        return
+      }
       loadOlderMessages()
     }
-  }, [hasMore, loadingMore, loadOlderMessages])
+    timer = setTimeout(attempt, 800)
+    return () => clearTimeout(timer)
+  }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
-  // Reset trigger when loading finishes
   useEffect(() => {
-    if (!loadingMore) loadingTriggered.current = false
-  }, [loadingMore])
+    messageCountRef.current = messageData.length
+  }, [messageData.length])
+
+  // Parked-at-edge re-trigger: a discarded load (anchor moved under
+  // the flight) leaves the list length unchanged, so neither the
+  // chain effect nor onEndReached refires, and at the pinned edge no
+  // scroll events arrive to re-trigger either — paging would stall
+  // with older pages still on the server. Re-attempt periodically
+  // while the reader is engaged OR the live metrics place them at
+  // the edge (loadOlderDistTrigger, incl. parked-offset detection
+  // for a lost trailing scroll event); the store's single-flight +
+  // loading guards make redundant calls no-ops.
+  useEffect(() => {
+    if (!hasMore) return
+    const timer = setInterval(() => {
+      // No loadingMore guard here: the store single-flights healthy
+      // calls and its stuck-flight watchdog needs the call to arrive
+      // to abandon a wedged flight.
+      const offset = scrollOffsetRef.current
+      if (Math.abs(offset - parkedOffsetRef.current) <= 1) parkedTicksRef.current++
+      else {
+        parkedOffsetRef.current = offset
+        parkedTicksRef.current = 0
+      }
+      const distToEnd = distToEndRef.current
+      const engaged =
+        nearEndRef.current ||
+        oldestViewableRef.current ||
+        loadOlderDistTrigger(distToEnd, viewportHeightRef.current, parkedTicksRef.current, offset)
+      if (engaged) {
+        edgeIntentRef.current = true
+        edgeIntentAnchorRef.current = offset
+        edgeIntentStallRef.current = 0
+      }
+      // Intent retries stop when they stop producing growth (refused
+      // fallback estimate, wedged flight): two growth-free interval
+      // fires clear intent; the growth-keyed chain effect remains
+      // the primary driver while loads land.
+      if (edgeIntentRef.current && messageCountRef.current !== edgeIntentLengthRef.current) {
+        edgeIntentLengthRef.current = messageCountRef.current
+        edgeIntentStallRef.current = 0
+      }
+      const intentFire =
+        edgeIntentNext(
+          edgeIntentRef.current,
+          engaged,
+          offset,
+          edgeIntentAnchorRef.current,
+          viewportHeightRef.current,
+          true,
+        ) &&
+        edgeIntentStallRef.current < 2 &&
+        Date.now() - lastUserScrollAtRef.current >= 1000
+      const fire = engaged || intentFire
+      if (fire && !engaged) edgeIntentStallRef.current++
+      if (fire) {
+        loadOlderMessages()
+      }
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [hasMore, loadingMore, loadOlderMessages])
 
   // Stable FlatList callbacks (#262): inline props change identity every
   // render and re-run VirtualizedList's window update per streamed token.
   const handleListLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      viewportHeightRef.current = event.nativeEvent.layout.height
       nav.observe(nav.offset, event.nativeEvent.layout.height)
     },
     [nav],
   )
+
+  const handleContentSizeChange = useCallback((_width: number, height: number) => {
+    contentSizeRef.current = height
+  }, [])
 
   const handleScrollBeginDrag = useCallback(() => {
     // The user took over: drop any pending seek/advance and re-anchor
@@ -985,17 +1299,36 @@ export default function SessionScreen() {
     [],
   )
 
+  // Hydration actions (#331 §2.4): stable so MessageBubble's memo
+  // comparator bails on unchanged rows.
+  const loadFullPart = useCallback((messageID: string, partID: string) => {
+    void useSessions.getState().hydrateMessage(messageID, partID)
+  }, [])
+  const loadWholeMessage = useCallback((messageID: string) => {
+    void useSessions.getState().hydrateMessage(messageID)
+  }, [])
+
   const renderMessage = useCallback(
     ({ item }: { item: Row }) => (
       <MessageBubble
         message={item.message}
         parts={item.parts}
         isDark={isDark}
+        showTimestamp={showMessageTimestamps}
+        timestampLocale={timestampLocale}
         onSelectText={openSelectTextSheet}
         onEdit={startEditFlow}
+        droppedCount={droppedParts[item.message.id] ?? 0}
+        onLoadFull={loadFullPart}
+        onLoadPart={loadFullPart}
+        onLoadMessage={loadWholeMessage}
+        couldntLoad={couldntLoad}
+        displayMode={chatDisplayMode}
+        activityExpanded={expandedActivity.has(item.message.id)}
+        onToggleActivity={toggleActivity}
       />
     ),
-    [isDark, openSelectTextSheet, startEditFlow],
+    [isDark, showMessageTimestamps, timestampLocale, openSelectTextSheet, startEditFlow, droppedParts, couldntLoad, loadFullPart, loadWholeMessage, chatDisplayMode, expandedActivity, toggleActivity],
   )
 
   // Stable footer element: identity changes only when the loading state
@@ -1007,8 +1340,17 @@ export default function SessionScreen() {
           <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />
           <Text style={[s.loadingMoreText, isDark && s.metaDark]}>{t("session.loadingOlder")}</Text>
         </View>
+      ) : historyLimited ? (
+        // History-truncation surface (#331 §4): older rows were dropped
+        // by retention or the fallback refused — say so at the top of
+        // the transcript instead of silently ending history.
+        <View style={s.loadingMore}>
+          <Text testID="history-limited" style={[s.loadingMoreText, isDark && s.metaDark]}>
+            {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
+          </Text>
+        </View>
       ) : null,
-    [loadingMore, isDark, t],
+    [loadingMore, historyLimited, isDark, t],
   )
 
   // Detect reconnecting → stable transition for the "Connected ✓" flash.
@@ -1141,7 +1483,7 @@ export default function SessionScreen() {
   // lands (the header slot then renders an invisible placeholder, #325).
   // A string dep, so the header only reconfigures when the displayed cost
   // changes — not on every streamed token.
-  const costText = useMemo(() => sessionCostText(messages ?? []), [messages])
+  const costText = useMemo(() => sessionCostText(messages ?? [], currentSession?.cost), [messages, currentSession?.cost])
 
   // Header gating (#325, Sentry OPENCODE-MOBILE-6): a native header-config
   // update must never be pushed (a) for a different session than this
@@ -1385,6 +1727,7 @@ export default function SessionScreen() {
             flatListRef.current?.scrollToEnd({ animated: true })
           }}
           onClose={() => setShowInfo(false)}
+          historyLimited={historyLimited}
         />
 
         {/* Full-screen selectable text (message action sheet -> "Select text") */}
@@ -1395,7 +1738,14 @@ export default function SessionScreen() {
             cleared by the next send. */}
         {error && (
           <View style={[s.banner, s.bannerError]}>
-            <Text style={s.bannerText}>{error}</Text>
+            {/* Bounded split rendering (issue #335): the session error
+                string is server-controlled and unbounded; chunks keep each
+                measure bounded. Copy still copies the full raw error. */}
+            {chunkText(error).map((chunk, index) => (
+              <Text key={index} style={s.bannerText}>
+                {chunk}
+              </Text>
+            ))}
             <View style={s.bannerErrorRow}>
               <Text style={[s.bannerText, s.bannerErrorNext]}>{t("session.banners.errorNextAction")}</Text>
               <View style={s.bannerErrorActions}>
@@ -1417,7 +1767,7 @@ export default function SessionScreen() {
               <Text style={s.bannerText}>{t("session.banners.reconnecting", { attempt: reconnectAttempts })}</Text>
               {lastDisconnectReason && (
                 <Text style={[s.bannerText, s.bannerSubText]} numberOfLines={2}>
-                  {t("session.banners.lastError", { error: lastDisconnectReason })}
+                  {t("session.banners.lastError", { error: boundForDisplay(lastDisconnectReason, 1000) })}
                 </Text>
               )}
             </View>
@@ -1464,6 +1814,51 @@ export default function SessionScreen() {
             and never blocks the transcript. */}
         {id ? <SubagentSection parentId={id} isDark={isDark} /> : null}
 
+        {/* One-time chat display hint (issue #320, S13): upgrading installs
+            keep Full; this banner surfaces the new modes once, on the first
+            session-screen open. Any action persists chatDisplayHintSeen, so
+            it never shows again. Fresh installs start on Compact and never
+            see it (their hint flag is already seen). */}
+        {settingsLoaded && !chatDisplayHintSeen && (
+          <View style={[s.banner, s.bannerHint]} testID="chat-display-hint">
+            <View style={s.bannerHintRow}>
+              <Text style={[s.bannerText, s.bannerHintText]}>{t("session.displayHint.message")}</Text>
+              <TouchableOpacity
+                onPress={() => void dismissChatDisplayHint()}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t("common.close")}
+                testID="chat-display-hint-dismiss"
+              >
+                <Ionicons name="close" size={18} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+            <View style={s.bannerHintActions}>
+              <TouchableOpacity
+                style={s.bannerHintPrimary}
+                onPress={() => {
+                  // Sequential persists: the hint dismissal writes after the
+                  // mode write settles, so the two SecureStore writes never
+                  // race. finally keeps the dismissal unconditional.
+                  void setChatDisplayMode("compact").finally(() => void dismissChatDisplayHint())
+                }}
+                accessibilityRole="button"
+                testID="chat-display-hint-try-compact"
+              >
+                <Text style={s.bannerHintPrimaryText}>{t("session.displayHint.tryCompact")}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={s.bannerHintSecondary}
+                onPress={() => void dismissChatDisplayHint()}
+                accessibilityRole="button"
+                testID="chat-display-hint-keep-full"
+              >
+                <Text style={s.bannerHintSecondaryText}>{t("session.displayHint.keepFull")}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {isLoading ? (
           <View style={s.loading}>
             <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
@@ -1477,6 +1872,9 @@ export default function SessionScreen() {
               CellRendererComponent={MessageCell}
               getItemLayout={getItemLayout}
               onLayout={handleListLayout}
+              onContentSizeChange={handleContentSizeChange}
+        onViewableItemsChanged={onViewableItemsChangedRef.current}
+        viewabilityConfig={viewabilityConfigRef.current}
               onScrollBeginDrag={handleScrollBeginDrag}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               keyExtractor={messageKeyExtractor}
@@ -1484,8 +1882,21 @@ export default function SessionScreen() {
               contentContainerStyle={s.messageList}
               onScroll={handleScroll}
               scrollEventThrottle={100}
+              // Bounded mount batch (issue #345): RN's default mounts 10
+              // rows per batch; with per-row views bounded (text-bounds),
+              // 5 rows keeps the worst-case mount/detach batch near
+              // 5 × MAX_INITIAL_VIEWS instead of twice that. Composed
+              // with the #331 mounted-window bound below (windowSize 7):
+              // the tighter batch (5) replaces #331's 10.
+              maxToRenderPerBatch={5}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
+              // Bounded mounted window (#331): the default 21-viewport
+              // window mounts ~200 bubbles; window updates on long
+              // transcripts then cost seconds on slow devices. Seven
+              // viewports keeps scroll smooth with a third of the
+              // mounted cells.
+              windowSize={7}
               // No maintainVisibleContentPosition (#262 round 2): its
               // pending-scroll freeze + native anchor shifts feed the
               // window-update cascade. Insert-jump compensation is the
@@ -1614,7 +2025,9 @@ export default function SessionScreen() {
             onLongPress={() => cycleAgent(-1)}
           >
             <View style={[s.agentDot, { backgroundColor: agentColor }]} />
-            <Text style={[s.agentLabel, isDark && s.textWhite]}>{agent || "build"}</Text>
+            <Text style={[s.agentLabel, isDark && s.textWhite]} numberOfLines={1}>
+              {boundForDisplay(agent || "build", 200)}
+            </Text>
             <Ionicons name="swap-horizontal-outline" size={12} color={isDark ? "#888888" : "#666666"} />
           </TouchableOpacity>
 
@@ -1625,7 +2038,7 @@ export default function SessionScreen() {
           >
             <Ionicons name="hardware-chip-outline" size={14} color={isDark ? "#888888" : "#666666"} />
             <Text style={[s.modelLabel, isDark && s.metaDark]} numberOfLines={1}>
-              {modelLabel}
+              {boundForDisplay(modelLabel, 200)}
             </Text>
           </TouchableOpacity>
 
@@ -1637,7 +2050,7 @@ export default function SessionScreen() {
             >
               <Ionicons name="flash-outline" size={14} color={variant ? "#8b5cf6" : isDark ? "#888888" : "#666666"} />
               <Text style={[s.variantLabel, isDark && s.metaDark, variant && s.variantLabelActive]} numberOfLines={1}>
-                {variant ? variant.charAt(0).toUpperCase() + variant.slice(1) : t("session.toolbar.auto")}
+                {variant ? boundForDisplay(variant.charAt(0).toUpperCase() + variant.slice(1), 200) : t("session.toolbar.auto")}
               </Text>
             </TouchableOpacity>
           )}
@@ -1676,7 +2089,9 @@ export default function SessionScreen() {
               editable={!speech.listening}
               multiline
               scrollEnabled
-              maxLength={10000}
+              // No maxLength: long prompts must not truncate (#234). The
+              // echoed message is byte-bounded by the store caps (#331);
+              // COMPOSER_MAX_LENGTH still bounds the revert-edit guard.
               testID="chat-message-input"
             />
             {/* Stop button: only when busy and no input */}
@@ -1986,4 +2401,31 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
   },
   bannerAction: { color: "#93c5fd", fontSize: 13, fontWeight: "700" },
+
+  // One-time chat display hint banner (issue #320, S13)
+  bannerHint: {
+    backgroundColor: "#4c1d95",
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 8,
+    paddingVertical: 10,
+  },
+  bannerHintRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  bannerHintText: { flex: 1, lineHeight: 18 },
+  bannerHintActions: { flexDirection: "row", gap: 8 },
+  bannerHintPrimary: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  bannerHintPrimaryText: { color: "#4c1d95", fontSize: 13, fontWeight: "700" },
+  bannerHintSecondary: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#c4b5fd",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  bannerHintSecondaryText: { color: "#ede9fe", fontSize: 13, fontWeight: "600" },
 })

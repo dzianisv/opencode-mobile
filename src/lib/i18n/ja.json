@@ -11,11 +11,34 @@
   },
   "settings": {
     "sections": {
+      "chat": "チャット",
       "security": "セキュリティ",
       "notifications": "通知",
+      "display": "表示",
       "privacy": "プライバシー",
       "about": "このアプリについて",
       "appearance": "外観"
+    },
+    "chat": {
+      "display": {
+        "label": "チャット表示",
+        "description": "セッションでのツールアクティビティの表示方法",
+        "footer": "すべてのセッションに適用されます。セッションデータは変更されません — 表示のみです。",
+        "modes": {
+          "full": {
+            "label": "フルアクティビティ",
+            "description": "各ツール呼び出しを従来どおり個別カードで表示"
+          },
+          "compact": {
+            "label": "コンパクト",
+            "description": "ツール呼び出しを折りたたみ可能な1行にグループ化"
+          },
+          "messages": {
+            "label": "メッセージのみ",
+            "description": "メッセージのみ表示。アクティビティはチップの後ろに"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -34,6 +57,12 @@
     },
     "notifications": {
       "disabledNotice": "通知がシステム設定でオフになっています。アラートを受け取るには、設定で通知をオンにしてください。"
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "メッセージの日時",
+        "description": "各メッセージの送信日時を表示します"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -100,6 +129,11 @@
       "dismiss": "閉じる",
       "errorNextAction": "サーバーとの接続を確認して、もう一度送信してください。"
     },
+    "displayHint": {
+      "message": "新機能：チャット表示モード — ツールアクティビティを1行に折りたためるようになり、長いタスクが読みやすくなります。切り替えるまで現在の表示はフルのままです。",
+      "tryCompact": "コンパクトを試す",
+      "keepFull": "フルを維持"
+    },
     "nav": {
       "previous": "前へ",
       "next": "次へ",
@@ -162,7 +196,21 @@
       "imageFailedMessage": "処理できなかった画像があります。別の写真をお試しください。",
       "speechErrorTitle": "音声入力に失敗しました",
       "speechErrorMessage": "音声入力を使用できませんでした。マイクの権限を確認して、もう一度お試しください。"
-    }
+    },
+    "partTruncated": "切り捨てられました — 元のサイズ {{size}}。このコンテンツの中間部分は読み込まれていません。",
+    "partTruncatedCopy": "切り捨てられました — 元のサイズ {{size}}。このコンテンツの中間部分は読み込まれていません。",
+    "partStub": "読み込まれていません — 元のサイズ {{size}}。",
+    "loadFull": "全体を読み込む",
+    "loadPart": "この部分を読み込む",
+    "imageTooLarge": "画像が大きすぎて表示できません ({{size}})",
+    "historyLimitServer": "古い履歴を読み込めません — サーバーのウィンドウが大きすぎます。",
+    "historyLimitRows": "アプリの応答性を保つため、古い履歴が切り捨てられました。",
+    "revertTooLarge": "このメッセージは大きすぎて編集できません — 完全には読み込まれていません。",
+    "showMore": "さらに表示",
+    "toolOutputTruncated": "出力が切り捨てられました — 元のサイズ {{size}}。",
+    "partsDropped": "このメッセージの {{count}} 件の部分が読み込まれていません。",
+    "couldntLoadPart": "この部分を読み込めませんでした。もう利用できない可能性があります。",
+    "sheetTruncated": "切り捨てられました — このメッセージの残りは読み込まれていません。"
   },
   "connection": {
     "shared": {
@@ -447,6 +495,26 @@
       "patternOnly": "パターン：{{pattern}}",
       "patternWithPath": "パターン：{{pattern}}、パス：{{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 件のアクション",
+      "actions": "{{count}} 件のアクション",
+      "actionsSoFar": "これまでに {{count}} 件のアクション",
+      "editOne": "1 件の編集",
+      "edits": "{{count}} 件の編集",
+      "commandOne": "1 件のコマンド",
+      "commands": "{{count}} 件のコマンド",
+      "readOne": "1 件の読み取り",
+      "reads": "{{count}} 件の読み取り",
+      "thinking": "思考",
+      "failed": "{{count}} 件失敗",
+      "moreFailures": "他 {{count}} 件",
+      "failureExit": "{{title}} — 終了コード {{code}}",
+      "failedTitle": "{{title}} が失敗しました",
+      "tapToExpand": "タップして展開",
+      "working": "作業中…",
+      "showMore": "もっと表示",
+      "showMoreTools": "ツール呼び出しをもっと表示（あと {{count}} 件）"
+    },
     "sessionInfo": {
       "noUsageData": "使用データはまだありません",
       "loading": "読み込み中...",
@@ -500,6 +568,10 @@
     "body": "バージョン{{version}}が公開されました。現在のバージョンは{{current}}です。",
     "action": "入手する",
     "dismiss": "あとで",
-    "upToDate": "最新です"
+    "upToDate": "最新です",
+    "playAvailable": "新しいバージョンを段階的に配信中",
+    "playBody": "バージョン{{version}}は段階的に配信されています。お使いのアカウントに配信が届き次第、Playで更新できます。現在のバージョンは{{current}}です。",
+    "playAction": "Playで確認",
+    "playRollingOut": "段階的に配信中"
   }
 }

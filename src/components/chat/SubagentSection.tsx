@@ -13,6 +13,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { useFocusEffect } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay, MAX_INITIAL_LIST_ITEMS } from "../../lib/text-bounds"
 import type { Session } from "../../lib/sdk"
 import { deriveChildStatus, summarizeChildren, type ChildStatus } from "../../lib/session-children"
 import { useSessions } from "../../stores/sessions"
@@ -77,16 +78,16 @@ function SubagentRow({ child, status, error, isDark }: RowProps) {
     <View style={[s.row, isDark && s.rowDark]} testID={`subagent-row-${child.id}`}>
       <View style={s.rowMain}>
         <Text style={[s.rowTitle, isDark && s.textDark]} numberOfLines={1}>
-          {child.title || "Untitled subagent"}
+          {boundForDisplay(child.title || "Untitled subagent", 500)}
         </Text>
         {secondLine !== "" && (
           <Text style={[s.rowMeta, isDark && s.metaDark]} numberOfLines={1}>
-            {secondLine}
+            {boundForDisplay(secondLine, 500)}
           </Text>
         )}
         {status === "failed" && error && (
           <Text style={s.rowError} numberOfLines={2}>
-            {error}
+            {boundForDisplay(error, 1000)}
           </Text>
         )}
       </View>
@@ -102,6 +103,7 @@ const EMPTY_CHILDREN: Session[] = []
 export function SubagentSection({ parentId, isDark }: { parentId: string; isDark: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
+  const [windows, setWindows] = useState(1)
   const childrenByParent = useSessions((state) => state.childrenByParent)
   const children = childrenByParent[parentId] ?? EMPTY_CHILDREN
   const childrenLoading = useSessions((state) => state.childrenLoading)
@@ -146,7 +148,7 @@ export function SubagentSection({ parentId, isDark }: { parentId: string; isDark
         {summary.total > 0 && dotColor && <View style={[s.dot, { backgroundColor: dotColor }]} />}
         {summary.total > 0 && (
           <Text style={[s.summary, isDark && s.metaDark]} numberOfLines={1}>
-            {t("subagents.summary", { count: summary.total, detail })}
+            {t("subagents.summary", { count: summary.total, detail: boundForDisplay(detail, 500) })}
           </Text>
         )}
       </TouchableOpacity>
@@ -169,7 +171,10 @@ export function SubagentSection({ parentId, isDark }: { parentId: string; isDark
           </View>
         ) : (
           <View style={s.body}>
-            {children.map((child) => (
+            {/* Bounded mount batch (issue #345): child-session count is
+                server-controlled; rows mount in windows instead of all at
+                once on expand. */}
+            {children.slice(0, MAX_INITIAL_LIST_ITEMS * windows).map((child) => (
               <SubagentRow
                 key={child.id}
                 child={child}
@@ -178,6 +183,16 @@ export function SubagentSection({ parentId, isDark }: { parentId: string; isDark
                 isDark={isDark}
               />
             ))}
+            {children.length > MAX_INITIAL_LIST_ITEMS * windows && (
+              <TouchableOpacity
+                style={s.showMoreBtn}
+                onPress={() => setWindows((w) => w + 1)}
+                testID="subagents-show-more"
+                hitSlop={8}
+              >
+                <Text style={s.retry}>{`Show more (${children.length - MAX_INITIAL_LIST_ITEMS * windows} more)`}</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ))}
     </View>
@@ -237,6 +252,7 @@ const s = StyleSheet.create({
     fontWeight: "600",
     color: "#3b82f6",
   },
+  showMoreBtn: { paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" },
   row: {
     flexDirection: "row",
     alignItems: "flex-start",

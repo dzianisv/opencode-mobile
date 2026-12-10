@@ -1,0 +1,344 @@
+diff --git a/node_modules/expo/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt b/node_modules/expo/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
+index 7c23ce4..21f8d72 100644
+--- a/node_modules/expo/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
++++ b/node_modules/expo/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
+@@ -71,6 +71,10 @@ class ExpoFetchModule : Module() {
+         response.cancelStreaming()
+       }
+ 
++      AsyncFunction("acknowledgeStreaming") { response: NativeResponse, bytes: Double ->
++        response.acknowledgeStreaming(bytes.toLong())
++      }
++
+       Property("bodyUsed") { response: NativeResponse ->
+         response.bodyUsed
+       }
+@@ -96,6 +100,7 @@ class ExpoFetchModule : Module() {
+       }
+ 
+       AsyncFunction("arrayBuffer") { response: NativeResponse, promise: Promise ->
++        response.sink.beginDrain()
+         response.waitForStates(listOf(ResponseState.BODY_COMPLETED)) {
+           val data = response.sink.finalize()
+           promise.resolve(data)
+@@ -103,6 +108,7 @@ class ExpoFetchModule : Module() {
+       }
+ 
+       AsyncFunction("text") { response: NativeResponse, promise: Promise ->
++        response.sink.beginDrain()
+         response.waitForStates(listOf(ResponseState.BODY_COMPLETED)) {
+           val data = response.sink.finalize()
+           val text = data.toString(Charsets.UTF_8)
+diff --git a/node_modules/expo/android/src/main/java/expo/modules/fetch/NativeResponse.kt b/node_modules/expo/android/src/main/java/expo/modules/fetch/NativeResponse.kt
+index 2ee5cc1..1d8c811 100644
+--- a/node_modules/expo/android/src/main/java/expo/modules/fetch/NativeResponse.kt
++++ b/node_modules/expo/android/src/main/java/expo/modules/fetch/NativeResponse.kt
+@@ -18,6 +18,8 @@ import java.io.IOException
+ internal class NativeResponse(appContext: AppContext, private val coroutineScope: CoroutineScope) :
+   SharedObject(appContext), Callback {
+   val sink = ResponseSink()
++  @Volatile
++  private var deallocated = false
+   private var state: ResponseState = ResponseState.INITIALIZED
+     get() = synchronized(this) { field }
+     private set(value) {
+@@ -40,7 +42,10 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+     get() = this.sink.bodyUsed
+ 
+   override fun deallocate() {
++    deallocated = true
+     this.sink.finalize()
++    this.sink.markStreamingReady()
++    this.sink.signalStateChange()
+     super.deallocate()
+   }
+ 
+@@ -59,8 +64,13 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+       state = ResponseState.BODY_STREAMING_STARTED
+       val queuedData = this.sink.finalize()
+       emit("didReceiveResponseData", queuedData)
++      this.sink.recordEmitted(queuedData.size)
++      // Queued bytes are on the wire: the pump may emit directly now
++      // (chunks it could not queue because finalize() already ran).
++      this.sink.markStreamingReady()
+     } else if (state == ResponseState.BODY_COMPLETED) {
+       val queuedData = this.sink.finalize()
++      this.sink.markStreamingReady()
+       return queuedData
+     }
+     return null
+@@ -71,6 +81,11 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+       return
+     }
+     state = ResponseState.BODY_STREAMING_CANCELED
++    sink.signalStateChange()
++  }
++
++  fun acknowledgeStreaming(bytes: Long) {
++    sink.acknowledge(bytes)
+   }
+ 
+   fun emitRequestCanceled() {
+@@ -80,6 +95,7 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+       emit("didFailWithError", error.localizedMessageWithCauseLocalizedMessage())
+     }
+     state = ResponseState.ERROR_RECEIVED
++    sink.signalStateChange()
+   }
+ 
+   fun waitForStates(states: List<ResponseState>, callback: (ResponseState) -> Unit) {
+@@ -119,6 +135,7 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+     }
+     error = e
+     state = ResponseState.ERROR_RECEIVED
++    sink.signalStateChange()
+     emit("readyForJSFinalization")
+   }
+ 
+@@ -185,7 +202,7 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+   private fun pumpResponseBodyStream(stream: BufferedSource) {
+     try {
+       while (!stream.exhausted()) {
+-        if (isInvalidState(
++        if (deallocated || isInvalidState(
+             ResponseState.RESPONSE_RECEIVED,
+             ResponseState.BODY_STREAMING_STARTED,
+             ResponseState.BODY_STREAMING_CANCELED
+@@ -193,13 +210,35 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+         ) {
+           break
+         }
++        // Read in bounded 256 KiB chunks: readByteArray() on the raw
++        // buffer returns whatever Okio has buffered (8-64 KiB), and
++        // every chunk costs a JS bridge event — thousands of events
++        // per huge body starve the JS thread's other work.
++        stream.request(256L * 1024)
++        val chunk = stream.buffer.readByteArray()
+         if (state == ResponseState.RESPONSE_RECEIVED) {
+-          sink.appendBufferBody(stream.buffer.readByteArray())
++          if (!sink.appendBufferBody(chunk)) {
++            // startStreaming() finalized the sink while this chunk was
++            // in flight: emit it directly, after the queued bytes.
++            if (deallocated || state != ResponseState.BODY_STREAMING_STARTED) {
++              break
++            }
++            sink.awaitStreamingReady()
++            if (deallocated || state != ResponseState.BODY_STREAMING_STARTED) {
++              break
++            }
++            emit("didReceiveResponseData", chunk)
++            sink.recordEmitted(chunk.size)
++          }
+         } else if (state == ResponseState.BODY_STREAMING_STARTED) {
+-          emit("didReceiveResponseData", stream.buffer.readByteArray())
++          emit("didReceiveResponseData", chunk)
++          sink.recordEmitted(chunk.size)
+         } else {
+           break
+         }
++        // Backpressure: do not outrun JS consumption by more than the
++        // sink window (JS acknowledges consumed bytes via pull()).
++        sink.awaitAckWindow { !deallocated && state == ResponseState.BODY_STREAMING_STARTED }
+       }
+     } catch (e: IOException) {
+       this.error = e
+@@ -207,6 +246,7 @@ internal class NativeResponse(appContext: AppContext, private val coroutineScope
+         emit("didFailWithError", e.localizedMessageWithCauseLocalizedMessage())
+       }
+       state = ResponseState.ERROR_RECEIVED
++      sink.signalStateChange()
+     }
+   }
+ 
+diff --git a/node_modules/expo/android/src/main/java/expo/modules/fetch/ResponseSink.kt b/node_modules/expo/android/src/main/java/expo/modules/fetch/ResponseSink.kt
+index 3a8b26b..03a707c 100644
+--- a/node_modules/expo/android/src/main/java/expo/modules/fetch/ResponseSink.kt
++++ b/node_modules/expo/android/src/main/java/expo/modules/fetch/ResponseSink.kt
+@@ -5,25 +5,118 @@ package expo.modules.fetch
+ import java.nio.ByteBuffer
+ 
+ internal class ResponseSink {
++  // One lock guards the queue, the finalized flag and the streaming
++  // byte counters. The pump thread appends while the JS thread
++  // finalizes (startStreaming): without atomicity a chunk appended
++  // after finalize() vanishes from the body, and a chunk appended
++  // during finalize()'s copy overflows its ByteBuffer. The queue is
++  // bounded: appendBufferBody blocks the pump while more than
++  // MAX_QUEUED_BYTES sit unconsumed, so a fast network cannot queue
++  // an unbounded body in the Java heap ahead of JS consumption.
++  val lock = Object()
+   private val bodyQueue: MutableList<ByteArray> = mutableListOf()
++  private var queuedBytes = 0L
+   private var isFinalized = false
++  private var streamingReady = false
++  private var drainMode = false
+   var bodyUsed = false
+     private set
+ 
+-  internal fun appendBufferBody(data: ByteArray) {
+-    bodyUsed = true
+-    bodyQueue.add(data)
++  private var emittedBytes = 0L
++  private var ackedBytes = 0L
++
++  /**
++   * Queue a chunk; blocks while the queue is full. Returns false when
++   * streaming already finalized the sink — the caller must emit the
++   * chunk directly (after awaitStreamingReady, to keep chunk order).
++   */
++  fun appendBufferBody(data: ByteArray): Boolean {
++    synchronized(lock) {
++      bodyUsed = true
++      while (!isFinalized && !drainMode && queuedBytes > MAX_QUEUED_BYTES) {
++        lock.wait()
++      }
++      if (isFinalized) return false
++      bodyQueue.add(data)
++      queuedBytes += data.size
++      return true
++    }
++  }
++
++  /**
++   * Whole-body reads (arrayBuffer/text) drain the queue at
++   * BODY_COMPLETED; appends must not block in that mode.
++   */
++  fun beginDrain() {
++    synchronized(lock) {
++      drainMode = true
++      lock.notifyAll()
++    }
+   }
+ 
+   fun finalize(): ByteArray {
+-    val size = bodyQueue.sumOf { it.size }
+-    val byteBuffer = ByteBuffer.allocate(size)
+-    for (byteArray in bodyQueue) {
+-      byteBuffer.put(byteArray)
+-    }
+-    bodyQueue.clear()
+-    bodyUsed = true
+-    isFinalized = true
+-    return byteBuffer.array()
++    synchronized(lock) {
++      val size = queuedBytes.toInt()
++      val byteBuffer = ByteBuffer.allocate(size)
++      for (byteArray in bodyQueue) {
++        byteBuffer.put(byteArray)
++      }
++      bodyQueue.clear()
++      queuedBytes = 0
++      bodyUsed = true
++      isFinalized = true
++      lock.notifyAll()
++      return byteBuffer.array()
++    }
++  }
++
++  /**
++   * startStreaming emitted the queued bytes; direct emits may proceed
++   * (keeps chunk order: queued bytes first).
++   */
++  fun markStreamingReady() {
++    synchronized(lock) {
++      streamingReady = true
++      lock.notifyAll()
++    }
++  }
++
++  fun awaitStreamingReady() {
++    synchronized(lock) {
++      while (!streamingReady) lock.wait()
++    }
++  }
++
++  /**
++   * Streaming backpressure: the pump records emitted bytes and waits
++   * while more than MAX_QUEUED_BYTES are unacknowledged by JS.
++   */
++  fun recordEmitted(bytes: Int) {
++    synchronized(lock) {
++      emittedBytes += bytes
++    }
++  }
++
++  fun acknowledge(bytes: Long) {
++    synchronized(lock) {
++      ackedBytes += bytes
++      lock.notifyAll()
++    }
++  }
++
++  fun awaitAckWindow(isStreaming: () -> Boolean) {
++    synchronized(lock) {
++      while (isStreaming() && emittedBytes - ackedBytes > MAX_QUEUED_BYTES) {
++        lock.wait(100)
++      }
++    }
++  }
++
++  fun signalStateChange() {
++    synchronized(lock) { lock.notifyAll() }
++  }
++
++  companion object {
++    const val MAX_QUEUED_BYTES = 1L * 1024 * 1024
+   }
+ }
+diff --git a/node_modules/expo/src/winter/fetch/FetchResponse.ts b/node_modules/expo/src/winter/fetch/FetchResponse.ts
+index 647d803..8d09de1 100644
+--- a/node_modules/expo/src/winter/fetch/FetchResponse.ts
++++ b/node_modules/expo/src/winter/fetch/FetchResponse.ts
+@@ -15,6 +15,11 @@ type UniversalFormData = globalThis.FormData & RNFormData;
+ export class FetchResponse extends ConcreteNativeResponse implements Response {
+   private streamingState: 'none' | 'started' | 'completed' = 'none';
+   private bodyStream: ReadableStream<Uint8Array<ArrayBuffer>> | null = null;
++  // Streaming backpressure accounting: native holds emitted-but-
++  // unacknowledged bytes to a bounded window; pull() (fired when the
++  // stream queue drains) acknowledges everything enqueued so far.
++  private enqueuedBytes = 0;
++  private ackedBytes = 0;
+ 
+   constructor(private readonly abortCleanupFunction: AbortSubscriptionCleanupFunction) {
+     super();
+@@ -37,6 +42,7 @@ export class FetchResponse extends ConcreteNativeResponse implements Response {
+           }
+           response.addListener('didReceiveResponseData', (data: Uint8Array<ArrayBuffer>) => {
+             if (!isControllerClosed) {
++              response.enqueuedBytes += data.byteLength;
+               controller.enqueue(data);
+             }
+           });
+@@ -56,6 +62,7 @@ export class FetchResponse extends ConcreteNativeResponse implements Response {
+             const completedData = await response.startStreaming();
+             if (completedData != null) {
+               if (!isControllerClosed) {
++                response.enqueuedBytes += completedData.byteLength;
+                 controller.enqueue(completedData);
+                 controller.close();
+                 isControllerClosed = true;
+@@ -64,6 +71,12 @@ export class FetchResponse extends ConcreteNativeResponse implements Response {
+             } else {
+               response.streamingState = 'started';
+             }
++          } else if (response.streamingState === 'started') {
++            const delta = response.enqueuedBytes - response.ackedBytes;
++            if (delta > 0) {
++              response.ackedBytes = response.enqueuedBytes;
++              void response.acknowledgeStreaming?.(delta);
++            }
+           } else if (response.streamingState === 'completed') {
+             controller.close();
+             isControllerClosed = true;
+diff --git a/node_modules/expo/src/winter/fetch/NativeRequest.ts b/node_modules/expo/src/winter/fetch/NativeRequest.ts
+index bb1444c..38f5f2b 100644
+--- a/node_modules/expo/src/winter/fetch/NativeRequest.ts
++++ b/node_modules/expo/src/winter/fetch/NativeRequest.ts
+@@ -34,6 +34,7 @@ export declare class NativeResponse extends SharedObject<NativeResponseEvents> {
+   readonly redirected: boolean;
+   startStreaming(): Promise<Uint8Array<ArrayBuffer> | null>;
+   cancelStreaming(reason: string): void;
++  acknowledgeStreaming(bytes: number): Promise<void>;
+   arrayBuffer(): Promise<ArrayBuffer>;
+   text(): Promise<string>;
+ }

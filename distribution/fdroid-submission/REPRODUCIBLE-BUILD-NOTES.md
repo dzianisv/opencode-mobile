@@ -47,21 +47,26 @@ This is a trivial fix. Do it before filing the F-Droid MR.
 ### 2. android/ directory tracked in git — LOW (expected but notable)
 
 `expo prebuild` regenerates `android/` from `app.json` and `package.json`.
-F-Droid's build metadata uses `npx expo prebuild` as a `prebuild:` step,
-which means F-Droid rebuilds `android/` from scratch on their server.
+F-Droid's build metadata does NOT run `npx expo prebuild`: its `prebuild:`
+steps are `sed`/`patch`/`cp` edits only (see `metadata.yml`), and the
+`build-fdroid` job in `.github/workflows/build.yml` deliberately mirrors
+that. F-Droid compiles the committed `android/` tree as-is.
 
-The tracked `android/app/build.gradle` and other generated files must match
-what `expo prebuild` produces. If the Expo SDK version drifts between what is
-committed and what npm installs, the build will fail.
+The tracked `android/app/build.gradle` and other generated files must
+therefore be kept in sync with `app.json` by hand: an `app.json` change that
+is not also applied to the committed tree (for example `orientation`)
+ships silently to F-Droid while Play, which runs prebuild, behaves
+differently. If the Expo SDK version drifts between what is committed and
+what npm installs, the build will fail.
 
 **Mitigation already in place:** `package-lock.json` is committed, which pins
 all npm dependency versions. The F-Droid metadata `Builds:` step uses
 `npm install --legacy-peer-deps` which respects `package-lock.json`.
 
-**Residual risk:** If `expo prebuild` is non-deterministic (e.g., writes the
-current date/time into generated files), subsequent runs will produce different
-outputs. This is unlikely but should be verified by running prebuild twice and
-comparing outputs:
+**Residual risk:** The main (Play) build runs `expo prebuild`; if prebuild
+is non-deterministic (e.g., writes the current date/time into generated
+files), subsequent runs will produce different outputs. This is unlikely
+but should be verified by running prebuild twice and comparing outputs:
 ```bash
 npx expo prebuild --platform android --non-interactive --clean
 git diff android/

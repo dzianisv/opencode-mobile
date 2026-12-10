@@ -14,10 +14,13 @@
 //     so offsets cannot flip-flop as cells recycle) and only real changes
 //     past a sub-pixel epsilon update the cache;
 //   - getItemLayout offsets are monotonic prefix sums over that cache,
-//     computed once per render pass, with a CONSTANT estimate for
-//     unmeasured rows (#262 round 2: an average-of-measured estimate made
-//     every new measurement shift the offsets of all unmeasured rows —
-//     estimate drift — so the window math kept moving as cells mounted).
+//     computed once per render pass, with a per-row content-derived
+//     estimate for unmeasured rows (#262 round 2: an average-of-measured
+//     estimate made every new measurement shift the offsets of all
+//     unmeasured rows — estimate drift — so the window math kept moving
+//     as cells mounted; a content-derived estimate moves only with its
+//     own row's content, preserving the invariant while keeping huge
+//     bubbles' first-measurement jump small).
 //     Measured frames still win inside VirtualizedList for mounted cells;
 //     this table covers unmounted and index-shifted cells deterministically.
 //
@@ -119,24 +122,32 @@ export interface LayoutTable {
 
 /**
  * Prefix-sum layout table over `ids` (list data order). Measured heights
- * come from the id cache; unmeasured rows use the constant fallback
- * estimate. The estimate must NOT be derived from measured heights
- * (#262 round 2): an average-based estimate shifts every unmeasured
- * row's offset on each new measurement, so mounting cells moves the
- * window boundary, which mounts more cells — an unbounded feedback
- * input to VirtualizedList's window update. With a constant estimate a
- * row's table length changes exactly once (fallback → measured) and
- * never moves another row's offset. Offsets start at `leadingOffset`
- * (content-container top padding) so they line up with measured cell
- * frames, and are monotonic because every length is > 0. The table is a
- * snapshot: it stays consistent for a whole render pass even if layout
- * callbacks record new heights mid-commit.
+ * come from the id cache; unmeasured rows use their per-row content
+ * estimate when one is supplied, else the constant fallback estimate.
+ * Estimates must NOT be derived from measured heights (#262 round 2):
+ * an average-based estimate shifts every unmeasured row's offset on
+ * each new measurement, so mounting cells moves the window boundary,
+ * which mounts more cells — an unbounded feedback input to
+ * VirtualizedList's window update. A per-row estimate derived only
+ * from that row's own content preserves the invariant: it changes
+ * only when the row's content changes (the same event class as its
+ * measured height changing), never when another row measures. It
+ * exists because a constant 120px estimate for a multi-thousand-pixel
+ * bubble (a capped huge part, #331) makes the content size jump by
+ * the full bubble height on first measurement, and the insert-jump
+ * compensation then scrolls past content the reader never saw.
+ * Offsets start at `leadingOffset` (content-container top padding) so
+ * they line up with measured cell frames, and are monotonic because
+ * every length is > 0. The table is a snapshot: it stays consistent
+ * for a whole render pass even if layout callbacks record new heights
+ * mid-commit.
  */
 export function buildLayoutTable(
   ids: readonly string[],
   heights: ReadonlyMap<string, number>,
   leadingOffset: number,
   fallbackEstimate: number = FALLBACK_MESSAGE_HEIGHT_PX,
+  estimates?: ReadonlyMap<string, number>,
 ): LayoutTable {
   const estimate = fallbackEstimate
   const lengths: number[] = []
@@ -144,7 +155,9 @@ export function buildLayoutTable(
   let offset = leadingOffset
   for (const id of ids) {
     const cached = heights.get(id)
-    const length = cached !== undefined && cached > 0 ? cached : estimate
+    const seeded = estimates?.get(id)
+    const length =
+      cached !== undefined && cached > 0 ? cached : seeded !== undefined && seeded > 0 ? seeded : estimate
     lengths.push(length)
     offsets.push(offset)
     offset += length
@@ -193,6 +206,85 @@ export function indexAtOffset(table: LayoutTable, offset: number): number {
     }
   }
   return found
+}
+
+/**
+ * Load-older trigger from live scroll metrics (#331 parked-edge
+ * recovery). The scroll-event engagement flag alone can deadlock:
+ * a prepend or a fast fling can sample a distance-to-end past the
+ * disengage threshold, the throttled trailing scroll event that
+ * would re-engage at the edge never arrives, and at the pinned edge
+ * further swipes produce no offset change and no scroll events —
+ * paging stalls with older pages still on the server (hp5/hp7b).
+ * This predicate is evaluated from refs (content size, offset,
+ * viewport) on a timer, so it recovers without a scroll event:
+ * within 1.5 viewports of the end always triggers; a reader parked
+ * (offset stable across timer ticks) within 8 viewports triggers
+ * too, covering a stale offset reading after a lost trailing event
+ * while never prefetching for a reader parked mid-transcript.
+ */
+export function loadOlderDistTrigger(
+  distToEndPx: number,
+  viewportHeightPx: number,
+  stableTicks: number,
+  offsetPx: number,
+): boolean {
+  // No prefetch at rest at the newest end: the reader must have scrolled
+  // toward older content at least once (offset > 0). Without this, a
+  // short session whose content barely exceeds the viewport prefetches
+  // older pages on open (hp4b spurious GET, run 47934540362).
+  if (viewportHeightPx <= 0 || distToEndPx < 0 || offsetPx <= 0) return false
+  if (distToEndPx < viewportHeightPx * 2.5) return true
+  return stableTicks >= 2 && distToEndPx < viewportHeightPx * 8
+}
+
+/**
+ * Whether the oldest loaded row is among the viewable rows (#331
+ * hp5/hp7b chain stall, run 47966596556 diagnostics): distance-to-end
+ * derived from content-size arithmetic overstates the true distance
+ * by the cumulative row-height estimate error (measured: 8,095px /
+ * 22 viewports on hp5, 19,719px / 55 viewports on hp7b with the
+ * reader pinned at the native max offset), so every distance band
+ * saw the reader far from the end and never fired. Viewability is
+ * native-measured and immune to estimate error: when the oldest row
+ * is on screen the reader is at the older edge by definition.
+ * `viewableIndices` are data indices (newest first), so the oldest
+ * loaded row is index totalCount - 1.
+ */
+export function isOldestRowViewable(
+  viewableIndices: readonly number[],
+  totalCount: number,
+): boolean {
+  if (totalCount <= 0) return false
+  return viewableIndices.some((i) => i >= totalCount - 1)
+}
+
+/**
+ * Reader intent to keep paging toward older messages (#331 hp7b,
+ * run 48050495239): once any edge trigger engages, intent holds
+ * across prepends — a fallback prepend can add ~66 viewports of
+ * content in one step, so every distance band reads "far from the
+ * end" after the prepend and the chain stalls until the reader
+ * re-traverses the whole prepend (measured: 6 fires in 1,800 s,
+ * window stopped at limit=400 of 4,000). Intent clears only when
+ * the reader scrolls back toward newer messages past a 2-viewport
+ * deadband from the anchor offset where intent engaged, or when
+ * no older pages remain. Traversal toward older (offset growing)
+ * never clears it.
+ */
+export function edgeIntentNext(
+  prevIntent: boolean,
+  engaged: boolean,
+  offsetPx: number,
+  anchorOffsetPx: number,
+  viewportHeightPx: number,
+  hasMore: boolean,
+): boolean {
+  if (!hasMore) return false
+  if (engaged) return true
+  if (!prevIntent) return false
+  if (viewportHeightPx <= 0) return prevIntent
+  return offsetPx >= anchorOffsetPx - viewportHeightPx * 2
 }
 
 /**

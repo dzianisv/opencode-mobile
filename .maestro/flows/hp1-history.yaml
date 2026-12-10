@@ -1,0 +1,133 @@
+appId: cc.agentlabs.opencode
+name: HP1 - connect + deep-scroll 172MiB history to oldest, stub Load restores END
+---
+- launchApp:
+    clearState: true
+# App-start flake guard (same as hp5, run 48363892752; hp7/hp8a hit it
+# in run 48421182720: consent card never rendered inside 60s, app pid
+# alive, zero crash frames, all byte bounds green). One relaunch
+# retry, state-driven: wait optionally, relaunch only if the card is
+# still absent, then the hard wait inside the retry still gates the
+# leg. No assertion or bound is relaxed.
+- extendedWaitUntil:
+    visible:
+      id: "telemetry-consent-card"
+    timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "telemetry-consent-card"
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible:
+            id: "telemetry-consent-card"
+          timeout: 60000
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- assertVisible:
+    id: "connect-ip-input"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4105"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- takeScreenshot: hp1-connected
+- scrollUntilVisible:
+    element:
+      text: "HP History Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP History Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+- takeScreenshot: hp1-history-open
+# Deep-scroll to the oldest message (3,000 rows; load-older pages as
+# flings cross the end threshold). Traversal is harness transit, not
+# an assertion (run 47888885355: paging reached m0000 but swipe-based
+# traversal + insert-jump compensation left the viewport ~2,700 rows
+# short of the oldest, and scrollUntilVisible's per-iteration
+# hierarchy dump traverses tall rows too slowly to close the gap).
+# Fast flings (100 ms drags carry momentum) traverse without a
+# hierarchy dump per swipe; the scrollUntilVisible below then only
+# has to settle at the edge and find the oldest row.
+- repeat:
+    times: 100
+    commands:
+      - repeat:
+          times: 20
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 150
+      - waitForAnimationToEnd:
+          timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*HP hp-history user 0.*"
+    direction: UP
+    speed: 100
+    waitToSettleTimeoutMs: 1000
+    timeout: 1200000
+- takeScreenshot: hp1-history-oldest
+# Return to the newest message via the Latest nav action (scrolling
+# 3,000 rows back by swipe is harness transit, not an assertion).
+- tapOn:
+    id: "nav-latest"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP hp-history user 2998.*"
+    timeout: 120000
+# Stub leg (A9): retention stubs newest-first beyond the protected
+# page, so stub rows sit within a viewport or two of the newest end.
+# t2997 is the newest stubbed tool part (odd index = assistant tool
+# part; the previous flow searched t2000, a user message with no
+# tool part — run 47934540362 traversed to the oldest edge without
+# ever matching it). Load part must restore the END marker (absent
+# from the 256-char stub preview).
+- scrollUntilVisible:
+    element:
+      id: "part-stub-hp-history-t2997"
+    direction: UP
+    speed: 40
+    waitToSettleTimeoutMs: 500
+    timeout: 180000
+- tapOn:
+    id: "part-load-hp-history-t2997"
+# The loaded part is whole (118Ki chars < retention cap), so no
+# truncation footer appears; the stub footer disappearing is the
+# load-completed signal (run 47966596556 waited for a footer that
+# never renders).
+- extendedWaitUntil:
+    notVisible:
+      id: "part-stub-hp-history-t2997"
+    timeout: 120000
+- tapOn:
+    text: ".*hp bulk 2997.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-OUT-END-2997.*"
+    direction: DOWN
+    speed: 40
+    visibilityPercentage: 50
+    timeout: 240000
+- assertVisible:
+    text: ".*HP-OUT-END-2997.*"
+- takeScreenshot: hp1-stub-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

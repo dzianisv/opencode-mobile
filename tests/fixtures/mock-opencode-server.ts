@@ -99,11 +99,13 @@ export interface MockServerOptions {
   seedSessions?: boolean
   /**
    * Pre-populate a session (id "seed-diff", in DEFAULT_DIRECTORY so it shows
-   * up on the normal home-tab session list) with ONE assistant message that
-   * already contains a wide `edit` tool part (renders via DiffView) and a
+   * up on the normal home-tab session list) with TWO assistant messages:
+   * the first contains a wide `edit` tool part (renders via DiffView) and a
    * wide fenced code block in its text (renders via CodeBlock) — used by
-   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove both
-   * components' horizontal ScrollView actually scrolls on-device.
+   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove wide lines
+   * wrap on-device instead of truncating; the second is the issue #335
+   * large-content fixture (long paragraph + 5,000-char line + 2,000-line
+   * code block) proving bounded per-Text measure with expand.
    *
    * Deliberately seeded as pre-existing history, fetched via GET
    * /session/:id/message, NOT delivered over SSE — the positive-flow SSE
@@ -246,6 +248,29 @@ export const SEED_DIFF_TITLE = "Wide Diff Session"
 export const SEED_DIFF_TOOL_TITLE = "Edit wide_diff_target.ts"
 export const SEED_DIFF_LINE_MARKER = "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
 export const SEED_CODE_LINE_MARKER = "ZZZ_CODE_SCROLL_TARGET_ZZZ"
+// Large-content fixture markers (issue #335): the second seeded message in
+// the seed-diff session carries a long paragraph, a single very long code
+// line, and a multi-thousand-line code block whose tail line only mounts
+// after the CodeBlock expand tap. .maestro/flows/diff-scroll.yaml asserts
+// on these markers (Maestro text selectors are full-match regexes, so the
+// flow wraps each marker in .*...*).
+export const SEED_LARGE_PARA_MARKER = "ZZZ_LARGE_PARA_END_ZZZ"
+export const SEED_LARGE_MID_MARKER = "ZZZ_LARGE_MID_ZZZ"
+export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
+export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
+export const SEED_LARGE_CODE_LINES = 2000
+// Many-block fixture markers (issue #345): the OLDEST seeded message in the
+// seed-diff session carries 300 paragraphs, a 100-row table, and a 100-item
+// list — each individually past its mount-batch window (300-view block
+// budget, 160-cell table budget, 30-item list window), so the tail markers
+// mount only after the expand taps. .maestro/flows/diff-scroll.yaml asserts
+// the absent→present transitions; the run's logcat verdict asserts no ANR
+// fired while mounting/expanding. Oldest position keeps the flow's
+// existing message-1/message-2 navigation unchanged.
+export const SEED_BLOCKS_HEAD_MARKER = "ZZZ_BLOCKS_HEAD_ZZZ"
+export const SEED_BLOCKS_TAIL_MARKER = "ZZZ_BLOCKS_TAIL_ZZZ"
+export const SEED_TABLE_TAIL_MARKER = "ZZZ_TABLE_TAIL_ZZZ"
+export const SEED_LIST_TAIL_MARKER = "ZZZ_LIST_TAIL_ZZZ"
 
 // Exported so .maestro/flows/subagents.yaml's assertions, the subagents block
 // of src/lib/session-list.integration.test.ts, and this file's own seeding
@@ -340,7 +365,93 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         "```\n",
     }
 
-    messagesBySession.set(session.id, [{ info, parts: [toolPart, textPart] }])
+    // Large-content message (issue #335): a long paragraph (bounded split
+    // rendering), then a fenced code block of 2,000 lines (initial line
+    // window + expand). Line 105 carries the mid marker and line 120 is a
+    // single ~4,100-char line (per-line chunking); both sit just past the
+    // 100-line initial window so the flow can reach them with a short
+    // scroll after expanding, while the tail marker on line 2,000 proves
+    // the full block mounted. All three markers are absent from the
+    // accessibility tree until the expand tap mounts them — the flow
+    // asserts exactly that transition, and the run's logcat verdict
+    // asserts no ANR fired while mounting the expanded block.
+    // The paragraph and long-line lengths are chosen so the chunk that
+    // carries each end marker is short (a few wrapped lines): Maestro's
+    // 100%-visibility scroll can never be satisfied by a chunk taller
+    // than the emulator viewport, so a marker buried in a tall final
+    // chunk would be unreachable even though it rendered.
+    const largeMessageID = "seed-diff-large-msg"
+    const largeInfo: StoredMessageInfo = {
+      id: largeMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 15_000, completed: now - 10_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const largeParagraph =
+      "Large paragraph sentence for bounded measure proof. ".repeat(45) + SEED_LARGE_PARA_MARKER
+    const largeCodeLines: string[] = []
+    for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
+      if (i === 105) largeCodeLines.push(`const mid = "${SEED_LARGE_MID_MARKER}"`)
+      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(4050)}${SEED_LARGE_LONG_LINE_MARKER}"`)
+      else if (i === SEED_LARGE_CODE_LINES) largeCodeLines.push(`const tail = "${SEED_LARGE_TAIL_MARKER}"`)
+      else largeCodeLines.push(`const largeLine${i} = ${i}`)
+    }
+    const largeTextPart: StoredPart = {
+      id: "seed-diff-large-text",
+      sessionID: session.id,
+      messageID: largeMessageID,
+      type: "text",
+      text: `${largeParagraph}\n\n\`\`\`typescript\n${largeCodeLines.join("\n")}\n\`\`\`\n`,
+    }
+
+    // Many-block message (issue #345): 300 paragraphs + 100-row table +
+    // 100-item list. Unbounded, this message mounts ~1,300 views in one
+    // commit; windowed, the initial mount is the first ~100 paragraphs
+    // and each expand tap mounts one bounded window more.
+    const blocksMessageID = "seed-diff-blocks-msg"
+    const blocksInfo: StoredMessageInfo = {
+      id: blocksMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 28_000, completed: now - 27_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const blockParagraphs: string[] = []
+    for (let i = 1; i <= 300; i++) {
+      if (i === 1) blockParagraphs.push(`Block paragraph 1 ${SEED_BLOCKS_HEAD_MARKER}`)
+      else if (i === 300) blockParagraphs.push(`Block paragraph 300 ${SEED_BLOCKS_TAIL_MARKER}`)
+      else blockParagraphs.push(`Block paragraph ${i} with some text.`)
+    }
+    const tableRows: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      tableRows.push(i === 100 ? `| row100 | ${SEED_TABLE_TAIL_MARKER} |` : `| row${i} | value${i} |`)
+    }
+    const listItems: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      listItems.push(i === 100 ? `- list item 100 ${SEED_LIST_TAIL_MARKER}` : `- list item ${i}`)
+    }
+    const blocksTextPart: StoredPart = {
+      id: "seed-diff-blocks-text",
+      sessionID: session.id,
+      messageID: blocksMessageID,
+      type: "text",
+      text:
+        blockParagraphs.join("\n\n") +
+        "\n\n| name | value |\n|---|---|\n" +
+        tableRows.join("\n") +
+        "\n\n" +
+        listItems.join("\n") +
+        "\n",
+    }
+
+    messagesBySession.set(session.id, [
+      { info: blocksInfo, parts: [blocksTextPart] },
+      { info, parts: [toolPart, textPart] },
+      { info: largeInfo, parts: [largeTextPart] },
+    ])
   }
 
   if (seedSessions) {

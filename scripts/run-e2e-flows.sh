@@ -170,6 +170,60 @@ for f in "${NEWER_FLOWS[@]}"; do
     echo "::warning::newer flow FAILED (non-blocking): $f"
   fi
 done
+
+# Bounded-text ANR verdict (issue #335): the diff-scroll flow mounts the
+# large-content fixture (long paragraph + 5,000-char line + 2,000-line code
+# block, expanded on-device). The flow's assertions cover the visible
+# bounded/expand behavior; this logcat verdict is the crash assertion —
+# an ANR, fatal exception, or app-process death anywhere in the
+# core+newer run means the mount path still blocks the main thread.
+# Unlike the flows above, this verdict DOES affect $rc: a reproduced ANR
+# is the regression #335 exists to prevent. (Logcat was cleared before
+# the flows ran, so this log covers exactly this run.)
+echo "== bounded-text ANR verdict (issue 335) =="
+adb logcat -d > "$ROOT/artifacts/diag/logcat-bounded-text.txt" 2>&1 || true
+ANR_LOG="$ROOT/artifacts/diag/logcat-bounded-text.txt"
+anr_rc=0
+if grep -q 'ANR in cc.agentlabs.opencode' "$ANR_LOG"; then
+  echo "::error::REPRODUCED issue 335: ANR in cc.agentlabs.opencode found in logcat"
+  grep -B 5 -A 25 'ANR in cc.agentlabs.opencode' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no ANR in cc.agentlabs.opencode in logcat"
+fi
+if grep -q 'Input dispatching timed out' "$ANR_LOG"; then
+  echo "::error::REPRODUCED issue 335: input dispatching timed out (ANR) found in logcat"
+  grep -B 5 -A 25 'Input dispatching timed out' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no input-dispatch timeout in logcat"
+fi
+if grep -q 'FATAL EXCEPTION' "$ANR_LOG"; then
+  echo "::error::FATAL EXCEPTION found in logcat during core/newer flows"
+  grep -B 5 -A 25 'FATAL EXCEPTION' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no FATAL EXCEPTION in logcat"
+fi
+if grep -q 'Process cc.agentlabs.opencode.*has died' "$ANR_LOG"; then
+  echo "::error::app process died during core/newer flows"
+  grep 'Process cc.agentlabs.opencode.*has died' "$ANR_LOG" | head -n 20 || true
+  anr_rc=1
+else
+  echo "no app process death in logcat"
+fi
+# Informational only: between flows the app may legitimately be
+# backgrounded, so a missing pid here is not by itself a failure — the
+# greps above are the verdict.
+app_pid=$(adb shell pidof cc.agentlabs.opencode 2>/dev/null | tr -d '\r' || true)
+if [ -n "$app_pid" ]; then
+  echo "app process alive after core/newer flows: pid $app_pid"
+else
+  echo "app process not running after core/newer flows (informational; greps above are the verdict)"
+fi
+if [ "$anr_rc" -ne 0 ]; then
+  rc=1
+fi
 fi
 
 # Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid

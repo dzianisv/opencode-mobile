@@ -11,11 +11,34 @@
   },
   "settings": {
     "sections": {
+      "chat": "聊天",
       "security": "安全",
       "notifications": "通知",
+      "display": "显示",
       "privacy": "隐私",
       "about": "关于",
       "appearance": "外观"
+    },
+    "chat": {
+      "display": {
+        "label": "聊天显示",
+        "description": "工具活动在会话中的显示方式",
+        "footer": "适用于所有会话。会话数据不会被修改——仅改变显示。",
+        "modes": {
+          "full": {
+            "label": "完整活动",
+            "description": "每个工具调用单独一张卡片，与现在相同"
+          },
+          "compact": {
+            "label": "紧凑",
+            "description": "工具调用折叠为一行，可展开"
+          },
+          "messages": {
+            "label": "仅消息",
+            "description": "只显示消息，活动收在一条小标签后"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -34,6 +57,12 @@
     },
     "notifications": {
       "disabledNotice": "通知已在系统层面关闭。请在系统设置中启用通知以接收提醒。"
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "消息时间戳",
+        "description": "显示每条消息发送的日期和时间"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -100,6 +129,11 @@
       "dismiss": "忽略",
       "errorNextAction": "请检查服务器连接，然后重新发送。"
     },
+    "displayHint": {
+      "message": "新功能：聊天显示模式——工具活动现在可以折叠为一行，长任务更易读。在您切换之前，当前视图保持“完整”。",
+      "tryCompact": "试用紧凑模式",
+      "keepFull": "保持完整"
+    },
     "nav": {
       "previous": "上一条",
       "next": "下一条",
@@ -162,7 +196,21 @@
       "imageFailedMessage": "一张或多张图片无法处理。请尝试其他照片。",
       "speechErrorTitle": "语音输入失败",
       "speechErrorMessage": "无法使用语音输入。请检查麦克风权限后重试。"
-    }
+    },
+    "partTruncated": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partTruncatedCopy": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partStub": "未加载 — 原始大小 {{size}}。",
+    "loadFull": "加载全部",
+    "loadPart": "加载此部分",
+    "imageTooLarge": "图片太大，无法显示 ({{size}})",
+    "historyLimitServer": "无法加载更早的历史记录 — 服务器窗口太大。",
+    "historyLimitRows": "为保持应用响应流畅，更早的历史记录已被裁剪。",
+    "revertTooLarge": "此消息太大，无法编辑 — 它未完全加载。",
+    "showMore": "显示更多",
+    "toolOutputTruncated": "输出已截断 — 原始大小 {{size}}。",
+    "partsDropped": "此消息有 {{count}} 个部分未加载。",
+    "couldntLoadPart": "无法加载此部分。它可能已不可用。",
+    "sheetTruncated": "已截断 — 此消息的其余部分未加载。"
   },
   "connection": {
     "shared": {
@@ -447,6 +495,26 @@
       "patternOnly": "模式：{{pattern}}",
       "patternWithPath": "模式：{{pattern}}，路径：{{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 个操作",
+      "actions": "{{count}} 个操作",
+      "actionsSoFar": "已完成 {{count}} 个操作",
+      "editOne": "1 次编辑",
+      "edits": "{{count}} 次编辑",
+      "commandOne": "1 条命令",
+      "commands": "{{count}} 条命令",
+      "readOne": "1 次读取",
+      "reads": "{{count}} 次读取",
+      "thinking": "思考",
+      "failed": "{{count}} 个失败",
+      "moreFailures": "另有 {{count}} 个",
+      "failureExit": "{{title}} — 退出码 {{code}}",
+      "failedTitle": "{{title}} 失败",
+      "tapToExpand": "点按展开",
+      "working": "正在工作…",
+      "showMore": "显示更多",
+      "showMoreTools": "显示更多工具调用（还有 {{count}} 个）"
+    },
     "sessionInfo": {
       "noUsageData": "暂无使用数据",
       "loading": "加载中...",
@@ -500,6 +568,10 @@
     "body": "版本 {{version}} 已发布，你当前使用的是 {{current}}。",
     "action": "去获取",
     "dismiss": "暂不",
-    "upToDate": "已是最新"
+    "upToDate": "已是最新",
+    "playAvailable": "新版本正在分阶段推出",
+    "playBody": "版本 {{version}} 正在分阶段推出。当推送到达你的账号时，Play 会提供更新。你当前使用的是 {{current}}。",
+    "playAction": "查看 Play",
+    "playRollingOut": "分阶段推出中"
   }
 }
