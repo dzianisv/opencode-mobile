@@ -112,7 +112,9 @@
       "dark": "Тёмная",
       "darkDescription": "Тёмные поверхности · #111111",
       "amoled": "AMOLED",
-      "amoledDescription": "Чёрный фон · #000000"
+      "amoledDescription": "Чёрный фон · #000000",
+      "system": "Системная",
+      "systemDescription": "Следовать настройкам устройства"
     }
   },
   "session": {

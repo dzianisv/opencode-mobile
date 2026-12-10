@@ -112,7 +112,9 @@
       "dark": "深色",
       "darkDescription": "深色界面 · #111111",
       "amoled": "AMOLED",
-      "amoledDescription": "纯黑背景 · #000000"
+      "amoledDescription": "纯黑背景 · #000000",
+      "system": "跟随系统",
+      "systemDescription": "跟随设备外观设置"
     }
   },
   "session": {

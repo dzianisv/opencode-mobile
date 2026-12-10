@@ -29,6 +29,7 @@ function RootLayout() {
   const { t } = useTranslation()
 
   const { initialize: initAuth, isLoading: authLoading } = useAuth()
+  const settingsLoaded = useSettings((state) => state.loaded)
   const { loadConnections, isLoading: connectionsLoading, client } = useConnections()
   const sseStarted = useRef(false)
   const notifPermissionRequested = useRef(false)
@@ -166,7 +167,7 @@ function RootLayout() {
     }
   }, [client])
 
-  const isLoading = authLoading || connectionsLoading || consentState === "loading"
+  const isLoading = authLoading || connectionsLoading || !settingsLoaded || consentState === "loading"
 
   if (isLoading) {
     return (

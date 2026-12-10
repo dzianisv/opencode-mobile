@@ -112,7 +112,9 @@
       "dark": "ダーク",
       "darkDescription": "ダーク背景 · #111111",
       "amoled": "AMOLED",
-      "amoledDescription": "完全な黒 · #000000"
+      "amoledDescription": "完全な黒 · #000000",
+      "system": "システム",
+      "systemDescription": "端末の外観設定に従う"
     }
   },
   "session": {

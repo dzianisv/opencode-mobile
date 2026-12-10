@@ -112,7 +112,9 @@
       "dark": "Dark",
       "darkDescription": "Dark surfaces · #111111",
       "amoled": "AMOLED",
-      "amoledDescription": "Pure black · #000000"
+      "amoledDescription": "Pure black · #000000",
+      "system": "System",
+      "systemDescription": "Follow device appearance"
     }
   },
   "session": {

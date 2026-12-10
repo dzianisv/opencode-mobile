@@ -94,9 +94,9 @@ export default function SettingsScreen() {
     showMessageTimestamps,
     setShowMessageTimestamps,
   } = useSettings()
-  const selectedAppearance = appearance === "system" ? (isDark ? "dark" : "light") : appearance
+  const selectedAppearance = appearance
   const handleAppearancePress = useCallback(
-    async (value: "light" | "dark" | "amoled") => {
+    async (value: "system" | "light" | "dark" | "amoled") => {
       try {
         await setAppearance(value)
       } catch {
@@ -207,13 +207,14 @@ export default function SettingsScreen() {
     <ScrollView style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]} contentContainerStyle={styles.content}>
       <SettingSection title={t("settings.sections.appearance")} isDark={isDark}>
         {([
+          { value: "system", label: t("settings.appearance.system"), description: t("settings.appearance.systemDescription") },
           { value: "light", label: t("settings.appearance.light"), description: t("settings.appearance.lightDescription") },
           { value: "dark", label: t("settings.appearance.dark"), description: t("settings.appearance.darkDescription") },
           { value: "amoled", label: t("settings.appearance.amoled"), description: t("settings.appearance.amoledDescription") },
         ] as const).map((option) => (
           <SettingRow
             key={option.value}
-            icon={option.value === "light" ? "sunny-outline" : option.value === "dark" ? "moon-outline" : "contrast-outline"}
+            icon={option.value === "system" ? "phone-portrait-outline" : option.value === "light" ? "sunny-outline" : option.value === "dark" ? "moon-outline" : "contrast-outline"}
             label={option.label}
             description={option.description}
             isDark={isDark}

@@ -1,4 +1,4 @@
-import type { AppearancePreference } from "../lib/appearance"
+import { normalizeAppearancePreference, type AppearancePreference } from "../lib/appearance"
 import { Appearance } from "react-native"
 import { create } from "zustand"
 import * as SecureStore from "expo-secure-store"
@@ -71,11 +71,21 @@ export const useSettings = create<SettingsState>((set, get) => ({
   loaded: false,
 
   load: async () => {
-    const raw = await SecureStore.getItemAsync(SETTINGS_KEY)
+    let raw: string | null
+    try {
+      raw = await SecureStore.getItemAsync(SETTINGS_KEY)
+    } catch (error) {
+      console.warn("Unable to read persisted settings; using defaults.", error)
+      useAppearance.getState().setPreference("system")
+      applyColorScheme("system")
+      set({ ...DEFAULTS, loaded: true })
+      return
+    }
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Settings>
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
+      merged.appearance = normalizeAppearancePreference(parsed.appearance)
       // Chat display dual default (issue #320): fresh installs get Compact,
       // upgrading installs keep Full with the one-time hint armed. The
       // resolved values persist immediately so neither the fresh choice nor
@@ -95,7 +105,11 @@ export const useSettings = create<SettingsState>((set, get) => ({
     useAppearance.getState().setPreference("system")
     applyColorScheme("system")
     set({ loaded: true })
-    await persist(snapshot(get))
+    try {
+      await persist(snapshot(get))
+    } catch (error) {
+      console.warn("Unable to persist initial settings; the app will continue with defaults.", error)
+    }
   },
 
   setPageSize: async (size) => {
