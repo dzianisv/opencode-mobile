@@ -166,6 +166,45 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     visible:
       id: "part-truncated-hp-v1f1-tTARGET"
     timeout: 300000
+# The commit replaces the fetched page's rows, the list re-lays out,
+# and the card can remount collapsed (run 48538951885: scan found the
+# containing page, footer visible, but the detail marker was absent
+# because the detail was unmounted). Re-expand only if the detail is
+# not already showing.
+- scrollUntilVisible:
+    element:
+      text: ".*HP v1f1 bash.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 120000
+    optional: true
+- scrollUntilVisible:
+    element:
+      text: ".*HP v1f1 bash.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 60000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      text: ".*HP v1f1 bash.*"
+    timeout: 60000
+- runFlow:
+    when:
+      notVisible:
+        text: ".*HP-V1F1-TOOL-BEGIN.*"
+    commands:
+      - tapOn:
+          text: ".*HP v1f1 bash.*"
+- scrollUntilVisible:
+    element:
+      text: ".*HP-V1F1-TOOL-BEGIN.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
 - scrollUntilVisible:
     element:
       text: ".*4\\.0 MiB.*"
