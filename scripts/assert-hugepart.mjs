@@ -109,13 +109,23 @@ console.log("\n== request-log assertions ==")
   const rows = gets("f", "hp-v1f1").filter((r) => r.limit === 25)
   if (rows.length === 0) fail("hp10: no limit=25 GETs logged for hp-v1f1")
   else {
-    let scanStart = -1
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (rows[i].before === "no") { scanStart = i; break }
+    // Split into chains at each before=no (newest-page) GET. The
+    // load-older traversal chain and the pageContaining scan chain
+    // both reach the >20 MiB containing page with similar cumulative
+    // shapes (run 48520122677: the traversal chain alone satisfied a
+    // single-chain check). The F1 proof needs the LAST such chain —
+    // the re-scan Load full performs after traversal — so require at
+    // least two chains containing a >20 MiB page and grade the last.
+    const chains = []
+    for (const r of rows) {
+      if (r.before === "no" || chains.length === 0) chains.push([])
+      chains[chains.length - 1].push(r)
     }
-    if (scanStart === -1) fail("hp10: no scan-start (before=no) GET found")
+    const deepChains = chains.filter((c) => c.some((r) => r.responseBytes > 20 * MiB))
+    if (deepChains.length < 2) fail(`hp10: only ${deepChains.length} chain(s) reached the containing page (expected traversal + pageContaining re-scan)`)
+    const scan = deepChains[deepChains.length - 1] || []
+    if (scan.length === 0) fail("hp10: no scan chain found")
     else {
-      const scan = rows.slice(scanStart)
       const ci = scan.findIndex((r) => r.responseBytes > 20 * MiB)
       if (ci === -1) fail("hp10: no containing page (>20 MiB response) in scan")
       else {

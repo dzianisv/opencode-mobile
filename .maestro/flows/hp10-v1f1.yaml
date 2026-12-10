@@ -44,13 +44,33 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
                 duration: 150
       - waitForAnimationToEnd:
           timeout: 15000
-- scrollUntilVisible:
-    element:
+# Bidirectional seek (run 48520122677: flings overshot to the oldest
+# edge, past the target 6 rows below it, and a one-direction UP seek
+# pinned at the top for 600 s). Seek both ways with bounded optional
+# passes, then hard-wait.
+- repeat:
+    times: 3
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V1F1-BEGIN.*"
+          direction: UP
+          speed: 40
+          waitToSettleTimeoutMs: 500
+          timeout: 180000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            text: ".*HP-V1F1-BEGIN.*"
+          direction: DOWN
+          speed: 40
+          waitToSettleTimeoutMs: 500
+          timeout: 180000
+          optional: true
+- extendedWaitUntil:
+    visible:
       text: ".*HP-V1F1-BEGIN.*"
-    direction: UP
-    speed: 40
-    waitToSettleTimeoutMs: 500
-    timeout: 600000
+    timeout: 60000
 - takeScreenshot: hp10-v1f1-target
 # The target part is truncated (or stubbed by the store ladder after
 # the deep scroll); either affordance runs the same pageContaining

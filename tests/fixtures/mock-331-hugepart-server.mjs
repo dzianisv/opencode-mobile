@@ -280,7 +280,7 @@ seed("hp-grouped-deep", "HP Grouped Deep Session", () => {
       "hp-grouped-deep",
       base,
       "HP deep grouped tool",
-      "HP-DEEP-BEGIN\n" + filler(12 * MiB, "deepout") + "\nHP-DEEP-END",
+      "HP-DEEP-TOOL-BEGIN\n" + filler(12 * MiB, "deepout") + "\nHP-DEEP-TOOL-END",
       { command: "cat /dev/big", payload: nestDepth(40) },
       "generic-tool",
       "HP-DEEP",
