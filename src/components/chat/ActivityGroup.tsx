@@ -272,12 +272,19 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
                     truncated={part.truncated}
                     partID={part.id}
                     onLoadFull={onLoadFull}
+                    couldntLoad={!!couldntLoad?.[part.id]}
                   />
                 ),
               )
             : reasoning.length > 0 && <ReasoningBlock text={reasoning} isDark={isDark} />}
           {visibleTools.map((tool) => (
-            <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? onLoadPart : onLoadFull} />
+            <ToolCallCard
+              key={tool.id}
+              tool={tool}
+              isDark={isDark}
+              onLoadFull={tool.truncated?.stub ? onLoadPart : onLoadFull}
+              couldntLoad={!!couldntLoad?.[tool.id]}
+            />
           ))}
           {hiddenTools > 0 && (
             <TouchableOpacity

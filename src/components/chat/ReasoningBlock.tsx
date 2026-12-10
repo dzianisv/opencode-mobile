@@ -14,11 +14,14 @@ interface Props {
   truncated?: Part["truncated"]
   partID?: string
   onLoadFull?: (partID: string) => void
+  // Failed-hydration note (#331 fold-in): renders in the marker row when
+  // Load full could not fetch this part.
+  couldntLoad?: boolean
 }
 
 const STEP = 32 * 1024
 
-export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: Props) {
+export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull, couldntLoad }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const [visible, setVisible] = useState(STEP)
@@ -75,6 +78,14 @@ export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull }: 
                 <TouchableOpacity onPress={() => onLoadFull(partID)} hitSlop={8} testID={`part-load-full-${partID}`}>
                   <Text style={s.loadText}>{t("session.loadFull")}</Text>
                 </TouchableOpacity>
+              )}
+              {couldntLoad && (
+                <Text
+                  testID={partID ? `part-couldnt-load-${partID}` : undefined}
+                  style={[s.markerText, isDark && s.markerTextDark]}
+                >
+                  {t("session.couldntLoadPart")}
+                </Text>
               )}
             </View>
           )}

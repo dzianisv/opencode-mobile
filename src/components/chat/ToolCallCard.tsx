@@ -433,9 +433,13 @@ interface Props {
   isDark: boolean
   // Load full / Load part (#331 §2.4) for truncated or stubbed tool parts.
   onLoadFull?: (partID: string) => void
+  // Failed-hydration note (#331 fold-in): set when Load full / Load part
+  // could not fetch this part, so the footer explains why the part is
+  // still truncated instead of failing silently.
+  couldntLoad?: boolean
 }
 
-export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
+export function ToolCallCard({ tool, isDark, onLoadFull, couldntLoad }: Props) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const icon = (tool.tool && TOOL_ICONS[tool.tool]) || "extension-puzzle-outline"
@@ -504,6 +508,11 @@ export function ToolCallCard({ tool, isDark, onLoadFull }: Props) {
             >
               <Text style={s.loadText}>{tool.truncated.stub ? t("session.loadPart") : t("session.loadFull")}</Text>
             </TouchableOpacity>
+          )}
+          {couldntLoad && (
+            <Text testID={`part-couldnt-load-${tool.id}`} style={[s.truncText, isDark && s.truncTextDark]}>
+              {t("session.couldntLoadPart")}
+            </Text>
           )}
         </View>
       )}

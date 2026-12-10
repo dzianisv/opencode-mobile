@@ -100,6 +100,54 @@ test("the chat composer does not impose a client-side message length cap", () =>
   assert.doesNotMatch(input, /maxLength\s*=/, "the server should decide whether a prompt is too long")
 })
 
+test("a failed Load full surfaces the couldn't-load note in the part's affordance (#331 fold-in)", () => {
+  // Stage 6 residual: hydrateMessage set couldntLoad[partID] on failure,
+  // but the note rendered only for stub rows and dropped parts — a
+  // truncated (non-stub) part stayed truncated with no explanation. The
+  // state → affordance mapping is covered at the source-marker level,
+  // the level this harness uses for components (no RN renderer).
+  const store = readFileSync(path.join(here, "..", "stores", "sessions.ts"), "utf8")
+  assert.match(store, /if \(!page\.found\) \{\s*set\(\(state\) => \(\{ couldntLoad: \{ \.\.\.state\.couldntLoad, \[key\]: true \} \}\)\)/)
+  assert.match(store, /decision\.kind !== "commit"/)
+  assert.match(store, /couldntLoad: \{ \.\.\.state\.couldntLoad, \[key\]: true \}/)
+
+  // Every Load-full / Load-part surface renders the note, gated on its
+  // couldntLoad prop, inside the same affordance that offered the load.
+  const surfaces: Array<[string, string]> = [
+    ["chat/ToolCallCard.tsx", "part-couldnt-load-${tool.id}"],
+    ["chat/ReasoningBlock.tsx", "part-couldnt-load-${partID}"],
+    ["markdown/Markdown.tsx", "part-couldnt-load-${partID}"],
+    ["chat/StubRow.tsx", "part-couldnt-load-${part.id}"],
+  ]
+  for (const [rel, testID] of surfaces) {
+    const src = read(rel)
+    assert.match(src, /couldntLoad\?: boolean/, `${rel} must accept the failed-hydration flag`)
+    assert.ok(src.includes("{couldntLoad && ("), `${rel} must gate the note on couldntLoad`)
+    assert.ok(src.includes('t("session.couldntLoadPart")'), `${rel} must render the localized note`)
+    assert.ok(src.includes(testID), `${rel} must expose the note under ${testID}`)
+  }
+
+  // Both render paths thread the per-part flag through: direct
+  // (MessageBubble) and grouped (ActivityGroup), plus the user-text
+  // marker that MessageBubble renders inline.
+  const bubble = read("chat/MessageBubble.tsx")
+  assert.ok(bubble.includes("couldntLoad={!!couldntLoad?.[tool.id]}"), "direct tool cards must receive couldntLoad")
+  assert.ok(bubble.includes("couldntLoad={!!couldntLoad?.[part.id]}"), "reasoning/markdown parts must receive couldntLoad")
+  assert.ok(bubble.includes("part-couldnt-load-${part.id}"), "the user-text marker must render the note")
+  assert.ok(bubble.includes("part-couldnt-load-${message.id}"), "the dropped-parts marker must render the note")
+
+  const group = read("chat/ActivityGroup.tsx")
+  assert.ok(group.includes("couldntLoad={!!couldntLoad?.[tool.id]}"), "grouped tool cards must receive couldntLoad")
+  assert.ok(group.includes("couldntLoad={!!couldntLoad?.[part.id]}"), "grouped reasoning must receive couldntLoad")
+
+  // The note is localized in every catalog (parity is enforced by
+  // catalog-parity.test.ts; this pins the key the surfaces render).
+  for (const locale of ["en", "ru", "ja", "zh-Hans"]) {
+    const catalog = readFileSync(path.join(here, "..", "lib", "i18n", `${locale}.json`), "utf8")
+    assert.match(catalog, /"couldntLoadPart": "/, `${locale} must carry session.couldntLoadPart`)
+  }
+})
+
 test("the persisted timestamp preference reaches every session message bubble", () => {
   const session = readFileSync(path.join(here, "..", "..", "app", "session", "[id].tsx"), "utf8")
   const bubble = read("chat/MessageBubble.tsx")
