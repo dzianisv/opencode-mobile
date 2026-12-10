@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -8,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  useColorScheme,
   ActivityIndicator,
   Alert,
 } from "react-native"
@@ -38,8 +38,7 @@ const CONNECTION_TYPES: Array<{
 
 export default function EditConnectionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { connections, updateConnection, removeConnection, testConnection } = useConnections()
@@ -67,7 +66,7 @@ export default function EditConnectionScreen() {
 
   if (!connection) {
     return (
-      <View style={[styles.container, isDark && styles.containerDark, styles.center]}>
+      <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }, styles.center]}>
         <Text style={[styles.errorText, isDark && styles.textDark]}>{t("connection.edit.notFound")}</Text>
       </View>
     )
@@ -184,7 +183,7 @@ export default function EditConnectionScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, isDark && styles.containerDark]}
+      style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
       behavior="padding"
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
@@ -333,7 +332,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   center: {
     justifyContent: "center",

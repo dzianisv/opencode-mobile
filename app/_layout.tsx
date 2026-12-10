@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
+import { useAppTheme } from "../src/hooks/useAppTheme"
 import { Stack, router } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { useColorScheme, View, ActivityIndicator, AppState } from "react-native"
+import { View, ActivityIndicator, AppState } from "react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet"
@@ -24,11 +25,11 @@ import { flushPendingSignups } from "../src/lib/waitlist-queue-storage"
 const queryClient = new QueryClient()
 
 function RootLayout() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, backgroundColor } = useAppTheme()
   const { t } = useTranslation()
 
   const { initialize: initAuth, isLoading: authLoading } = useAuth()
+  const settingsLoaded = useSettings((state) => state.loaded)
   const { loadConnections, isLoading: connectionsLoading, client } = useConnections()
   const sseStarted = useRef(false)
   const notifPermissionRequested = useRef(false)
@@ -166,7 +167,7 @@ function RootLayout() {
     }
   }, [client])
 
-  const isLoading = authLoading || connectionsLoading || consentState === "loading"
+  const isLoading = authLoading || connectionsLoading || !settingsLoaded || consentState === "loading"
 
   if (isLoading) {
     return (
@@ -175,7 +176,7 @@ function RootLayout() {
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
+          backgroundColor,
         }}
       >
         <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
@@ -193,11 +194,11 @@ function RootLayout() {
             <Stack
               screenOptions={{
                 headerStyle: {
-                  backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
+                  backgroundColor,
                 },
                 headerTintColor: isDark ? "#ffffff" : "#0a0a0a",
                 contentStyle: {
-                  backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
+                  backgroundColor,
                 },
               }}
             >
