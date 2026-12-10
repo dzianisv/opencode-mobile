@@ -109,6 +109,11 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
     text: ".*4\\.0 MiB.*"
 - waitForAnimationToEnd:
     timeout: 30000
+# hp2 seek pattern (run 48528245410: interleaving seeks for two ids
+# drifted the viewport off the load row and both conditional taps
+# skipped). Seek the truncated affordance only — the target is
+# retained-truncated, not stubbed (END reachable pre-load) — then
+# hard-wait and tap by id immediately.
 - repeat:
     times: 4
     commands:
@@ -118,15 +123,7 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
           direction: UP
           speed: 20
           visibilityPercentage: 50
-          timeout: 60000
-          optional: true
-      - scrollUntilVisible:
-          element:
-            id: "part-load-hp-v1f1-tTARGET"
-          direction: UP
-          speed: 20
-          visibilityPercentage: 50
-          timeout: 60000
+          timeout: 120000
           optional: true
       - scrollUntilVisible:
           element:
@@ -136,32 +133,35 @@ name: HP10 (Stage 6 variant) - v1 pageContaining, containing page crosses 64MiB 
           visibilityPercentage: 50
           timeout: 60000
           optional: true
+- extendedWaitUntil:
+    visible:
+      id: "part-load-full-hp-v1f1-tTARGET"
+    timeout: 60000
+- tapOn:
+    id: "part-load-full-hp-v1f1-tTARGET"
+# Commit proof: after the scan crosses 64 MiB on the containing page,
+# hydration commits and the detail marker shows the 4.0 MiB retained
+# target window. A vetoed containing page (pre-F1) leaves the 256 KiB
+# marker and this seek times out.
+- repeat:
+    times: 3
+    commands:
       - scrollUntilVisible:
           element:
-            id: "part-load-hp-v1f1-tTARGET"
+            id: "part-truncated-hp-v1f1-tTARGET"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-truncated-hp-v1f1-tTARGET"
           direction: DOWN
           speed: 20
           visibilityPercentage: 50
           timeout: 60000
           optional: true
-- runFlow:
-    when:
-      visible:
-        id: "part-load-full-hp-v1f1-tTARGET"
-    commands:
-      - tapOn:
-          id: "part-load-full-hp-v1f1-tTARGET"
-- runFlow:
-    when:
-      visible:
-        id: "part-load-hp-v1f1-tTARGET"
-    commands:
-      - tapOn:
-          id: "part-load-hp-v1f1-tTARGET"
-# Commit proof: after the scan crosses 64 MiB on the containing page,
-# hydration commits and the detail marker shows the 4.0 MiB retained
-# target window. A vetoed containing page (pre-F1) leaves the 256 KiB
-# marker and this seek times out.
 - extendedWaitUntil:
     visible:
       id: "part-truncated-hp-v1f1-tTARGET"
