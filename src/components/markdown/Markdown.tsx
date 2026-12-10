@@ -379,6 +379,9 @@ interface Props {
   truncated?: Part["truncated"]
   partID?: string
   onLoadFull?: (partID: string) => void
+  // Failed-hydration note (#331 fold-in): renders in the marker row when
+  // Load full could not fetch this part.
+  couldntLoad?: boolean
 }
 
 // One fence-aware markdown chunk (#331 §3). react-native-marked's default
@@ -527,7 +530,7 @@ function TailText({ text, theme, partID }: { text: string; theme: typeof lightTh
   )
 }
 
-export function Markdown({ children, truncated, partID, onLoadFull, live }: Props) {
+export function Markdown({ children, truncated, partID, onLoadFull, live, couldntLoad }: Props) {
   const { t } = useTranslation()
   const isDark = useColorScheme() === "dark"
   const theme = isDark ? darkTheme : lightTheme
@@ -616,6 +619,14 @@ export function Markdown({ children, truncated, partID, onLoadFull, live }: Prop
                 {t("session.loadFull")}
               </Text>
             </TouchableOpacity>
+          )}
+          {couldntLoad && (
+            <Text
+              testID={partID ? `part-couldnt-load-${partID}` : undefined}
+              style={{ color: isDark ? "#d4d4d4" : "#525252", fontSize: 13 }}
+            >
+              {t("session.couldntLoadPart")}
+            </Text>
           )}
         </View>
       )}

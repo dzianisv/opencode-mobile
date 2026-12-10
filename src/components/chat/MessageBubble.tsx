@@ -219,6 +219,7 @@ export const MessageBubble = memo(
               truncated={part.truncated}
               partID={part.id}
               onLoadFull={loadFull}
+              couldntLoad={!!couldntLoad?.[part.id]}
             />
           ),
           )}
@@ -244,7 +245,13 @@ export const MessageBubble = memo(
           if (!isUser) {
             return (
               <View key={part.id} style={s.markdownWrap}>
-                <Markdown truncated={part.truncated} partID={part.id} onLoadFull={loadFull} live={live}>
+                <Markdown
+                  truncated={part.truncated}
+                  partID={part.id}
+                  onLoadFull={loadFull}
+                  live={live}
+                  couldntLoad={!!couldntLoad?.[part.id]}
+                >
                   {text}
                 </Markdown>
               </View>
@@ -270,6 +277,11 @@ export const MessageBubble = memo(
                     <TouchableOpacity onPress={() => loadFull(part.id)} hitSlop={8} testID={`part-load-full-${part.id}`}>
                       <Text style={s.loadText}>{t("session.loadFull")}</Text>
                     </TouchableOpacity>
+                  )}
+                  {!!couldntLoad?.[part.id] && (
+                    <Text testID={`part-couldnt-load-${part.id}`} style={[s.stubText, isDark && s.stubTextDark]}>
+                      {t("session.couldntLoadPart")}
+                    </Text>
                   )}
                 </View>
               )}
@@ -304,7 +316,13 @@ export const MessageBubble = memo(
         ) : (
           <>
             {visibleTools.map((tool) => (
-              <ToolCallCard key={tool.id} tool={tool} isDark={isDark} onLoadFull={tool.truncated?.stub ? loadPart : loadFull} />
+              <ToolCallCard
+                key={tool.id}
+                tool={tool}
+                isDark={isDark}
+                onLoadFull={tool.truncated?.stub ? loadPart : loadFull}
+                couldntLoad={!!couldntLoad?.[tool.id]}
+              />
             ))}
             {visibleTools.length < toolParts.length && (
               <TouchableOpacity
@@ -333,7 +351,9 @@ export const MessageBubble = memo(
               </TouchableOpacity>
             )}
             {!!couldntLoad?.[message.id] && (
-              <Text style={[s.stubText, isDark && s.stubTextDark]}>{t("session.couldntLoadPart")}</Text>
+              <Text testID={`part-couldnt-load-${message.id}`} style={[s.stubText, isDark && s.stubTextDark]}>
+                {t("session.couldntLoadPart")}
+              </Text>
             )}
           </View>
         )}

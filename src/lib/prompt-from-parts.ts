@@ -19,12 +19,15 @@ export function extractPromptFromParts(parts: Part[] | undefined): PromptFromPar
   return { text, files }
 }
 
-// Composer length cap (mirrors the session screen's TextInput maxLength).
+// Revert-edit length cap. The composer itself has no maxLength — long
+// prompts must not truncate (#234), and the store caps bound retention
+// of the echoed message (#331). This constant bounds only the
+// revert-to-edit prefill guard below.
 export const COMPOSER_MAX_LENGTH = 10000
 
 // Revert prefill guard (#331 §2.6): prefill is skipped when it cannot
 // faithfully reproduce the original prompt — joined text over the
-// composer cap, any text/file part truncated or stubbed, a file
+// revert-edit cap, any text/file part truncated or stubbed, a file
 // placeholder (payload not retained), or parts dropped by the
 // per-message cap. Without this, resending a kept prefix would
 // silently lose the unloaded middle or the dropped parts.

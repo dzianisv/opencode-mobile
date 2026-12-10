@@ -37,7 +37,9 @@ export function StubRow({
         </TouchableOpacity>
       )}
       {couldntLoad && (
-        <Text style={[s.stubText, isDark && s.stubTextDark]}>{t("session.couldntLoadPart")}</Text>
+        <Text testID={`part-couldnt-load-${part.id}`} style={[s.stubText, isDark && s.stubTextDark]}>
+          {t("session.couldntLoadPart")}
+        </Text>
       )}
     </View>
   )
