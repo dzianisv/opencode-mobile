@@ -82,7 +82,25 @@ export const useSettings = create<SettingsState>((set, get) => ({
       return
     }
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Settings>
+      let parsed: Partial<Settings>
+      try {
+        const value: unknown = JSON.parse(raw)
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          throw new TypeError("Stored settings must be a JSON object.")
+        }
+        parsed = value as Partial<Settings>
+      } catch (error) {
+        console.warn("Unable to parse persisted settings; using defaults.", error)
+        useAppearance.getState().setPreference("system")
+        applyColorScheme("system")
+        set({ ...DEFAULTS, loaded: true })
+        try {
+          await persist(snapshot(get))
+        } catch (persistError) {
+          console.warn("Unable to replace invalid persisted settings.", persistError)
+        }
+        return
+      }
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
       merged.appearance = normalizeAppearancePreference(parsed.appearance)
