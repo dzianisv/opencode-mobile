@@ -142,7 +142,7 @@ test("a failed Load full surfaces the couldn't-load note in the part's affordanc
 
   // The note is localized in every catalog (parity is enforced by
   // catalog-parity.test.ts; this pins the key the surfaces render).
-  for (const locale of ["en", "ru", "ja", "zh-Hans"]) {
+  for (const locale of ["en", "ru", "ja", "zh-Hans", "ar"]) {
     const catalog = readFileSync(path.join(here, "..", "lib", "i18n", `${locale}.json`), "utf8")
     assert.match(catalog, /"couldntLoadPart": "/, `${locale} must carry session.couldntLoadPart`)
   }
