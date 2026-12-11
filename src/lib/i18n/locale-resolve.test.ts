@@ -22,6 +22,12 @@ test("matchSupportedLocale maps ja variants to ja", () => {
   assert.equal(matchSupportedLocale("JA-jp"), "ja") // case-insensitive
 })
 
+test("matchSupportedLocale maps ar variants to ar", () => {
+  assert.equal(matchSupportedLocale("ar"), "ar")
+  assert.equal(matchSupportedLocale("ar-SA"), "ar")
+  assert.equal(matchSupportedLocale("AR-eg"), "ar") // case-insensitive
+})
+
 test("matchSupportedLocale returns null for unsupported languages", () => {
   assert.equal(matchSupportedLocale("fr-FR"), null)
   assert.equal(matchSupportedLocale("ko"), null)
@@ -32,6 +38,7 @@ test("resolveLocale: explicit preference always wins over device tags", () => {
   assert.equal(resolveLocale("en", ["zh-Hans-CN"]), "en")
   assert.equal(resolveLocale("zh-Hans", ["en-US"]), "zh-Hans")
   assert.equal(resolveLocale("ja", ["en-US"]), "ja")
+  assert.equal(resolveLocale("ar", ["en-US"]), "ar")
 })
 
 test("resolveLocale: system preference picks first supported device tag", () => {
