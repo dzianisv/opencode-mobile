@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useColorScheme, Linking } from "react-native"
+import { useAppTheme } from "../src/hooks/useAppTheme"
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking } from "react-native"
 import { Stack, useRouter } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
@@ -23,8 +24,7 @@ import {
 // calls sessionClient.permission.reply the way app/session/[id].tsx does.
 export default function DemoScreen() {
   const router = useRouter()
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   // Built once per mount from pure, hardcoded data (src/lib/demo-script.ts).
@@ -59,7 +59,7 @@ export default function DemoScreen() {
   return (
     <>
       <Stack.Screen options={{ title: t("demo.title"), presentation: "card" }} />
-      <View style={[s.container, isDark && s.containerDark]} testID="demo-screen">
+      <View style={[s.container, isDark && s.containerDark, isAmoled && { backgroundColor: "#000000" }]} testID="demo-screen">
         <View style={[s.banner, isDark && s.bannerDark]} testID="demo-banner">
           <Ionicons name="play-circle-outline" size={16} color="#8b5cf6" />
           <Text style={s.bannerText}>{t("demo.banner")}</Text>
@@ -108,7 +108,7 @@ export default function DemoScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
-  containerDark: { backgroundColor: "#0a0a0a" },
+  containerDark: { backgroundColor: "#111111" },
   textWhite: { color: "#ffffff" },
   metaDark: { color: "#888888" },
 

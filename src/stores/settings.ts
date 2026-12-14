@@ -1,14 +1,18 @@
+import { normalizeAppearancePreference, type AppearancePreference } from "../lib/appearance"
+import { Appearance } from "react-native"
 import { create } from "zustand"
 import * as SecureStore from "expo-secure-store"
 import { type Category, defaultPreferences } from "../lib/notifications"
 import { clampPageSize, mergeStoredSettings, resolveChatDisplay, type ChatDisplayMode } from "../lib/settings-merge"
 import { setAppLocale } from "../lib/i18n/config"
 import type { LocalePreference } from "../lib/i18n/locale-resolve"
+import { useAppearance } from "./appearance"
 import { AnalyticsEvent, track } from "../lib/analytics"
 
 const SETTINGS_KEY = "opencode_settings"
 
 interface Settings {
+  appearance: AppearancePreference
   pageSize: number
   notifications: Record<Category, boolean>
   locale: LocalePreference
@@ -21,6 +25,7 @@ interface Settings {
 // load() branch (resolveChatDisplay) overrides it to "full" for upgrading
 // installs — one DEFAULTS object cannot produce both defaults (issue #320).
 const DEFAULTS: Settings = {
+  appearance: "system",
   pageSize: 25,
   notifications: { ...defaultPreferences },
   locale: "system",
@@ -32,6 +37,7 @@ const DEFAULTS: Settings = {
 interface SettingsState extends Settings {
   loaded: boolean
   load: () => Promise<void>
+  setAppearance: (appearance: AppearancePreference) => Promise<void>
   setPageSize: (size: number) => Promise<void>
   setNotification: (category: Category, enabled: boolean) => Promise<void>
   setLocale: (locale: LocalePreference) => Promise<void>
@@ -40,8 +46,13 @@ interface SettingsState extends Settings {
   setShowMessageTimestamps: (show: boolean) => Promise<void>
 }
 
+function applyColorScheme(appearance: AppearancePreference) {
+  Appearance.setColorScheme(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
+}
+
 function snapshot(get: () => SettingsState): Settings {
   return {
+    appearance: get().appearance,
     pageSize: get().pageSize,
     notifications: get().notifications,
     locale: get().locale,
@@ -60,11 +71,39 @@ export const useSettings = create<SettingsState>((set, get) => ({
   loaded: false,
 
   load: async () => {
-    const raw = await SecureStore.getItemAsync(SETTINGS_KEY)
+    let raw: string | null
+    try {
+      raw = await SecureStore.getItemAsync(SETTINGS_KEY)
+    } catch (error) {
+      console.warn("Unable to read persisted settings; using defaults.", error)
+      useAppearance.getState().setPreference("system")
+      applyColorScheme("system")
+      set({ ...DEFAULTS, loaded: true })
+      return
+    }
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Settings>
+      let parsed: Partial<Settings>
+      try {
+        const value: unknown = JSON.parse(raw)
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          throw new TypeError("Stored settings must be a JSON object.")
+        }
+        parsed = value as Partial<Settings>
+      } catch (error) {
+        console.warn("Unable to parse persisted settings; using defaults.", error)
+        useAppearance.getState().setPreference("system")
+        applyColorScheme("system")
+        set({ ...DEFAULTS, loaded: true })
+        try {
+          await persist(snapshot(get))
+        } catch (persistError) {
+          console.warn("Unable to replace invalid persisted settings.", persistError)
+        }
+        return
+      }
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
+      merged.appearance = normalizeAppearancePreference(parsed.appearance)
       // Chat display dual default (issue #320): fresh installs get Compact,
       // upgrading installs keep Full with the one-time hint armed. The
       // resolved values persist immediately so neither the fresh choice nor
@@ -73,14 +112,22 @@ export const useSettings = create<SettingsState>((set, get) => ({
       merged.chatDisplayMode = resolved.chatDisplayMode
       merged.chatDisplayHintSeen = resolved.chatDisplayHintSeen
       set({ ...merged, loaded: true })
+      useAppearance.getState().setPreference(merged.appearance)
+      applyColorScheme(merged.appearance)
       setAppLocale(merged.locale)
       if (resolved.persistNow) await persist(merged)
       return
     }
     // No stored settings at all: fresh install -> Compact (DEFAULTS),
     // persisted immediately so the choice is stable and visible in Settings.
+    useAppearance.getState().setPreference("system")
+    applyColorScheme("system")
     set({ loaded: true })
-    await persist(snapshot(get))
+    try {
+      await persist(snapshot(get))
+    } catch (error) {
+      console.warn("Unable to persist initial settings; the app will continue with defaults.", error)
+    }
   },
 
   setPageSize: async (size) => {
@@ -99,6 +146,21 @@ export const useSettings = create<SettingsState>((set, get) => ({
     set({ locale })
     setAppLocale(locale) // applies immediately
     await persist({ ...snapshot(get), locale })
+  },
+
+  setAppearance: async (appearance) => {
+    const previous = get().appearance
+    set({ appearance })
+    useAppearance.getState().setPreference(appearance)
+    applyColorScheme(appearance)
+    try {
+      await persist(snapshot(get))
+    } catch (error) {
+      set({ appearance: previous })
+      useAppearance.getState().setPreference(previous)
+      applyColorScheme(previous)
+      throw error
+    }
   },
 
   setChatDisplayMode: async (mode) => {

@@ -6,7 +6,7 @@
 // truly fatal cases will just re-throw and the user can share again.
 
 import React from "react"
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
+import { Appearance, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import { captureException } from "../lib/sentry"
 import { buildCrashReport, shareReport } from "../lib/diagnostics"
 import { log } from "../lib/logbuffer"
@@ -14,6 +14,8 @@ import { log } from "../lib/logbuffer"
 // via the shared i18next instance directly (already initialized by the time
 // this can render, since app/_layout.tsx imports it before mounting).
 import i18n from "../lib/i18n/config"
+import { getThemePalette, resolveThemeMode } from "../lib/appearance"
+import { useAppearance } from "../stores/appearance"
 
 interface Props {
   children: React.ReactNode
@@ -59,33 +61,36 @@ export class ErrorBoundary extends React.Component<Props, State> {
     const message = error.message || i18n.t("errorBoundary.unknownError")
     const stack = (error.stack ?? "").split("\n").slice(0, 6).join("\n")
     const compStack = (componentStack ?? "").split("\n").slice(0, 6).join("\n")
+    const appearance = useAppearance.getState().preference
+    const systemScheme = Appearance.getColorScheme() === "dark" ? "dark" : "light"
+    const colors = getThemePalette(resolveThemeMode(appearance, systemScheme))
 
     return (
-      <View style={styles.root}>
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.title}>{i18n.t("errorBoundary.title")}</Text>
-          <Text style={styles.subtitle}>{i18n.t("errorBoundary.subtitle")}</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{i18n.t("errorBoundary.title")}</Text>
+          <Text style={[styles.subtitle, { color: colors.secondaryText }]}>{i18n.t("errorBoundary.subtitle")}</Text>
 
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>{i18n.t("errorBoundary.errorLabel")}</Text>
-            <Text style={styles.cardBody} selectable>
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.errorLabel")}</Text>
+            <Text style={[styles.cardBody, { color: colors.text }]} selectable>
               {message}
             </Text>
           </View>
 
           {stack ? (
-            <View style={styles.card}>
-              <Text style={styles.cardLabel}>{i18n.t("errorBoundary.stackLabel")}</Text>
-              <Text style={styles.code} selectable>
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.stackLabel")}</Text>
+              <Text style={[styles.code, { color: colors.secondaryText }]} selectable>
                 {stack}
               </Text>
             </View>
           ) : null}
 
           {compStack ? (
-            <View style={styles.card}>
-              <Text style={styles.cardLabel}>{i18n.t("errorBoundary.componentLabel")}</Text>
-              <Text style={styles.code} selectable>
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              <Text style={[styles.cardLabel, { color: colors.mutedText }]}>{i18n.t("errorBoundary.componentLabel")}</Text>
+              <Text style={[styles.code, { color: colors.secondaryText }]} selectable>
                 {compStack}
               </Text>
             </View>
@@ -95,7 +100,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             <TouchableOpacity style={[styles.button, styles.buttonPrimary]} onPress={this.handleShare}>
               <Text style={styles.buttonPrimaryText}>{i18n.t("errorBoundary.shareButton")}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.button, styles.buttonSecondary]} onPress={this.handleRetry}>
+            <TouchableOpacity style={[styles.button, styles.buttonSecondary, { backgroundColor: colors.elevated }]} onPress={this.handleRetry}>
               <Text style={styles.buttonSecondaryText}>{i18n.t("errorBoundary.tryAgainButton")}</Text>
             </TouchableOpacity>
           </View>

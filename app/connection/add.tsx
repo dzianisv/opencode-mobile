@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -8,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  useColorScheme,
   ActivityIndicator,
   Alert,
   Linking,
@@ -32,8 +32,7 @@ import appJson from "../../app.json"
 const APP_VERSION = (appJson as { expo?: { version?: string } }).expo?.version ?? "unknown"
 
 export default function AddConnectionScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { addConnection, testConnection } = useConnections()
@@ -324,7 +323,7 @@ export default function AddConnectionScreen() {
   if (mode === "quick") {
     return (
       <KeyboardAvoidingView
-        style={[styles.container, isDark && styles.containerDark]}
+        style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
         behavior="padding"
         keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
@@ -536,7 +535,7 @@ export default function AddConnectionScreen() {
   // Advanced mode - full options
   return (
     <KeyboardAvoidingView
-      style={[styles.container, isDark && styles.containerDark]}
+      style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
       behavior="padding"
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
@@ -687,7 +686,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   content: {
     padding: 16,
