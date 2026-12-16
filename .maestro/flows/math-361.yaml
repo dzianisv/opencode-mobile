@@ -14,6 +14,12 @@ name: LaTeX math rendering - issue 361
     clearState: true
 - assertVisible:
     id: "telemetry-consent-card"
+# At fontScale 2.0 the decline button starts below the fold.
+- scrollUntilVisible:
+    element:
+      id: "telemetry-decline-button"
+    direction: DOWN
+    timeout: 15000
 - tapOn:
     id: "telemetry-decline-button"
 - assertVisible:
@@ -78,7 +84,7 @@ name: LaTeX math rendering - issue 361
 - scrollUntilVisible:
     element:
       text: ".*frac.*P\\(B\\|A\\).*"
-    direction: DOWN
+    direction: UP
     timeout: 30000
 - takeScreenshot: math361-S4_display_bayes
 # Invalid formula renders its exact source as mono text.
