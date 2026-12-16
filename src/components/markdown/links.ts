@@ -8,11 +8,13 @@
 import { Alert, Linking } from "react-native"
 import * as Clipboard from "expo-clipboard"
 
+// \uE000/\uE001 (math placeholders, #361) are excluded so linkification can
+// never absorb a placeholder into an href.
 // A URL-looking run: http(s)://... or www...., up to whitespace or a
 // delimiter that cannot be part of a URL. Parens stay in the run — a URL
 // like .../wiki/Link_(film) is real — and stripTrailingPunctuation below
 // drops only closers with no matching opener.
-const URL_RUN = /(https?:\/\/[^\s<>"'\[\]{}]+|www\.[^\s<>"'\[\]{}]+)/g
+const URL_RUN = /(https?:\/\/[^\s<>"'\[\]{}\uE000\uE001]+|www\.[^\s<>"'\[\]{}\uE000\uE001]+)/g
 
 const CLOSERS = [")", "]", "}"]
 const OPENERS = ["(", "[", "{"]

@@ -2,9 +2,10 @@
 
 How assistant messages typeset LaTeX math (issue #361) without weakening
 the bounded-rendering invariants from #331/#335/#345 or the transcript
-invariants in `docs/transcript-list.md`. Status: design, pre-implementation,
-revised after independent review (findings F1–F10, then N1–N6). Nothing here ships
-until the implementation PR passes the gates in "Acceptance criteria".
+invariants in `docs/transcript-list.md`. Status: implemented in the Stage 3 PR for #361 (this doc's design,
+revised after independent review findings F1–F10, then N1–N6). Shipping
+still requires the gates in "Acceptance criteria" to pass on that PR;
+verification of the shipped build remains open on #361.
 
 ## Problem
 
@@ -913,3 +914,27 @@ in 4.1.3 SVG output (observed `-0.798ex`/`-1.577ex`); `\def`/`\let` and
 the other dangerous commands are `merror` under `base+ams+textmacros`;
 `maxMacros` (default 1000) and `maxBuffer` (default 5 KiB) option names
 and defaults in pinned 4.1.3, set tight above.
+
+## Implementation notes (Stage 3)
+
+- Files as sketched above: `src/lib/math-segments.ts`,
+  `src/components/markdown/math-engine.ts` (top level pure; MathJax
+  lazy-required inside `loadEngine`), `math-svg.ts`, `MathView.tsx`,
+  Markdown/count-views/BoundedTable/text-bounds/links integration,
+  `--seed-math` mock session, `.maestro/flows/math-361.yaml`, and
+  `.github/workflows/math-361-e2e.yml` (emulator proof + same-run
+  base-vs-head AAB/JS bundle gate).
+- Reviewer notes carried: grant cost = parsed nodes + per-formula
+  overhead (`MATH_GRANT_OVERHEAD`); the 256-pending cap stores no waiter
+  list — a request past the cap stays source until its next mount/render
+  re-enqueues; `mathContext` markers are stripped by the transform before
+  host views; `math-engine.ts` top level imports no MathJax.
+- One deliberate deviation: a matched but not-accepted fence verdict
+  (over cap / over budget) is consumed and renders as `CodeBlock`
+  without draining later fences; identity mismatch still drains the
+  queue fail-closed. This keeps an over-cap fence from disabling every
+  later math fence in the chunk while never misattributing a formula.
+- Metro resolution: the pinned `@mathjax/src/js/*` require paths resolve
+  in Node (CJS) and are proven under Metro by the bundle/emulator CI
+  builds; no `metro.config.js` change unless that proof demands the
+  `#default-font` alias (recorded on the PR either way).
