@@ -935,6 +935,7 @@ and defaults in pinned 4.1.3, set tight above.
   queue fail-closed. This keeps an over-cap fence from disabling every
   later math fence in the chunk while never misattributing a formula.
 - Metro resolution: the pinned `@mathjax/src/js/*` require paths resolve
-  in Node (CJS) and are proven under Metro by the bundle/emulator CI
-  builds; no `metro.config.js` change unless that proof demands the
-  `#default-font` alias (recorded on the PR either way).
+  in Node (CJS) and under Metro; the bundle build proved Metro cannot
+  resolve the `#default-font/*` package-imports specifier, so
+  `metro.config.js` carries the design-permitted resolver alias to
+  `@mathjax/mathjax-newcm-font/cjs/*`.
