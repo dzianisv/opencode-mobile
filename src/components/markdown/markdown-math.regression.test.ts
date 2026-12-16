@@ -240,6 +240,15 @@ test("placeholder after a bare URL is not swallowed into the href", () => {
 
 test("engine converts fixtures, detects merror, adversarial TeX all fall back", () => {
   engine.resetMathEngineForTests()
+  // React Native navigator shape: no appVersion/userAgent (MathJax
+  // context.js crashed on appVersion.includes in the emulator proof).
+  const originalNavigator = (globalThis as Any).navigator
+  Object.defineProperty(globalThis, "navigator", { value: { product: "ReactNative" }, configurable: true })
+  try {
+    assert.equal(engine.convertMath("x^2", false).ok, true, "loads under RN navigator shape")
+  } finally {
+    Object.defineProperty(globalThis, "navigator", { value: originalNavigator, configurable: true })
+  }
   const fraction = engine.convertMath("\\frac{a}{b}", true)
   assert.equal(fraction.ok, true)
   assert.ok(fraction.parsed.nodeCount > 0)

@@ -62,6 +62,33 @@ declare const require: (path: string) => Record<string, unknown>
 function loadEngine(): Engine | null {
   if (engine) return engine
   if (engineFailed) return null
+  // React Native defines window.navigator without appVersion/userAgent;
+  // MathJax's util/context.js calls appVersion.includes(...) at module
+  // load and crashes the app on first conversion (emulator proof,
+  // PR #364 run 49900273957). Shim the missing strings before requiring.
+  const nav = (globalThis as { navigator?: Record<string, unknown> }).navigator
+  if (nav) {
+    for (const key of ["appVersion", "userAgent"]) {
+      if (typeof nav[key] !== "string") {
+        try {
+          nav[key] = ""
+        } catch {
+          try {
+            Object.defineProperty(nav, key, { value: "", configurable: true })
+          } catch {
+            // Non-extensible navigator: the require below will fail into
+            // the catch and formulas render as source.
+          }
+        }
+      }
+    }
+  }
+  if (nav && (typeof nav.appVersion !== "string" || typeof nav.userAgent !== "string")) {
+    // Shim could not be applied; requiring MathJax would crash at module
+    // load. Fail closed to source fallback instead.
+    engineFailed = true
+    return null
+  }
   try {
     // Pinned paths only (design "Metro, module resolution"): base + ams +
     // textmacros. No html/require/autoload/newcommand/noundefined/color —
