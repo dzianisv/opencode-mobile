@@ -111,7 +111,12 @@ name: LaTeX math rendering - issue 361
     id: "math-copy-button"
 - tapOn:
     id: "chat-message-input"
-- pasteText
+- longPressOn:
+    id: "chat-message-input"
+- tapOn:
+    text: "Paste"
+    optional: true
 - takeScreenshot: math361-S7_copy_pasted
 - assertVisible:
-    text: ".*(frac|sqrt|sum|int).*"
+    id: "chat-message-input"
+    text: ".*\\\\(frac|sqrt|sum|int).*"
