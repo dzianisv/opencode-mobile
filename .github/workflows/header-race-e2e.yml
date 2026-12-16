@@ -1,4 +1,4 @@
-name: Header Race E2E (issue 325)
+name: Header Race E2E (issues 325 + 357)
 
 # Dedicated runner for .maestro/flows/header-race-325.yaml (Sentry
 # OPENCODE-MOBILE-6, issue #325): rapid session entry/switch cycles
@@ -18,6 +18,9 @@ on:
     branches: [main]
     paths:
       - "app/session/**"
+      - "app/(tabs)/index.tsx"
+      - "src/lib/list-layout.ts"
+      - "src/stores/sessions.ts"
       - ".maestro/flows/header-race-325.yaml"
       - "tests/fixtures/mock-opencode-server.ts"
       - "scripts/run-e2e-flows.sh"
@@ -26,6 +29,9 @@ on:
     branches: [main]
     paths:
       - "app/session/**"
+      - "app/(tabs)/index.tsx"
+      - "src/lib/list-layout.ts"
+      - "src/stores/sessions.ts"
       - ".maestro/flows/header-race-325.yaml"
       - "tests/fixtures/mock-opencode-server.ts"
       - "scripts/run-e2e-flows.sh"

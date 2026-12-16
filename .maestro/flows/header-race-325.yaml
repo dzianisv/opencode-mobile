@@ -1,7 +1,8 @@
 appId: cc.agentlabs.opencode
 name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (issue 325)
 ---
-# Regression scenario for issue #325: IllegalStateException "The specified
+# Regression scenario for issue #325 (Phases 1-4) and issue #357
+# (Phase 5, long-transcript clipping churn, OPENCODE-MOBILE-7): IllegalStateException "The specified
 # child already has a parent" thrown from react-native-screens
 # ScreenStackHeaderConfig.onUpdate (Fabric updateProps path) 0.2-7.3s after
 # a `session select` breadcrumb in 10/10 production events. The JS trigger
@@ -186,6 +187,57 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
       text: "\\$0\\..*"
     timeout: 15000
 - pressKey: Back
+
+# Phase 5 — long-transcript clipping churn (issue #357,
+# OPENCODE-MOBILE-7): race-long carries 240 tall messages, so entry
+# mounts a full inverted-list window and flinging pages older history
+# in while cells recycle. Dwell cycles fling both directions and back
+# out mid-momentum (pop transition retains the list's views); instant
+# cycles select/back/double-select inside the 400ms load window (the
+# f4841311 two-selects shape). The crash assertion is the logcat
+# verdict in scripts/run-e2e-flows.sh (child already has a parent /
+# Invalid clipping state / FATAL EXCEPTION / process death); here the
+# newest seeded message (239) proving visible each dwell entry shows
+# the entered session's own rows mounted after the churn.
+- assertVisible:
+    id: "session-item-race-long"
+- repeat:
+    times: 8
+    commands:
+      - tapOn:
+          id: "session-item-race-long"
+      - extendedWaitUntil:
+          visible:
+            text: ".*Race long message 239.*"
+          timeout: 15000
+      - swipe:
+          direction: DOWN
+          duration: 120
+      - swipe:
+          direction: DOWN
+          duration: 120
+      - swipe:
+          direction: DOWN
+          duration: 120
+      - swipe:
+          direction: UP
+          duration: 120
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-a"
+      - pressKey: Back
+- repeat:
+    times: 8
+    commands:
+      - tapOn:
+          id: "session-item-race-long"
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-long"
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-b"
+      - pressKey: Back
 
 # Process survived and the list is usable again.
 - extendedWaitUntil:

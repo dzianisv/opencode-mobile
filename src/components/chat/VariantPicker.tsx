@@ -66,7 +66,9 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       </View>
       <BottomSheetFlatList
         data={options}
-        keyExtractor={(item: VariantOption) => item.id ?? "auto"}
+        // Index suffix for null-id options (#357 sibling sweep): two
+        // null-id variants would otherwise share the "auto" cell key.
+        keyExtractor={(item: VariantOption, i: number) => item.id ?? `auto-${i}`}
         renderItem={({ item }: { item: VariantOption }) => {
           const active = item.id === selected
           return (

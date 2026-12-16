@@ -578,7 +578,15 @@ export default function SessionsScreen() {
 
       <UpdateBanner isDark={isDark} />
 
+      {/* removeClippedSubviews off (#357 sibling decision, docs/transcript-list.md):
+          this full-screen list stays mounted under the pushed session
+          screen and re-renders from the global store while push/pop
+          transitions retain its views — the same clipping-detach +
+          transition-retention shape as the transcript, minus inversion.
+          Sheet/connection lists keep the Android default (small,
+          short-lived, no transition churn). */}
       <FlatList data={rows} keyExtractor={rowKeyExtractor} renderItem={renderRow}
+        removeClippedSubviews={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? "#ffffff" : "#0a0a0a"} />
         }
