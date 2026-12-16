@@ -342,7 +342,7 @@ if [ "${MATH_ONLY:-0}" = "1" ]; then
   adb shell settings put system font_scale 2.0 || true
   adb shell cmd uimode night yes || true
   echo "== math flow (issue 361), fontScale 2.0 dark =="
-  if maestro test --debug-output "$ROOT/artifacts/diag/maestro-math-361-fs20" "$ROOT/.maestro/flows/math-361.yaml"; then
+  if maestro test --debug-output "$ROOT/artifacts/diag/maestro-math-361-fs20" "$ROOT/.maestro/flows/math-361-fs20.yaml"; then
     echo "== math flow PASSED (fontScale 2.0 dark) =="
   else
     echo "::error::math flow FAILED (fontScale 2.0 dark)"
