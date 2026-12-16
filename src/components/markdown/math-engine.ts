@@ -66,7 +66,7 @@ function loadEngine(): Engine | null {
   // MathJax's util/context.js calls appVersion.includes(...) at module
   // load and crashes the app on first conversion (emulator proof,
   // PR #364 run 49900273957). Shim the missing strings before requiring.
-  const nav = (globalThis as { navigator?: Record<string, unknown> }).navigator
+  const nav = (globalThis as unknown as { navigator?: Record<string, unknown> }).navigator
   if (nav) {
     for (const key of ["appVersion", "userAgent"]) {
       if (typeof nav[key] !== "string") {
