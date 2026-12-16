@@ -44,6 +44,17 @@ name: LaTeX math rendering - issue 361
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: math361-S1_open
+# Reveal every windowed unit (#345 Show more) so the whole seeded message
+# is mounted before scrolling assertions.
+- repeat:
+    times: 12
+    commands:
+      - tapOn:
+          text: "Show more"
+          optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S1b_revealed
 # Scroll through the math message and back: recycle proof. The inverted
 # transcript starts at the newest content; swipe both directions.
 - swipe:
