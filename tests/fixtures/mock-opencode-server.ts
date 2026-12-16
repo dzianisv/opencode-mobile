@@ -125,7 +125,8 @@ export interface MockServerOptions {
    */
   seedSubagents?: boolean
   /**
-   * Pre-populate three sessions for the #325 header-race investigation
+   * Pre-populate sessions for the #325 header-race investigation
+   * (plus race-long, the #357 long-transcript clipping-churn leg)
    * (.maestro/flows/header-race-325.yaml): race-a and race-c in
    * /mock/project, race-b in /mock/project/other-dir. Each carries priced
    * assistant messages so the session header's costText (#293) is non-null
@@ -583,6 +584,41 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       "Race Charlie — streaming target with a long title as well",
       [0.0143],
       10_000,
+    )
+    // Long-transcript session for the #357 clipping-reparent leg
+    // (OPENCODE-MOBILE-7): 240 tall messages, so the newest 25-message
+    // page already exceeds the transcript window (windowSize 7) and
+    // flinging pages older history in during entry/back cycles — the
+    // cell churn + transition-retention window the crash fired in.
+    sessions.set("race-long", {
+      id: "race-long",
+      slug: "race-long",
+      projectID: "mock-project",
+      directory: "/mock/project",
+      title: "Race Long — long transcript for clipping churn",
+      version: "0.0.0-mock",
+      time: { created: now - 300_000, updated: now - 40_000 },
+    })
+    messagesBySession.set(
+      "race-long",
+      Array.from({ length: 240 }, (_, i) => ({
+        info: {
+          id: `race-long-msg-${i}`,
+          sessionID: "race-long",
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          time: { created: now - 240_000 + i * 1_000, ...(i % 2 === 1 ? { completed: now - 239_500 + i * 1_000 } : {}) },
+          ...(i % 2 === 1 ? { modelID: "mock-model", providerID: "mock", cost: 0.001 } : {}),
+        },
+        parts: [
+          {
+            id: `race-long-part-${i}`,
+            sessionID: "race-long",
+            messageID: `race-long-msg-${i}`,
+            type: "text" as const,
+            text: `Race long message ${i}. ${"Filler line to make this cell tall enough to churn the mounted window. ".repeat(6)}`,
+          },
+        ],
+      })),
     )
   }
 

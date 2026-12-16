@@ -226,7 +226,7 @@ if [ "$anr_rc" -ne 0 ]; then
 fi
 fi
 
-# Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid
+# Header-race stress (#325 OPENCODE-MOBILE-6 + #357 OPENCODE-MOBILE-7 Phase 5): 40+ rapid
 # entry/switch cycles against the 4102 seed, then a deterministic logcat
 # verdict. The flow's own assertions cover user-visible survival and
 # per-session header correctness; the greps below are the crash
@@ -236,7 +236,7 @@ fi
 # setOptions fires was removed with the Stage 3 fix; the gated header
 # effect makes those fires impossible by construction, so the flow now
 # asserts the visible header matches the entered session instead.)
-echo "== header-race flow (issue 325) =="
+echo "== header-race flow (issues 325 + 357) =="
 race_rc=0
 if maestro test --debug-output "$ROOT/artifacts/diag/maestro-header-race-325" "$ROOT/.maestro/flows/header-race-325.yaml"; then
   echo "== header-race flow PASSED =="
@@ -265,6 +265,16 @@ if grep -qE 'ScreenStackHeaderConfig\.onUpdate|ScreenStackHeaderConfig\.kt' "$RA
   race_rc=1
 else
   echo "no ScreenStackHeaderConfig crash frame in logcat"
+fi
+# #357 (OPENCODE-MOBILE-7) sibling native state: the clipping
+# detach/reattach bookkeeping failure. Crash-frame text only, never a
+# benign boot warning.
+if grep -q 'Invalid clipping state' "$RACE_LOG"; then
+  echo "::error::REPRODUCED issue 357: 'Invalid clipping state' found in logcat"
+  grep -B 5 -A 25 'Invalid clipping state' "$RACE_LOG" | head -n 120 || true
+  race_rc=1
+else
+  echo "no 'Invalid clipping state' in logcat"
 fi
 if grep -q 'FATAL EXCEPTION' "$RACE_LOG"; then
   echo "::error::FATAL EXCEPTION found in logcat during header-race cycles"
