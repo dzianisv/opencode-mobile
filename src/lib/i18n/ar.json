@@ -1,0 +1,567 @@
+{
+  "common": {
+    "cancel": "إلغاء",
+    "ok": "موافق",
+    "error": "خطأ",
+    "delete": "حذف",
+    "retry": "إعادة المحاولة",
+    "save": "حفظ",
+    "close": "إغلاق",
+    "shareReport": "مشاركة التقرير"
+  },
+  "settings": {
+    "sections": {
+      "chat": "المحادثة",
+      "security": "الأمان",
+      "notifications": "الإشعارات",
+      "display": "العرض",
+      "privacy": "الخصوصية",
+      "about": "حول"
+    },
+    "chat": {
+      "display": {
+        "label": "عرض المحادثة",
+        "description": "طريقة ظهور نشاط الأدوات في الجلسات",
+        "footer": "يُطبَّق على كل الجلسات. لا تتغير بيانات الجلسة أبدًا، فهذا للعرض فقط.",
+        "modes": {
+          "full": {
+            "label": "النشاط الكامل",
+            "description": "كل استدعاء أداة في بطاقة مستقلة، كما هو الحال الآن"
+          },
+          "compact": {
+            "label": "مضغوط",
+            "description": "استدعاءات الأدوات مجمّعة في صف واحد قابل للطي"
+          },
+          "messages": {
+            "label": "الرسائل فقط",
+            "description": "الرسائل فقط، والنشاط خلف زر واحد"
+          }
+        }
+      }
+    },
+    "security": {
+      "biometricOpen": {
+        "label": "طلب البصمة لفتح التطبيق",
+        "descriptionEnabled": "استخدم Face ID أو Touch ID لفتح التطبيق",
+        "descriptionUnavailable": "المصادقة الحيوية غير متاحة"
+      },
+      "biometricSend": {
+        "label": "طلب البصمة للإرسال",
+        "description": "التحقق من الهوية قبل إرسال الرسائل"
+      },
+      "lockNow": {
+        "label": "قفل التطبيق الآن",
+        "description": "طلب المصادقة لإعادة الفتح"
+      }
+    },
+    "notifications": {
+      "disabledNotice": "الإشعارات معطّلة على مستوى النظام. فعّلها من الإعدادات لتصلك التنبيهات."
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "طوابع وقت الرسائل",
+        "description": "إظهار تاريخ ووقت إرسال كل رسالة"
+      }
+    },
+    "privacy": {
+      "crashReporting": {
+        "label": "تقارير الأعطال وتحليلات الاستخدام",
+        "description": "شارك تقارير أعطال مجهولة الهوية (Sentry) وتحليلات استخدام (PostHog) للمساعدة في تحسين OpenCode. تصل تقارير التشخيص التي تشاركها أيضًا إلى صندوق بريد الدعم لدينا. لا تُضمَّن أي شيفرة أو أوامر."
+      },
+      "privacyPolicy": {
+        "label": "سياسة الخصوصية",
+        "description": "ما البيانات التي نجمعها وكيف"
+      }
+    },
+    "about": {
+      "version": "الإصدار",
+      "github": {
+        "label": "GitHub",
+        "description": "عرض الشيفرة المصدرية"
+      },
+      "docs": {
+        "label": "التوثيق",
+        "description": "تعلّم كيفية استخدام OpenCode"
+      }
+    },
+    "language": {
+      "label": "اللغة",
+      "title": "اختر اللغة",
+      "system": "لغة النظام",
+      "en": "English",
+      "zhHans": "الصينية المبسطة",
+      "ru": "الروسية",
+      "ja": "اليابانية",
+      "ar": "العربية"
+    },
+    "footer": {
+      "appName": "OpenCode Mobile",
+      "tagline": "اتصل بمساعد البرمجة بالذكاء الاصطناعي من أي مكان"
+    },
+    "alerts": {
+      "privacyNotSavedTitle": "لم يُحفظ إعداد الخصوصية",
+      "privacyNotSavedMessage": "تقارير الأعطال متوقفة في هذه الجلسة، لكن تعذّر حفظ اختيارك. يُرجى المحاولة مرة أخرى.",
+      "notificationsDisabledTitle": "الإشعارات معطّلة",
+      "notificationsDisabledMessage": "فعّل إشعارات OpenCode من إعدادات جهازك لتصلك التنبيهات."
+    }
+  },
+  "session": {
+    "titleFallback": "جلسة",
+    "toolbar": {
+      "auto": "تلقائي"
+    },
+    "banners": {
+      "reconnecting": "جارٍ إعادة الاتصال… (المحاولة {{attempt}})",
+      "lastError": "آخر خطأ: {{error}}",
+      "connected": "متصل ✓",
+      "reverted": "تم التراجع عن الرسالة، أعد إرسالها للتأكيد",
+      "undo": "تراجع",
+      "dismiss": "إغلاق",
+      "errorNextAction": "تحقق من الاتصال بالخادم، ثم أعد الإرسال."
+    },
+    "displayHint": {
+      "message": "جديد: أوضاع عرض المحادثة. يمكن الآن طي نشاط الأدوات في صف واحد لتبقى المهام الطويلة سهلة القراءة. يبقى عرضك الحالي «كامل» حتى تغيّره.",
+      "tryCompact": "جرّب المضغوط",
+      "keepFull": "إبقاء الكامل"
+    },
+    "nav": {
+      "previous": "السابق",
+      "next": "التالي",
+      "latest": "الأحدث",
+      "previousLabel": "الرسالة السابقة",
+      "nextLabel": "الرسالة التالية",
+      "latestLabel": "أحدث رسالة",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "الرسالة {{current}} من {{total}}"
+    },
+    "sheet": {
+      "thinking": "التفكير",
+      "tool": "الأداة",
+      "input": "المُدخل",
+      "result": "النتيجة",
+      "error": "خطأ",
+      "file": "الملف"
+    },
+    "empty": {
+      "title": "ابدأ محادثة",
+      "hint": "اكتب / لعرض الأوامر"
+    },
+    "loadingOlder": "جارٍ تحميل الرسائل الأقدم...",
+    "input": {
+      "placeholderListening": "جارٍ الاستماع...",
+      "placeholderFollowUp": "أرسل رسالة متابعة...",
+      "placeholderDefault": "اكتب رسالة..."
+    },
+    "actions": {
+      "editMessage": "تعديل الرسالة",
+      "replace": "استبدال",
+      "selectText": "تحديد النص",
+      "copyAll": "نسخ الكل",
+      "copy": "نسخ",
+      "copied": "تم النسخ"
+    },
+    "alerts": {
+      "messageActionsTitle": "إجراءات الرسالة",
+      "notSupportedTitle": "غير مدعوم",
+      "notSupportedMessage": "يتطلب تعديل الرسائل المرسلة إصدارًا أحدث من خادم opencode. يُرجى تحديث الخادم والمحاولة مرة أخرى.",
+      "revertAuthFailedTitle": "فشلت المصادقة",
+      "revertAuthFailedMessage": "رُفضت بيانات اعتماد الخادم. تحقق من اتصالك وحاول مرة أخرى.",
+      "editFailedTitle": "فشل التعديل",
+      "editFailedMessage": "تعذّر التراجع إلى هذه الرسالة. يُرجى المحاولة مرة أخرى.",
+      "replaceDraftTitle": "استبدال المسودة؟",
+      "replaceDraftMessage": "لديك رسالة غير مرسلة في مربع الكتابة. سيؤدي تعديل هذه الرسالة إلى استبدالها.",
+      "cameraPermissionTitle": "الإذن مطلوب",
+      "cameraPermissionMessage": "يلزم الوصول إلى الكاميرا لالتقاط الصور.",
+      "emptyClipboardTitle": "الحافظة فارغة",
+      "emptyClipboardMessage": "لا تحتوي الحافظة على نص أو صورة.",
+      "authRequiredTitle": "المصادقة مطلوبة",
+      "authRequiredMessage": "المصادقة الحيوية مطلوبة للإرسال. يُرجى المحاولة مرة أخرى.",
+      "sendFailedTitle": "لم تُرسَل الرسالة",
+      "sendFailedMessage": "تعذّر إرسال رسالتك. تحقق من اتصالك وحاول مرة أخرى.",
+      "replyFailedTitle": "فشل الرد",
+      "replyFailedMessage": "تعذّر إرسال ردك. يُرجى المحاولة مرة أخرى.",
+      "rejectFailedTitle": "فشل الرفض",
+      "rejectFailedMessage": "تعذّر إرسال ردك. يُرجى المحاولة مرة أخرى.",
+      "imageFailedTitle": "لم تُرفَق الصورة",
+      "imageFailedMessage": "تعذّرت معالجة صورة واحدة أو أكثر. يُرجى تجربة صورة أخرى.",
+      "speechErrorTitle": "فشل الإدخال الصوتي",
+      "speechErrorMessage": "تعذّر استخدام الإدخال الصوتي. تحقق من إذن الميكروفون وحاول مرة أخرى."
+    },
+    "partTruncated": "مقتطع، الحجم الأصلي {{size}}. لم يُحمَّل الجزء الأوسط من هذا المحتوى.",
+    "partTruncatedCopy": "مقتطع، الحجم الأصلي {{size}}. لم يُحمَّل الجزء الأوسط من هذا المحتوى.",
+    "partStub": "غير مُحمَّل، الحجم الأصلي {{size}}.",
+    "loadFull": "تحميل الكل",
+    "loadPart": "تحميل الجزء",
+    "imageTooLarge": "الصورة أكبر من أن تُعرض ({{size}})",
+    "historyLimitServer": "لا يمكن تحميل السجل الأقدم، فنافذة الخادم كبيرة جدًا.",
+    "historyLimitRows": "اقتُطع السجل الأقدم ليبقى التطبيق سريع الاستجابة.",
+    "revertTooLarge": "هذه الرسالة أكبر من أن تُعدَّل، فلم تُحمَّل بالكامل.",
+    "showMore": "عرض المزيد",
+    "toolOutputTruncated": "المخرجات مقتطعة، الحجم الأصلي {{size}}.",
+    "partsDropped": "لم يُحمَّل {{count}} من أجزاء هذه الرسالة.",
+    "couldntLoadPart": "تعذّر تحميل هذا الجزء. ربما لم يعد متاحًا.",
+    "sheetTruncated": "مقتطع، لم يُحمَّل باقي هذه الرسالة."
+  },
+  "connection": {
+    "shared": {
+      "connectionType": "نوع الاتصال",
+      "types": {
+        "local": "محلي",
+        "tunnel": "نفق",
+        "cloud": "سحابي"
+      },
+      "name": "الاسم",
+      "namePlaceholder": "خادمي",
+      "serverUrl": "رابط الخادم",
+      "directoryOptional": "مجلد المشروع (اختياري)",
+      "authentication": "المصادقة",
+      "username": "اسم المستخدم",
+      "password": "كلمة المرور",
+      "alerts": {
+        "enterName": "يُرجى إدخال اسم للاتصال",
+        "enterUrl": "يُرجى إدخال رابط الخادم",
+        "invalidUrlTitle": "رابط غير صالح",
+        "invalidUrlMessage": "أدخل رابطًا كاملًا يتضمن http:// أو https://، مثل http://192.168.1.100:4096",
+        "connectionFailedTitle": "فشل الاتصال",
+        "unknownError": "خطأ غير معروف",
+        "saveFailedTitle": "تعذّر حفظ الاتصال",
+        "saveFailedMessage": "نجح اختبار الاتصال، لكن فشل حفظه. يُرجى المحاولة مرة أخرى."
+      }
+    },
+    "add": {
+      "quick": {
+        "title": "الاتصال بـ OpenCode",
+        "subtitle": "أدخل عنوان IP لحاسوبك للاتصال",
+        "ipAddressLabel": "عنوان IP",
+        "nameOptionalLabel": "الاسم (اختياري)",
+        "namePlaceholder": "جهاز Mac الخاص بي",
+        "passwordIfSetLabel": "كلمة المرور (إن كانت مضبوطة على الخادم)",
+        "passwordPlaceholder": "اتركها فارغة إن لم توجد",
+        "usernameHintPrefix": "اسم المستخدم الافتراضي هو ",
+        "usernameHintMiddle": ". تريد اسم مستخدم مخصصًا؟ استخدم ",
+        "usernameHintSuffix": ".",
+        "advancedOptionsLink": "خيارات متقدمة",
+        "connectButton": "اتصال",
+        "helpTitle": "كيف تعرف عنوان IP:",
+        "helpMacPrefix": "على جهاز Mac، شغّل:",
+        "helpTailscalePrefix": "أمثلة Tailscale:",
+        "helpProtocolPrefix": "استخدم ",
+        "helpProtocolMiddle": " للعناوين المحلية وعناوين Tailscale ما لم يكن TLS مضبوطًا، وعندها استخدم ",
+        "helpProtocolSuffix": ".",
+        "helpRunningPrefix": "تأكد من أن OpenCode يعمل:",
+        "connectCardTitle": "OpenCode Connect",
+        "connectCardBadge": "قريبًا",
+        "connectCardDesc": "اربط هاتفك بخادم opencode بلا إعداد نفق ولا ضبط جدار حماية. اتصال بلمسة واحدة من أي مكان.",
+        "advancedLink": "خيارات متقدمة (الأنفاق، السحابة، المصادقة)"
+      },
+      "waitlist": {
+        "successText": "أنت على القائمة، وسنراسلك بالبريد عندما يصبح OpenCode Connect جاهزًا.",
+        "joinButton": "انضم إلى قائمة الانتظار",
+        "alertTitle": "انضم إلى قائمة الانتظار",
+        "queuedText": "حُفظ على هذا الجهاز، وسنكمل تسجيلك فور عودتك إلى الاتصال. لا تحتاج إلى فعل أي شيء.",
+        "emailUsLink": "ما زال لا يعمل؟ راسلنا بالبريد بدلًا من ذلك",
+        "emailUsButton": "راسلنا بالبريد",
+        "queueFailedMessage": "تعذّر الوصول إلى خدمة التسجيل أو حفظ طلبك على هذا الجهاز. يمكنك مراسلتنا بالبريد بدلًا من ذلك وسنضيفك يدويًا.",
+        "noMailAppMessage": "لا يتوفر تطبيق بريد. يُرجى مراسلة support@agentlabs.cc بعنوان \"OpenCode Connect Waitlist\"."
+      },
+      "advanced": {
+        "backToQuick": "الوضع البسيط",
+        "urlHintPrefix": "أمثلة محلية/Tailscale: ",
+        "urlHintOr": " أو ",
+        "urlHintUse": ". استخدم ",
+        "urlHintSuffix": " فقط عند ضبط TLS.",
+        "directoryHint": "اتركه فارغًا لاستخدام المجلد الحالي للخادم، أو حدّد مسارًا للعمل في مجلد آخر.",
+        "saveButton": "حفظ الاتصال"
+      },
+      "alerts": {
+        "enterIp": "يُرجى إدخال عنوان IP لحاسوبك",
+        "connectionFailedMessage": "{{summary}}\n\nالهدف: {{target}}\nالخطأ: {{error}}"
+      }
+    },
+    "edit": {
+      "notFound": "لم يُعثر على الاتصال",
+      "directoryHint": "اتركه فارغًا لاستخدام المجلد الحالي للخادم. ستُنشأ الجلسات في هذا المجلد.",
+      "passwordLabel": "كلمة المرور (اتركها فارغة للإبقاء على الحالية)",
+      "testButton": "اختبار الاتصال",
+      "saveButton": "حفظ التغييرات",
+      "deleteButton": "حذف الاتصال",
+      "alerts": {
+        "successTitle": "نجاح",
+        "successMessage": "تم الاتصال بنجاح!",
+        "connectionFailedMessage": "{{summary}}\n\n({{detail}})",
+        "noDetail": "لا توجد تفاصيل",
+        "deleteTitle": "حذف الاتصال",
+        "deleteMessage": "هل أنت متأكد من حذف \"{{name}}\"؟"
+      }
+    }
+  },
+  "nav": {
+    "sessionsTab": "الجلسات",
+    "connectionsTab": "الاتصالات",
+    "settingsTab": "الإعدادات",
+    "addConnectionTitle": "إضافة اتصال",
+    "editConnectionTitle": "تعديل الاتصال"
+  },
+  "connectionsList": {
+    "activeBadge": "نشط",
+    "lastConnected": "آخر اتصال: {{date}}",
+    "actionsAlert": {
+      "message": "ماذا تريد أن تفعل؟",
+      "edit": "تعديل"
+    },
+    "empty": {
+      "title": "لا توجد اتصالات",
+      "subtitle": "أضف اتصالًا بخادم OpenCode الخاص بك"
+    },
+    "header": "المس للتبديل، واضغط مطولًا لعرض الخيارات",
+    "preferences": {
+      "title": "التفضيلات",
+      "pageSizeLabel": "الرسائل في كل صفحة",
+      "pageSizeHint": "عدد الرسائل التي تُحمَّل عند فتح جلسة. كلما قلّ العدد كان أسرع."
+    }
+  },
+  "sessionsList": {
+    "untitledSession": "جلسة بلا عنوان",
+    "time": {
+      "justNow": "الآن",
+      "minutesAgo": "منذ {{count}} د",
+      "hoursAgo": "منذ {{count}} س",
+      "daysAgo": "منذ {{count}} ي"
+    },
+    "actions": {
+      "rename": "إعادة التسمية"
+    },
+    "alerts": {
+      "renameFailedTitle": "فشلت إعادة التسمية",
+      "renameFailedMessage": "تعذّرت إعادة تسمية الجلسة. يُرجى المحاولة مرة أخرى.",
+      "deleteTitle": "حذف الجلسة",
+      "deleteMessage": "حذف \"{{title}}\"؟",
+      "deleteFailedTitle": "فشل الحذف",
+      "deleteFailedMessage": "تعذّر حذف الجلسة. يُرجى المحاولة مرة أخرى.",
+      "createFailedMessage": "فشل إنشاء الجلسة. تحقق من اتصالك وحاول مرة أخرى."
+    },
+    "empty": {
+      "noConnectionTitle": "لا يوجد اتصال",
+      "noConnectionSubtitle": "اتصل بحاسوب يشغّل opencode serve على شبكتك أو عبر Tailscale للبدء.",
+      "setupGuideLink": "كيفية إعداد خادم",
+      "addConnectionButton": "إضافة اتصال",
+      "tryDemoButton": "جرّب عرضًا تجريبيًا (بلا خادم)",
+      "authFailedTitle": "فشلت المصادقة",
+      "authFailedSubtitle": "رفض {{name}} بيانات اعتمادك. تحقق من اسم المستخدم وكلمة المرور لإعادة الاتصال.",
+      "checkCredentialsButton": "التحقق من بيانات الاعتماد",
+      "noSessions": "لا توجد جلسات بعد"
+    },
+    "newSessionModal": {
+      "title": "جلسة جديدة",
+      "currentProjectLabel": "المشروع الحالي",
+      "serverDefault": "افتراضي الخادم",
+      "recentProjectsLabel": "المشاريع الأخيرة",
+      "serverProjectsLabel": "مشاريع الخادم",
+      "browseFoldersLabel": "تصفح المجلدات…",
+      "browseFoldersHint": "استكشف نظام ملفات الخادم",
+      "enterPathLabel": "إدخال المسار يدويًا",
+      "createInButton": "إنشاء في {{dir}}",
+      "createSessionButton": "إنشاء جلسة",
+      "chooseDifferentDirectory": "اختر مجلدًا آخر"
+    },
+    "renameModal": {
+      "title": "إعادة تسمية الجلسة"
+    }
+  },
+  "notifications": {
+    "categories": {
+      "permissions": {
+        "label": "طلبات الأذونات",
+        "description": "عندما تحتاج أداة إلى موافقة للمتابعة"
+      },
+      "questions": {
+        "label": "الأسئلة",
+        "description": "عندما يحتاج المساعد إلى إدخالك"
+      },
+      "completed": {
+        "label": "اكتمال المهمة",
+        "description": "عندما تنتهي جلسة من المعالجة"
+      },
+      "errors": {
+        "label": "الأخطاء",
+        "description": "عندما تواجه جلسة مشكلة"
+      },
+      "connection": {
+        "label": "الاتصال",
+        "description": "عندما يفقد التطبيق الاتصال لفترة طويلة"
+      }
+    }
+  },
+  "errorBoundary": {
+    "title": "حدث خطأ ما",
+    "subtitle": "واجه التطبيق خطأً غير متوقع، وأُبلغ عنه تلقائيًا. يمكنك مشاركة تقرير مفصل لمساعدتنا على إصلاحه أسرع.",
+    "errorLabel": "الخطأ",
+    "unknownError": "خطأ غير معروف",
+    "stackLabel": "المكدس",
+    "componentLabel": "المكوّن",
+    "shareButton": "مشاركة التقرير",
+    "tryAgainButton": "حاول مرة أخرى"
+  },
+  "telemetryConsent": {
+    "title": "هل تساعد في تحسين OpenCode؟",
+    "body": "شارك تقارير أعطال مجهولة الهوية وتحليلات استخدام لمساعدتنا على إيجاد الأخطاء وإصلاحها أسرع. تصل تقارير التشخيص التي تشاركها أيضًا إلى صندوق بريد الدعم لدينا. لا تُضمَّن أبدًا أي شيفرة أو أوامر أو عناوين خوادم.",
+    "bullets": {
+      "deviceInfo": "طراز الجهاز وإصدار النظام وإصدار التطبيق",
+      "stackTraces": "تتبعات المكدس للأعطال (بلا قيم المتغيرات)",
+      "usageEvents": "أحداث استخدام مجهولة الهوية (فتح التطبيق، محاولات الاتصال، الرسائل المرسلة)، تُرسَل إلى PostHog EU",
+      "noCode": "شيفرتك أو أوامرك أو رسائل محادثتك",
+      "noServerUrls": "روابط الخوادم أو رموز المصادقة"
+    },
+    "privacyLink": "اقرأ سياسة الخصوصية كاملة",
+    "declineA11yLabel": "لا شكرًا، رفض تقارير الأعطال والتحليلات",
+    "declineButton": "لا شكرًا",
+    "allowA11yLabel": "السماح بتقارير الأعطال وتحليلات الاستخدام مجهولة الهوية",
+    "allowButton": "سماح",
+    "footnote": "يمكنك تغيير هذا في أي وقت من الإعدادات ← الخصوصية."
+  },
+  "authGate": {
+    "title": "OpenCode مقفل",
+    "subtitle": "تحقق من هويتك للوصول إلى جلساتك",
+    "unlockButton": "فتح القفل"
+  },
+  "chat": {
+    "permissionPrompt": {
+      "title": "الإذن مطلوب",
+      "deny": "رفض",
+      "always": "دائمًا",
+      "allow": "سماح"
+    },
+    "questionPrompt": {
+      "headerFallback": "سؤال",
+      "answerPlaceholder": "اكتب إجابتك...",
+      "customAnswerLabel": "اكتب إجابتك الخاصة",
+      "dismiss": "إغلاق",
+      "next": "التالي",
+      "submit": "إرسال"
+    },
+    "statusIndicator": {
+      "retrying": "جارٍ إعادة المحاولة (المحاولة {{attempt}})...",
+      "working": "جارٍ العمل..."
+    },
+    "slashPopover": {
+      "customBadge": "أمر"
+    },
+    "modelPicker": {
+      "title": "اختر النموذج",
+      "searchPlaceholder": "ابحث في النماذج..."
+    },
+    "variantPicker": {
+      "title": "مستوى التفكير",
+      "autoLabel": "تلقائي",
+      "autoDescription": "استخدام مستوى التفكير الافتراضي للنموذج",
+      "effort": {
+        "low": "تفكير أسرع وأقل تعمقًا",
+        "medium": "توازن بين التفكير والسرعة",
+        "high": "تفكير عميق وشامل"
+      }
+    },
+    "directorySwitcher": {
+      "title": "تبديل المشروع",
+      "serverDefaultLabel": "افتراضي الخادم",
+      "browseLabel": "تصفح…",
+      "recentProjectsLabel": "المشاريع الأخيرة",
+      "usesServerDir": "يستخدم مجلد العمل الخاص بالخادم"
+    },
+    "directoryBrowserSheet": {
+      "noActiveConnection": "لا يوجد اتصال نشط",
+      "listFailed": "فشل عرض محتويات المجلد",
+      "title": "تصفح المجلدات",
+      "jumpPlaceholder": "انتقل إلى مسار...",
+      "noSubfolders": "لا توجد مجلدات فرعية هنا",
+      "enterPathHint": "أدخل مسارًا في الأعلى لبدء التصفح",
+      "useFolderButton": "استخدام {{folder}}",
+      "thisFolderFallback": "هذا المجلد"
+    },
+    "reasoningBlock": {
+      "label": "التفكير"
+    },
+    "toolCallCard": {
+      "fallbackTitle": "أداة",
+      "patternOnly": "النمط: {{pattern}}",
+      "patternWithPath": "النمط: {{pattern}} في {{path}}"
+    },
+    "activityGroup": {
+      "actionOne": "إجراء واحد",
+      "actions": "الإجراءات: {{count}}",
+      "actionsSoFar": "الإجراءات حتى الآن: {{count}}",
+      "editOne": "تعديل واحد",
+      "edits": "التعديلات: {{count}}",
+      "commandOne": "أمر واحد",
+      "commands": "الأوامر: {{count}}",
+      "readOne": "قراءة واحدة",
+      "reads": "القراءات: {{count}}",
+      "thinking": "تفكير",
+      "failed": "الفاشلة: {{count}}",
+      "moreFailures": "+{{count}} أخرى",
+      "failureExit": "{{title}}، رمز الخروج {{code}}",
+      "failedTitle": "فشل {{title}}",
+      "tapToExpand": "المس للتوسيع",
+      "working": "جارٍ العمل…",
+      "showMore": "عرض المزيد",
+      "showMoreTools": "عرض المزيد من استدعاءات الأدوات ({{count}} أخرى)"
+    },
+    "sessionInfo": {
+      "noUsageData": "لا توجد بيانات استخدام بعد",
+      "loading": "جارٍ التحميل...",
+      "loadOlderMessages": "تحميل الرسائل الأقدم",
+      "jumpToBeginning": "الانتقال إلى أقدم رسالة محمّلة",
+      "pills": {
+        "in": "داخل",
+        "out": "خارج",
+        "think": "تفكير",
+        "cacheRead": "قراءة ذاكرة",
+        "cacheWrite": "كتابة ذاكرة"
+      },
+      "meta": {
+        "created": "الإنشاء",
+        "updated": "التحديث",
+        "messages": "الرسائل",
+        "changes": "التغييرات",
+        "shared": "مشتركة",
+        "yes": "نعم"
+      },
+      "time": {
+        "justNow": "الآن",
+        "minutesAgo": "منذ {{count}} د",
+        "hoursAgo": "منذ {{count}} س",
+        "daysAgo": "منذ {{count}} ي"
+      }
+    },
+    "subagents": {
+      "title": "الوكلاء الفرعيون",
+      "running": "قيد التشغيل",
+      "done": "منتهٍ",
+      "idle": "خامل",
+      "failed": "فاشل",
+      "none": "لا يوجد وكلاء فرعيون بعد",
+      "loadError": "تعذّر تحميل الوكلاء الفرعيين",
+      "retry": "إعادة المحاولة",
+      "summary": "الوكلاء الفرعيون: {{count}} · {{detail}}"
+    }
+  },
+  "demo": {
+    "title": "عرض تجريبي",
+    "banner": "عرض تجريبي: محادثة نموذجية بلا خادم متصل",
+    "ctaTitle": "أعجبك ما رأيت؟",
+    "ctaSubtitle": "كان هذا عرضًا تجريبيًا مُعدًّا مسبقًا. اربط خادم opencode الخاص بك لتفعل هذا فعليًا.",
+    "connectButton": "اربط خادمك الخاص",
+    "setupGuideLink": "كيفية إعداد خادم",
+    "hostedCtaLink": "ليس لديك خادم؟ انضم إلى قائمة انتظار OpenCode Connect، مستضاف بلا إعداد"
+  },
+  "update": {
+    "available": "يتوفر تحديث",
+    "body": "صدر الإصدار {{version}}. أنت على {{current}}.",
+    "action": "احصل عليه",
+    "dismiss": "ليس الآن",
+    "upToDate": "محدّث",
+    "playAvailable": "إصدار جديد يُطرح تدريجيًا",
+    "playBody": "يُطرح الإصدار {{version}} على مراحل، وسيعرضه Play عندما يصل إلى حسابك. أنت على {{current}}.",
+    "playAction": "تحقق من Play",
+    "playRollingOut": "يُطرح على مراحل"
+  }
+}
