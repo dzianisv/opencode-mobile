@@ -335,6 +335,7 @@ if [ "${MATH_ONLY:-0}" = "1" ]; then
     echo "::error::math flow FAILED (fontScale 1.0)"
     math_rc=1
   fi
+  find "$ROOT/artifacts/diag/maestro-math-361" -path "*takeScreenshot*" -name "math361-*.png" -exec cp {} "$ROOT/artifacts/screenshots/" \; 2>/dev/null || true
   for shot in "$ROOT"/artifacts/screenshots/math361-*.png; do
     [ -f "$shot" ] && mv "$shot" "${shot%.png}-fs10-light.png"
   done
@@ -347,6 +348,7 @@ if [ "${MATH_ONLY:-0}" = "1" ]; then
     echo "::error::math flow FAILED (fontScale 2.0 dark)"
     math_rc=1
   fi
+  find "$ROOT/artifacts/diag/maestro-math-361-fs20" -path "*takeScreenshot*" -name "math361-*.png" -exec cp {} "$ROOT/artifacts/screenshots/" \; 2>/dev/null || true
   for shot in "$ROOT"/artifacts/screenshots/math361-*.png; do
     case "$shot" in *fs10*) ;; *) [ -f "$shot" ] && mv "$shot" "${shot%.png}-fs20-dark.png" ;; esac
   done
