@@ -1,0 +1,20 @@
+diff --git a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/fabric/mounting/SurfaceMountingManager.java b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/fabric/mounting/SurfaceMountingManager.java
+index dee20e3..dbff07d 100644
+--- a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/fabric/mounting/SurfaceMountingManager.java
++++ b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/fabric/mounting/SurfaceMountingManager.java
+@@ -398,6 +398,15 @@ public class SurfaceMountingManager {
+       // thus prevent the RemoveDeleteTree worker from deleting this
+       // View in the future.
+       if (viewParent instanceof ViewGroup) {
++        // opencode-mobile #357: if the view was removed while a
++        // transition retained it (react-native-screens
++        // startRemovalTransition / Android disappearing children),
++        // mParent is set but the view is absent from the parent's
++        // child array, so removeView below is a silent no-op and the
++        // insert crashes with child-already-has-parent. Ending the
++        // view transition first forces the deferred detach, clearing
++        // mParent so this guard actually works.
++        ((ViewGroup) viewParent).endViewTransition(view);
+         ((ViewGroup) viewParent).removeView(view);
+       }
+       mErroneouslyReaddedReactTags.add(tag);

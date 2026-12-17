@@ -113,7 +113,9 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
           autoCapitalize="none"
         />
       </View>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetSectionList
+        removeClippedSubviews={false}
         sections={sections}
         keyExtractor={(item: ModelItem) => `${item.providerID}/${item.modelID}`}
         renderSectionHeader={({ section }: { section: { title: string } }) => (

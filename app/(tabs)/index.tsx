@@ -17,6 +17,7 @@ import {
   Linking,
 } from "react-native"
 import { router, useFocusEffect } from "expo-router"
+import { useIsFocused } from "@react-navigation/native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { useSessions } from "../../src/stores/sessions"
@@ -214,7 +215,7 @@ export default function SessionsScreen() {
 
   // Flatten sessions into header+item rows. Skip headers entirely when
   // everything lives in one directory — a lone header adds noise, not clarity.
-  const rows = useMemo<ListRow[]>(() => {
+  const liveRows = useMemo<ListRow[]>(() => {
     const groups = groupByDirectory(sessions)
     if (groups.length <= 1) {
       return sessions.map((session) => ({ type: "session", session }))
@@ -235,6 +236,21 @@ export default function SessionsScreen() {
     }
     return out
   }, [sessions, collapsedDirs])
+
+  // Frozen rows while unfocused (#357 recurrence, docs/transcript-list.md
+  // invariant 4): this list stays mounted under the pushed session
+  // screen, and the global store keeps churning (selectSession commit,
+  // SSE, a late loadSessions resolve reordering rows). Applying those
+  // updates here generated Fabric mount moves against views the push/pop
+  // transition still retained — the OPENCODE-MOBILE-7 producer. The
+  // snapshot applies fresh rows only while focused; the useFocusEffect
+  // refetch below already refreshes the store on focus, so nothing is
+  // lost by holding the snapshot while covered.
+  const isFocused = useIsFocused()
+  const [rows, setRows] = useState<ListRow[]>(liveRows)
+  useEffect(() => {
+    if (isFocused) setRows(liveRows)
+  }, [isFocused, liveRows])
 
   // Fetch server-known projects when the new session modal opens
   useEffect(() => {
@@ -578,13 +594,13 @@ export default function SessionsScreen() {
 
       <UpdateBanner isDark={isDark} />
 
-      {/* removeClippedSubviews off (#357 sibling decision, docs/transcript-list.md):
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md):
           this full-screen list stays mounted under the pushed session
-          screen and re-renders from the global store while push/pop
-          transitions retain its views — the same clipping-detach +
-          transition-retention shape as the transcript, minus inversion.
-          Sheet/connection lists keep the Android default (small,
-          short-lived, no transition churn). */}
+          screen while push/pop transitions retain its views. Rows are
+          frozen while unfocused (above), so it no longer re-renders
+          from the global store under the transition; clipping stays
+          off as the parallel-producer closure. All sibling lists are
+          now explicit false too (table in the doc). */}
       <FlatList data={rows} keyExtractor={rowKeyExtractor} renderItem={renderRow}
         removeClippedSubviews={false}
         refreshControl={
@@ -601,7 +617,7 @@ export default function SessionsScreen() {
             </View>
           )
         }
-        contentContainerStyle={sessions.length === 0 ? styles.emptyContent : undefined}
+        contentContainerStyle={rows.length === 0 ? styles.emptyContent : undefined}
       />
 
       {/* FAB to create new session */}

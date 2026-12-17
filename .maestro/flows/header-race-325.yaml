@@ -2,7 +2,8 @@ appId: cc.agentlabs.opencode
 name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (issue 325)
 ---
 # Regression scenario for issue #325 (Phases 1-4) and issue #357
-# (Phase 5, long-transcript clipping churn, OPENCODE-MOBILE-7): IllegalStateException "The specified
+# (Phase 5 long-transcript clipping churn, Phase 6 pop->push
+# transition-retention recurrence, OPENCODE-MOBILE-7): IllegalStateException "The specified
 # child already has a parent" thrown from react-native-screens
 # ScreenStackHeaderConfig.onUpdate (Fabric updateProps path) 0.2-7.3s after
 # a `session select` breadcrumb in 10/10 production events. The JS trigger
@@ -238,6 +239,45 @@ name: Header race entry/switch stress - Sentry OPENCODE-MOBILE-6 regression (iss
       - tapOn:
           id: "session-item-race-b"
       - pressKey: Back
+
+# Phase 6 — transition-retention recurrence (issue #357, 0.4.33 event):
+# pop -> push a DIFFERENT session ~200ms apart, so the pop's fragment
+# animation is cancelled by the push (the screens animation-cancel leak)
+# while the mock's 400ms-delayed session/message commits land after the
+# transitions, seconds of async churn with no touch. race-long's 240
+# rows make the retained-view set large; alternating targets means the
+# global store rebinds under stacked screens every cycle. Post-fix the
+# unfocused screens generate no mount moves (route/store gate + frozen
+# sessions rows) and the native patches detach retained views instead
+# of crashing. Crash assertion is the same logcat verdict in
+# scripts/run-e2e-flows.sh; the dwell assert at the end proves the last
+# entered session shows its own rows after the churn.
+- repeat:
+    times: 20
+    commands:
+      - tapOn:
+          id: "session-item-race-long"
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-b"
+      - pressKey: Back
+      - tapOn:
+          id: "session-item-race-a"
+      - pressKey: Back
+- tapOn:
+    id: "session-item-race-long"
+- extendedWaitUntil:
+    visible:
+      text: ".*Race long message 239.*"
+    timeout: 15000
+- pressKey: Back
+- tapOn:
+    id: "session-item-race-b"
+- extendedWaitUntil:
+    visible:
+      text: "Race Bravo.*"
+    timeout: 15000
+- pressKey: Back
 
 # Process survived and the list is usable again.
 - extendedWaitUntil:
