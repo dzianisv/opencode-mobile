@@ -91,10 +91,16 @@ function loadEngine(): Engine | null {
   }
   try {
     // Pinned paths only (design "Metro, module resolution"): base + ams +
-    // textmacros. No html/require/autoload/newcommand/noundefined/color —
-    // dangerous commands are undefined-control-sequence merror nodes.
+    // textmacros + boldsymbol. No html/require/autoload/newcommand/
+    // noundefined/color — dangerous commands are undefined-control-
+    // sequence merror nodes. (\operatorname is in ams, not a separate
+    // package in 4.1.3; \boldsymbol is its own package — #361 follow-up.)
     const { mathjax } = require("@mathjax/src/js/mathjax.js") as {
-      mathjax: { document: (html: string, opts: unknown) => { convert: (tex: string, opts: unknown) => unknown } }
+      mathjax: {
+        document: (html: string, opts: unknown) => { convert: (tex: string, opts: unknown) => unknown }
+        asyncLoad?: (name: string) => unknown
+        asyncIsSynchronous?: boolean
+      }
     }
     const { TeX } = require("@mathjax/src/js/input/tex.js") as { TeX: new (opts: unknown) => unknown }
     const { SVG } = require("@mathjax/src/js/output/svg.js") as { SVG: new (opts: unknown) => unknown }
@@ -107,10 +113,37 @@ function loadEngine(): Engine | null {
     require("@mathjax/src/js/input/tex/base/BaseConfiguration.js")
     require("@mathjax/src/js/input/tex/ams/AmsConfiguration.js")
     require("@mathjax/src/js/input/tex/textmacros/TextMacrosConfiguration.js")
+    require("@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js")
+    // Alphabet variants (\mathbb, \mathcal, \mathscr, \mathfrak, \mathsf,
+    // \mathtt) live in the font's dynamic files, loaded on demand via
+    // mathjax.asyncLoad; without it conversion throws a retry error and
+    // the formula falls back to source (#361 follow-up). Synchronous
+    // allowlist only: pinned literal requires (Metro bundles them,
+    // execution stays lazy), anything else throws into the fallback.
+    const dynamicFonts: Record<string, () => unknown> = {
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/double-struck.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/double-struck.js"),
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/calligraphic.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/calligraphic.js"),
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/script.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/script.js"),
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/fraktur.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/fraktur.js"),
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/sans-serif.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/sans-serif.js"),
+      "@mathjax/mathjax-newcm-font/js/svg/dynamic/monospace.js": () =>
+        require("@mathjax/mathjax-newcm-font/js/svg/dynamic/monospace.js"),
+    }
+    mathjax.asyncLoad = (name: string) => {
+      const load = dynamicFonts[name]
+      if (!load) throw new Error(`math dynamic font not allowlisted: ${name}`)
+      return load()
+    }
+    mathjax.asyncIsSynchronous = true
     const adaptor = liteAdaptor()
     RegisterHTMLHandler(adaptor)
     const doc = mathjax.document("", {
-      InputJax: new TeX({ packages: ["base", "ams", "textmacros"], maxMacros: 100, maxBuffer: 4096 }),
+      InputJax: new TeX({ packages: ["base", "ams", "textmacros", "boldsymbol"], maxMacros: 100, maxBuffer: 4096 }),
       // linebreaks inline off: otherwise one formula splits into many
       // <svg> segments joined by <mjx-break> (design spike).
       OutputJax: new SVG({ fontCache: "local", linebreaks: { inline: false } }),

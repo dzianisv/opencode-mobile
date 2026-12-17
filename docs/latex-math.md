@@ -53,7 +53,7 @@ well-formed; this is a client rendering gap.
 
 | Question | Decision |
 |---|---|
-| Engine | MathJax (`@mathjax/src` 4.1.3, Apache-2.0) TeX input → SVG output, pure JS, offline. Packages: `base` + `ams` + `textmacros` only. Line-breaking disabled via the SVG output option `new SVG({fontCache: 'local', linebreaks: {inline: false}})` — otherwise MathJax splits one formula into multiple `<svg>` segments joined by `<mjx-break>` (probe: a long inline formula at narrow container width gave 61 `<svg>`/120 breaks by default, 1 `<svg>` with the option). |
+| Engine | MathJax (`@mathjax/src` 4.1.3, Apache-2.0) TeX input → SVG output, pure JS, offline. Packages: `base` + `ams` + `textmacros` + `boldsymbol` only (boldsymbol added in the #361 follow-up below). Line-breaking disabled via the SVG output option `new SVG({fontCache: 'local', linebreaks: {inline: false}})` — otherwise MathJax splits one formula into multiple `<svg>` segments joined by `<mjx-break>` (probe: a long inline formula at narrow container width gave 61 `<svg>`/120 breaks by default, 1 `<svg>` with the option). |
 | SVG rendering | Parse MathJax's SVG string through our own allowlist parser into a node tree; render with `react-native-svg` elements. No `SvgXml` on untrusted-shaped strings, no WebView. Unknown element or invalid attribute value rejects the whole formula to fallback (fail closed). |
 | Segmentation | Pure pre-splitter per 32 Ki chunk replaces each accepted math span with a short private-use placeholder before marked lexes; a recursive tree transform after `useMarkdown` swaps placeholders for math elements. Caps are enforced in the splitter **before** substitution; a per-part budget is threaded across chunks and math fences in document order. |
 | Delimiters | `\[...\]`, `$$...$$`, `\(...\)`, strict inline `$...$`, and ` ```math ` / ` ```latex ` / ` ```tex ` fences (backtick or tilde, display). |
@@ -442,7 +442,7 @@ and the builder must run under `node --test`.
 Model output is untrusted input rendered on the user's device. Layers, in
 order:
 
-1. **Package allowlist.** Only `base` + `ams` + `textmacros` are loaded.
+1. **Package allowlist.** Only `base` + `ams` + `textmacros` + `boldsymbol` are loaded.
    No `html` package (no `\href`, `\htmlClass`, `\htmlStyle`), no
    `require`/`autoload` (no runtime package loading), no `newcommand`,
    no `noundefined` (unknown commands are `merror`, hence fallback, not
@@ -690,7 +690,13 @@ the package:
 @mathjax/src/js/input/tex/base/BaseConfiguration.js
 @mathjax/src/js/input/tex/ams/AmsConfiguration.js
 @mathjax/src/js/input/tex/textmacros/TextMacrosConfiguration.js
+@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js
 ```
+
+plus, via the synchronous `mathjax.asyncLoad` allowlist in
+`math-engine.ts` (literal pinned requires, executed only on demand),
+the font alphabet files
+`@mathjax/mathjax-newcm-font/js/svg/dynamic/{double-struck,calligraphic,script,fraktur,sans-serif,monospace}.js`.
 
 Two resolution risks are pinned as proofs, not assumptions. (1) Metro
 must honor the exports map for `./js/* → ./cjs/*`; if it does not, the
@@ -939,3 +945,40 @@ and defaults in pinned 4.1.3, set tight above.
   resolve the `#default-font/*` package-imports specifier, so
   `metro.config.js` carries the design-permitted resolver alias to
   `@mathjax/mathjax-newcm-font/cjs/*`.
+
+## Follow-up: operator formulas fell back to source (v0.4.34 report)
+
+Design gap found by the reporter after v0.4.34 shipped: a single-line
+`$$...$$` logistic-regression formula rendered as mono source while
+other formulas in the same reply typeset. Root cause was **not** the
+splitter, the length, or a missing `\operatorname` package
+(`\operatorname` is in `ams` in MathJax 4.1.3; there is no separate
+operatorname package). An operator name followed by an argument
+(`\operatorname{logit} P`, `\ln\frac{...}`) makes MathJax insert the
+invisible function-application character U+2061, emitted as
+`<path d="">` in `<defs>`; the allowlist parser's path-data rule
+required at least one character, so it rejected the whole formula to
+fallback. The spike/acceptance fixtures never combined an operator
+name with an argument, and the parser rule was written as if every
+glyph path is non-empty. Corrected rule: **empty `d` is valid**
+(invisible glyph, draws nothing; `MathView` omits the empty prop);
+all other path-data validation is unchanged. The same empty-`d`
+shape covers spaces inside `\text{...}`.
+
+Sibling sweep by execution found two more same-class gaps, fixed in
+the same PR: `\boldsymbol` is a separate MathJax package (added to
+the allowlist above; it only sets the bold-math variant), and the
+alphabet variants `\mathbb`/`\mathcal`/`\mathscr`/`\mathfrak`/
+`\mathsf`/`\mathtt` live in the font's dynamic files — without a
+`mathjax.asyncLoad` they threw a retry error into fallback. The
+engine now installs a synchronous `asyncLoad` allowlist of the six
+pinned alphabet files above; any other dynamic file throws into the
+existing source fallback (no runtime loading, no network). Bundle
+cost: the six files are ~553 KB of JS source, bundled but executed
+only when a formula first uses that alphabet.
+
+Still falling back by design or as recorded residuals: `\color`,
+`\href` and the other excluded packages above; `\overline`/
+`\underline` (MathJax emits a nested `<svg>` for the stretchy
+accent, which the parser rejects — a separate parser/rendering
+change, not this fix).
