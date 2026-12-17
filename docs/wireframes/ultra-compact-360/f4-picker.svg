@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<rect width="360" height="640" fill="#ffffff"/>
+<text x="16" y="28" font-family="sans-serif" font-size="15" font-weight="bold" fill="#111">Settings — Chat display</text>
+<rect x="16" y="44" width="328" height="300" rx="16" fill="#f9fafb"/>
+<text x="28" y="70" font-family="sans-serif" font-size="14" fill="#111">Full Activity  </text>
+<text x="28" y="90" font-family="sans-serif" font-size="11" fill="#666">Every tool call as its own card, as today</text>
+<text x="28" y="142" font-family="sans-serif" font-size="14" fill="#111">Compact  </text>
+<text x="28" y="162" font-family="sans-serif" font-size="11" fill="#666">Tool calls grouped into one collapsible row</text>
+<text x="28" y="214" font-family="sans-serif" font-size="14" fill="#111">Messages Only  </text>
+<text x="28" y="234" font-family="sans-serif" font-size="11" fill="#666">Only messages; activity behind one chip</text>
+<text x="28" y="286" font-family="sans-serif" font-size="14" fill="#111">Ultra Compact  ✓</text>
+<text x="28" y="306" font-family="sans-serif" font-size="11" fill="#666">Your messages and answers; empty</text>
+<text x="28" y="322" font-family="sans-serif" font-size="11" fill="#666">steps in one row</text>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<rect width="360" height="640" fill="#ffffff"/>
+<text x="16" y="28" font-family="sans-serif" font-size="15" font-weight="bold" fill="#111">Ultra Compact — expanded, &gt;20 steps (live)</text>
+<rect x="16" y="48" width="328" height="52" rx="12" fill="#eef2ff"/>
+<text x="28" y="70" font-family="sans-serif" font-size="13" fill="#111">● Running tests… · 34 steps · 210 actions so far  ⌄</text>
+<text x="28" y="88" font-family="sans-serif" font-size="11" fill="#666">28 edits · 64 commands · 84 reads · thinking</text>
+<rect x="16" y="108" width="328" height="44" rx="8" fill="#f5f5f5"/>
+<text x="28" y="135" font-family="sans-serif" font-size="13" fill="#444">Show more steps (14 more)</text>
+<rect x="16" y="160" width="328" height="104" rx="12" fill="#f0f0ff"/>
+<text x="28" y="182" font-family="sans-serif" font-size="12" font-weight="bold" fill="#666">Assistant · model-x        Select text</text>
+<text x="28" y="204" font-family="sans-serif" font-size="13" fill="#111">✓ 8 actions · 52s  ›</text>
+<text x="28" y="222" font-family="sans-serif" font-size="13" fill="#111">1900 tokens · $0.0188</text>
+<rect x="16" y="280" width="328" height="104" rx="12" fill="#f0f0ff"/>
+<text x="28" y="302" font-family="sans-serif" font-size="12" font-weight="bold" fill="#666">Assistant · model-x        Select text</text>
+<text x="28" y="324" font-family="sans-serif" font-size="13" fill="#111">● Running tests… · 9 actions so far  ›</text>
+<text x="176" y="268" font-family="sans-serif" font-size="14" fill="#999">⋮ 18 more mounted</text>
+</svg>
