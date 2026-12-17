@@ -277,6 +277,58 @@ test("engine converts fixtures, detects merror, adversarial TeX all fall back", 
   }
 })
 
+test("reporter single-line display formula and operator/alphabet siblings typeset (#361 follow-up)", () => {
+  engine.resetMathEngineForTests()
+  // Exact reporter formula (issue #361, v0.4.34): single-line $$...$$
+  // rendered as mono source. Operator names followed by an argument make
+  // MathJax emit the invisible U+2061 glyph as <path d="">, which the
+  // allowlist parser rejected, failing the whole formula.
+  const reporter =
+    "$$\\operatorname{logit} P(Y=1 \\mid \\mathbf{x}) = \\ln\\frac{P(Y=1 \\mid \\mathbf{x})}{1 - P(Y=1 \\mid \\mathbf{x})} = \\beta_0 + \\beta_1 x_1 + \\beta_2 x_2 + \\cdots + \\beta_p x_p$$"
+  const segmented = segmentsModule.segmentMath(reporter)
+  assert.equal(segmented.segments.length, 1, "single-line $$ is one segment")
+  assert.equal(segmented.segments[0].display, true)
+  assert.equal(engine.convertMath(segmented.segments[0].tex, true).ok, true, "reporter formula typesets")
+  // Sibling sweep: delimiter forms and the command classes that fell back
+  // with it (operator + argument, spaces in \text, \boldsymbol package,
+  // dynamic-font alphabets).
+  for (const [label, md] of [
+    ["short single-line $$", "$$x^2 + y^2 = z^2$$"],
+    ["single-line \\[..\\]", "\\[\\operatorname{logit} P(Y=1 \\mid \\mathbf{x})\\]"],
+    ["multi-line $$", "$$\n\\operatorname{logit} P(Y=1 \\mid \\mathbf{x})\n$$"],
+    ["inline operatorname", "The $\\operatorname{logit} P$ value"],
+  ] as const) {
+    const seg = segmentsModule.segmentMath(md)
+    assert.equal(seg.segments.length, 1, label)
+    assert.equal(engine.convertMath(seg.segments[0].tex, seg.segments[0].display).ok, true, label)
+  }
+  for (const tex of [
+    "\\ln x",
+    "\\sin x + \\cos y",
+    "\\operatorname{Var}(X)",
+    "\\text{if } x > 0",
+    "\\text{hello world}",
+    "\\boldsymbol{\\alpha}",
+    "\\mathbb{E}[X]",
+    "\\mathcal{N}(\\mu, \\sigma^2)",
+    "\\mathscr{F}",
+    "\\mathfrak{g}",
+    "\\mathsf{x}",
+    "\\mathtt{x}",
+    "\\dfrac{a}{b}",
+    "\\tfrac{a}{b}",
+    "\\binom{n}{k}",
+    "\\hat{x}",
+  ]) {
+    assert.equal(engine.convertMath(tex, true).ok, true, tex)
+  }
+  // Empty path data is the invisible-glyph shape; it must parse (and the
+  // renderer omits the empty d prop), while hostile shapes still reject.
+  const wrap = (inner: string) =>
+    `<mjx-container class="MathJax" jax="SVG" overflow="overflow"><svg width="2ex" height="2ex" viewBox="0 0 100 100">${inner}</svg></mjx-container>`
+  assert.ok(mathSvg.parseMathSvg(wrap('<defs><path id="MJX-1-NCM-N-2061" d=""></path></defs>'), true), "empty d parses")
+})
+
 test("allowlist parser rejects hostile SVG, keeps validated x/y/stroke-width", () => {
   const wrap = (inner: string) =>
     `<mjx-container class="MathJax" jax="SVG" overflow="overflow"><svg width="2ex" height="2ex" viewBox="0 0 100 100">${inner}</svg></mjx-container>`

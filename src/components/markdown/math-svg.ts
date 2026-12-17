@@ -122,6 +122,11 @@ function validTransform(value: string): boolean {
 
 function validPathData(value: string): boolean {
   if (value.length > MAX_ATTR_CHARS) return false
+  // Empty path data is MathJax's invisible-glyph shape (U+2061 function
+  // application after operator names like \ln/\operatorname, spaces in
+  // \text): <path d=""> in <defs>. It draws nothing; MathView omits the
+  // empty d prop. Rejecting it failed whole formulas to source (#361).
+  if (value === "") return true
   if (!/^[MLCQZmlcqz0-9eE.,\s+-]+$/.test(value)) return false
   for (const token of value.match(/[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/g) ?? []) {
     const n = Number(token)
