@@ -64,7 +64,9 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       <View style={s.header}>
         <Text style={[s.title, isDark && s.textWhite]}>{t("chat.variantPicker.title")}</Text>
       </View>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={options}
         // Index suffix for null-id options (#357 sibling sweep): two
         // null-id variants would otherwise share the "auto" cell key.

@@ -137,7 +137,9 @@ export function DirectorySwitcher({ sheetRef, current, recents, serverHome, isDa
       )}
 
       {/* Recent directories */}
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={items}
         keyExtractor={(item: (typeof items)[number], i: number) => item.dir || `default-${i}`}
         renderItem={({ item }: { item: (typeof items)[number] }) => (

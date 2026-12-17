@@ -109,6 +109,11 @@ function getShortDir(dir?: string): string | null {
 
 type Row = MessageRow<Message, Part[]>
 
+// Stable empty data for the route/store mismatch state (#357 recurrence):
+// a fresh [] per render would re-run the list window update on every
+// store set() while this screen is stacked unfocused.
+const EMPTY_ROWS: Row[] = []
+
 // Stable FlatList props (#262): VirtualizedList re-runs its window update
 // whenever a prop changes identity, and per-render literals (inline
 // keyExtractor, a fresh maintainVisibleContentPosition object) feed the
@@ -209,7 +214,18 @@ export default function SessionScreen() {
   const currentSession = useSessions((s) => s.currentSession)
   const messages = useSessions((s) => s.messages)
   const parts = useSessions((s) => s.parts)
-  const isLoading = useSessions((s) => s.isLoading)
+  const storeLoading = useSessions((s) => s.isLoading)
+  // Route/store binding gate (#357 recurrence, docs/transcript-list.md
+  // invariant 4): currentSession/messages are a single global store, and
+  // stacked screens stay mounted under a pushed one. Rendering rows
+  // while the store is bound to a DIFFERENT session made every unfocused
+  // transcript churn cells (Fabric mount moves) during/after push/pop
+  // transitions — moves against views the transition still retained,
+  // the OPENCODE-MOBILE-7 producer. Rows render only when the store is
+  // bound to this route's id; a mismatch is empty data under the opaque
+  // loading overlay, so the previous session's rows never show either.
+  const sessionBound = currentSession?.id === id
+  const isLoading = storeLoading || !sessionBound
   const loadingMore = useSessions((s) => s.loadingMore)
   const hasMore = useSessions((s) => s.hasMore)
   const droppedParts = useSessions((s) => s.droppedParts)
@@ -426,10 +442,12 @@ export default function SessionScreen() {
   // bail-outs and feeding VirtualizedList's window-update cascade.
   const messageData = useMemo(
     () =>
-      buildMessageRows(messages || [], parts, rowCache, (msg) =>
-        !revertMessageID || msg.id.startsWith("temp-") || msg.id < revertMessageID,
-      ),
-    [messages, parts, revertMessageID, rowCache],
+      sessionBound
+        ? buildMessageRows(messages || [], parts, rowCache, (msg) =>
+            !revertMessageID || msg.id.startsWith("temp-") || msg.id < revertMessageID,
+          )
+        : EMPTY_ROWS,
+    [sessionBound, messages, parts, revertMessageID, rowCache],
   )
 
   // Stable metrics source for VirtualizedList (#262): prefix-sum offsets
@@ -1866,7 +1884,9 @@ export default function SessionScreen() {
             the push-transition window — the entry window every
             OPENCODE-MOBILE-7 event fired in. The spinner is an opaque
             overlay instead, so the previous session's rows are never
-            visible behind it while the next session loads. */}
+            visible behind it while the next session loads. isLoading
+            also covers the route/store mismatch above (empty data), so
+            an unfocused stacked screen shows the overlay, not churn. */}
         <View style={s.listWrap}>
           <FlatList
             ref={flatListRef}

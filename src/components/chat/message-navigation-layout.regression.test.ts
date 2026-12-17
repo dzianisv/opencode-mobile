@@ -724,3 +724,69 @@ describe("#262 streaming scenario: bounded nested updates per token", () => {
     assert.ok(scrollEvents > 0, "seek advanced through scroll events")
   })
 })
+
+// --- #357 recurrence: unfocused screens generate no mount moves --------
+//
+// OPENCODE-MOBILE-7 recurred on 0.4.33 after the clipping fix: the
+// producer was transition retention (screens animation-cancel leak)
+// plus global-store churn on unfocused screens (docs/transcript-list.md
+// invariant 4, reversed). These source assertions pin the app-side
+// gates and the native patches so neither can silently regress.
+
+test("#357: transcript rows render only when the store is bound to the route id", () => {
+  assert.match(source, /const sessionBound = currentSession\?\.id === id/, "route/store binding gate must exist")
+  assert.match(
+    source,
+    /const isLoading = storeLoading \|\| !sessionBound/,
+    "loading overlay must cover the route/store mismatch",
+  )
+  assert.match(source, /sessionBound\s*\n?\s*\? buildMessageRows/, "messageData must be gated on sessionBound")
+  assert.match(source, /: EMPTY_ROWS/, "mismatch must render stable empty data, not the other session's rows")
+})
+
+test("#357: sessions list freezes its rows snapshot while unfocused", () => {
+  assert.match(sessionsSource, /const isFocused = useIsFocused\(\)/, "sessions list must track focus")
+  assert.match(
+    sessionsSource,
+    /if \(isFocused\) setRows\(liveRows\)/,
+    "fresh rows must apply only while focused",
+  )
+  assert.match(sessionsSource, /<FlatList data=\{rows\}/, "list must render the frozen snapshot, not live rows")
+})
+
+test("#357: every list is explicit removeClippedSubviews={false}", () => {
+  const lists: Array<[string, string]> = [
+    ["../../../app/session/[id].tsx", "transcript"],
+    ["../../../app/(tabs)/index.tsx", "sessions"],
+    ["../../../app/(tabs)/connections.tsx", "connections"],
+    ["./DirectoryBrowserSheet.tsx", "DirectoryBrowserSheet"],
+    ["./DirectorySwitcher.tsx", "DirectorySwitcher"],
+    ["./VariantPicker.tsx", "VariantPicker"],
+    ["./ModelPicker.tsx", "ModelPicker"],
+  ]
+  for (const [path, name] of lists) {
+    const text = readFileSync(new URL(path, import.meta.url), "utf8")
+    assert.match(text, /removeClippedSubviews=\{false\}/, `${name} list must disable clipping detach`)
+    assert.doesNotMatch(text, /removeClippedSubviews=\{true\}/, `${name} list must not re-enable clipping`)
+  }
+})
+
+test("#357: native transition-retention patches are present and pinned", () => {
+  const rnPatch = readFileSync(new URL("../../../patches/react-native+0.81.5.patch", import.meta.url), "utf8")
+  assert.match(rnPatch, /SurfaceMountingManager\.java/, "RN patch must target SurfaceMountingManager")
+  assert.match(
+    rnPatch,
+    /\+.*\(\(ViewGroup\) viewParent\)\.endViewTransition\(view\);/,
+    "addViewAt guard must end the view transition before removeView",
+  )
+  const screensPatch = readFileSync(
+    new URL("../../../patches/react-native-screens+4.16.0.patch", import.meta.url),
+    "utf8",
+  )
+  assert.match(screensPatch, /ScreenAnimationDelegate\.kt/, "screens patch must target ScreenAnimationDelegate")
+  assert.match(
+    screensPatch,
+    /\+.*wrapper\.screen\.endRemovalTransition\(\)/,
+    "onAnimationCancel must end the removal transition",
+  )
+})
