@@ -68,7 +68,17 @@ export function checkBundle(bundle, opts = {}) {
     // No DSN => Sentry.init() is a no-op => the gate never runs and no telemetry
     // arrives at all. A release build must never be in this state.
     problems.push("no Sentry DSN baked into the bundle — telemetry would be a silent no-op")
-  } else if (opts.expectedProjectId && !projectIds.includes(String(opts.expectedProjectId))) {
+  } else if (
+    opts.expectedProjectId &&
+    // Hermes packs string literals back to back with no delimiter, so the
+    // digit run after the DSN can over-match into a neighbouring literal
+    // that starts with a digit (v0.4.35 publish run 50118117235: bundled
+    // ".../4511738208714752" + packed "0..." read as project
+    // 45117382087147520). The expected id is derived from the same env DSN
+    // the bundle was built with, so a captured id that starts with the
+    // expected id is that DSN plus packed neighbours, not a wrong project.
+    !projectIds.some((id) => id.startsWith(String(opts.expectedProjectId)))
+  ) {
     problems.push(
       `bundled DSN points at project ${projectIds.join("/")}, expected ${opts.expectedProjectId}`,
     )
