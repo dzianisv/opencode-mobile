@@ -147,6 +147,15 @@ export interface MockServerOptions {
    * raw pages yield fewer chat messages than rows (design B4).
    */
   seedLongHistory?: boolean
+  /**
+   * Pre-populate a session (id "seed-math") with one assistant message
+   * exercising LaTeX math rendering (issue #361, docs/latex-math.md
+   * Acceptance 3): display \\[ \\] and $$ $$, inline \\( \\) and $ $,
+   * table/list math, a 20-fraction paragraph, a wide matrix, an invalid
+   * formula (source fallback), a math fence, and prices/shell vars that
+   * must stay literal. Driven by .maestro/flows/math-361.yaml.
+   */
+  seedMath?: boolean
 }
 
 interface StoredSession {
@@ -299,6 +308,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     seedSubagents = false,
     seedHeaderRace = false,
     seedLongHistory = false,
+    seedMath = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
@@ -452,6 +462,75 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       { info: blocksInfo, parts: [blocksTextPart] },
       { info, parts: [toolPart, textPart] },
       { info: largeInfo, parts: [largeTextPart] },
+    ])
+  }
+
+  if (seedMath) {
+    const now = Date.now()
+    const session: StoredSession = {
+      id: "seed-math",
+      slug: "seed-math",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: "Math Rendering Session",
+      version: "0.0.0-mock",
+      time: { created: now - 30_000, updated: now - 20_000 },
+    }
+    sessions.set(session.id, session)
+    const fractions = Array.from({ length: 20 }, (_, i) => `$\\frac{a_{${i}}}{b_{${i}}}$`).join(" ")
+    const text = [
+      "MATH361_START Bayes rule in display form:",
+      "",
+      "\\[",
+      "P(A|B) = \\frac{P(B|A) P(A)}{P(B)}",
+      "\\]",
+      "",
+      "An integral between dollar pairs:",
+      "",
+      "$$\\int_0^\\infty e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}$$",
+      "",
+      "Inline math \\(x^2 + y^2 = z^2\\) and $E = mc^2$ sit inside this sentence so wrapping and baseline alignment are visible on a narrow screen with enough words to wrap across several lines of the bubble.",
+      "",
+      "| quantity | value |",
+      "|---|---|",
+      "| energy | $E = mc^2$ |",
+      "| area | $\\pi r^2$ |",
+      "",
+      "- list item with $\\alpha + \\beta$ inside",
+      "- display alone in an item:",
+      "",
+      "  $$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$$",
+      "",
+      "Twenty fractions in one paragraph: " + fractions,
+      "",
+      "A wide matrix that must scroll horizontally:",
+      "",
+      "$$\\begin{pmatrix} a_{11} & a_{12} & a_{13} & a_{14} & a_{15} & a_{16} \\\\ a_{21} & a_{22} & a_{23} & a_{24} & a_{25} & a_{26} \\end{pmatrix}$$",
+      "",
+      "An invalid formula falls back to source:",
+      "",
+      "$$\\frac{1}{$$",
+      "",
+      "Prices stay literal: it costs $5 and $10, and $HOME is a shell variable.",
+      "",
+      "```math",
+      "\\sqrt{a^2 + b^2}",
+      "```",
+      "",
+      "MATH361_END",
+    ].join("\n")
+    messagesBySession.set(session.id, [
+      {
+        info: {
+          id: "seed-math-msg",
+          sessionID: session.id,
+          role: "assistant",
+          time: { created: now - 25_000, completed: now - 20_000 },
+          modelID: "mock-model",
+          providerID: "mock",
+        },
+        parts: [{ id: "seed-math-text", sessionID: session.id, messageID: "seed-math-msg", type: "text", text }],
+      },
     ])
   }
 
@@ -1195,8 +1274,8 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean; seedLongHistory: boolean } {
-  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false, seedLongHistory: false }
+function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean; seedLongHistory: boolean; seedMath: boolean } {
+  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false, seedLongHistory: false, seedMath: false }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--port") opts.port = Number(argv[++i])
     else if (argv[i] === "--fail-auth") opts.failAuth = true
@@ -1205,6 +1284,7 @@ function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessi
     else if (argv[i] === "--seed-subagents") opts.seedSubagents = true
     else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
     else if (argv[i] === "--seed-long-history") opts.seedLongHistory = true
+    else if (argv[i] === "--seed-math") opts.seedMath = true
   }
   return opts
 }

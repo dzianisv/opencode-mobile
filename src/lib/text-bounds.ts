@@ -88,9 +88,12 @@ export const MAX_INITIAL_DIFF_ROWS = 100
 // Always shows at least the first item (a single item costlier than the
 // budget still renders — its own internal bound caps it) and never splits
 // an item. Returns costs.length when everything fits.
-export function windowCount(costs: number[], budget: number, windows: number): number {
+export function windowCount(costs: number[], budget: number, windows: number, initialCost: number = 0): number {
   const limit = budget * Math.max(1, windows)
-  let total = 0
+  // initialCost (issue #361): views already committed before these items
+  // (a table's visible header) share the first window's budget. The first
+  // item still always shows.
+  let total = initialCost
   for (let i = 0; i < costs.length; i++) {
     if (i > 0 && total + costs[i] > limit) return i
     total += costs[i]
