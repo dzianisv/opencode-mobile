@@ -1,3 +1,5 @@
-v0.4.33 — Crash fix when opening a session
+v0.4.34 — LaTeX math in chat, Arabic language
 
-• Fixed a crash that could happen when opening a session.
+• LaTeX math formulas in chat now render as formatted math, inline and display.
+• Copying a message keeps the original LaTeX source.
+• Added Arabic (ar) in Settings language picker.
