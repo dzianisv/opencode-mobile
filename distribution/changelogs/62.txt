@@ -1,0 +1,4 @@
+v0.4.35 — Crash fix when switching sessions, math formulas
+
+• Fixed a crash that could happen when switching between sessions.
+• Operator math formulas in chat now render as formatted math.
