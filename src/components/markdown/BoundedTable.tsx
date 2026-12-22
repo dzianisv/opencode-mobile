@@ -29,7 +29,11 @@ export function BoundedTable({ header, rows, tableStyle, rowStyle, cellStyle }: 
   const [windows, setWindows] = useState(1)
   const visibleCols = Math.min(Math.max(1, header.length), MAX_INITIAL_TABLE_COLS * windows)
   const rowCosts = rows.map((row) => countBlockViews(row.slice(0, visibleCols)))
-  const visibleRows = rows.slice(0, windowCount(rowCosts, MAX_INITIAL_VIEWS, windows))
+  // Header cost shares the first window budget (issue #361): a
+  // multi-formula header plus a full row window must not mount both.
+  // count-views.ts mirrors this exact computation.
+  const headerCost = countBlockViews(header.slice(0, visibleCols))
+  const visibleRows = rows.slice(0, windowCount(rowCosts, MAX_INITIAL_VIEWS, windows, headerCost))
   const remainingRows = rows.length - visibleRows.length
   const remainingCols = Math.max(1, header.length) - visibleCols
   // Same column width MDTable uses (getTableWidthArr in react-native-marked).

@@ -175,6 +175,7 @@ export default function SettingsScreen() {
     "zh-Hans": t("settings.language.zhHans"),
     ru: t("settings.language.ru"),
     ja: t("settings.language.ja"),
+    ar: t("settings.language.ar"),
   }
 
   const handleLanguagePress = useCallback(() => {
@@ -184,6 +185,7 @@ export default function SettingsScreen() {
       { text: localeLabels["zh-Hans"], onPress: () => setLocale("zh-Hans") },
       { text: localeLabels.ru, onPress: () => setLocale("ru") },
       { text: localeLabels.ja, onPress: () => setLocale("ja") },
+      { text: localeLabels.ar, onPress: () => setLocale("ar") },
       { text: t("common.cancel"), style: "cancel" },
     ])
   }, [t, setLocale, localeLabels])

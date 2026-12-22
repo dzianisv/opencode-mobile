@@ -1,0 +1,3 @@
+v0.4.33 — Crash fix when opening a session
+
+• Fixed a crash that could happen when opening a session.

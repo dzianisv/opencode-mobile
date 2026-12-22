@@ -67,6 +67,15 @@ export function buildMessageRows<M extends { id: string }, P>(
   const live = new Set<string>()
   for (const message of messages) {
     if (!keep(message)) continue
+    // Duplicate ids must never emit duplicate cell keys (#357): two cells
+    // keyed alike can drive the same native view into two parents, the
+    // child-already-has-parent crash family. First occurrence wins — the
+    // store keeps messages oldest-first and merge paths replace an
+    // existing id in place, so the first slot is the canonical position;
+    // parseMessages already resolves fetched duplicates last-wins before
+    // they reach here. This guard makes key uniqueness hold by
+    // construction for every other producer (SSE/page merges).
+    if (live.has(message.id)) continue
     live.add(message.id)
     const parts = (partsById?.[message.id] ?? EMPTY_PARTS) as P
     const prev = cache.get(message.id)

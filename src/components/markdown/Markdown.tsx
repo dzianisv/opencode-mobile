@@ -13,6 +13,23 @@ import { formatSize } from "../../lib/part-caps"
 import type { Part } from "../../lib/sdk"
 import { chunkText, MAX_INITIAL_VIEWS, MAX_TEXT_CHARS, windowCount } from "../../lib/text-bounds"
 import { countBlockViews } from "./count-views"
+import { MathBlock, MathView } from "./MathView"
+import {
+  chargedLength,
+  chunkChargedText,
+  MATH_FENCE_LANGUAGES,
+  newMathBudget,
+  parsePlaceholders,
+  segmentMath,
+  type MathFenceVerdict,
+  type MathSegment,
+} from "../../lib/math-segments"
+
+export interface MathChunkInfo {
+  segments: MathSegment[]
+  fences: MathFenceVerdict[]
+  marker: string
+}
 
 // react-native-marked's base Renderer hardcodes `selectable` on every plain
 // text node it produces (text/strong/em/del/heading/codespan). On Android,
@@ -35,11 +52,34 @@ export class CustomRenderer extends Renderer {
   // Truncation marker for code copies (#331 §3): appended to every code
   // block copy inside a truncated part.
   private copyMarker?: string
+  // Math (#361): segment table + marker for placeholder-aware binning, and
+  // the fence verdict queue for code(). The queue is copied fresh per
+  // renderer construction: the renderer is recreated on theme/text change,
+  // and a shared mutable queue consumed by the first parse would starve or
+  // misalign the second.
+  private mathSegments: MathSegment[]
+  private mathMarker: string
+  private fenceQueue: MathFenceVerdict[]
+  private fenceDrained = false
 
-  constructor(linkStyle?: TextStyle, copyMarker?: string) {
+  constructor(linkStyle?: TextStyle, copyMarker?: string, math?: MathChunkInfo) {
     super()
     this.linkStyle = linkStyle
     this.copyMarker = copyMarker
+    this.mathSegments = math?.segments ?? []
+    this.mathMarker = math?.marker ?? "\uE000"
+    this.fenceQueue = [...(math?.fences ?? [])]
+  }
+
+  // Charged length (#361): a placeholder counts at its segment's source
+  // length, never its raw placeholder length. Every length decision below
+  // uses this; a bin boundary can only fall beside a placeholder.
+  private charged(text: string): number {
+    return chargedLength(text, this.mathSegments, this.mathMarker)
+  }
+
+  private chunkCharged(text: string): string[] {
+    return chunkChargedText(text, this.mathSegments, this.mathMarker)
   }
 
   // Base Renderer generates every React key via github-slugger, slugging the
@@ -70,14 +110,14 @@ export class CustomRenderer extends Renderer {
   // so ordinary messages are unchanged.
   private plainText(children: string | ReactNode[], styles?: StyleProp<TextStyle>): ReactNode {
     if (typeof children === "string") {
-      if (children.length <= MAX_TEXT_CHARS) {
+      if (this.charged(children) <= MAX_TEXT_CHARS) {
         return (
           <Text key={this.getKey()} style={styles}>
             {children}
           </Text>
         )
       }
-      return chunkText(children).map((chunk) => (
+      return this.chunkCharged(children).map((chunk) => (
         <Text key={this.getKey()} style={styles}>
           {chunk}
         </Text>
@@ -113,7 +153,7 @@ export class CustomRenderer extends Renderer {
   // (images) pass through with zero text length.
   private splitNode(node: ReactNode): ReactNode[] {
     if (typeof node === "string") {
-      return node.length <= MAX_TEXT_CHARS ? [node] : chunkText(node)
+      return this.charged(node) <= MAX_TEXT_CHARS ? [node] : this.chunkCharged(node)
     }
     if (Array.isArray(node)) {
       return node.flatMap((child) => this.splitNode(child))
@@ -122,8 +162,8 @@ export class CustomRenderer extends Renderer {
       const element = node as ReactElement<{ children?: ReactNode }>
       const kids = element.props.children
       if (typeof kids === "string") {
-        if (kids.length <= MAX_TEXT_CHARS) return [node]
-        return chunkText(kids).map((chunk) => cloneElement(element, { key: this.getKey() }, chunk))
+        if (this.charged(kids) <= MAX_TEXT_CHARS) return [node]
+        return this.chunkCharged(kids).map((chunk) => cloneElement(element, { key: this.getKey() }, chunk))
       }
       if (Array.isArray(kids)) {
         const bins = this.binLeaves(kids.flatMap((kid) => this.splitNode(kid)))
@@ -157,7 +197,7 @@ export class CustomRenderer extends Renderer {
   }
 
   private visibleTextLength(node: ReactNode): number {
-    if (typeof node === "string") return node.length
+    if (typeof node === "string") return this.charged(node)
     if (typeof node === "number") return String(node).length
     if (Array.isArray(node)) return node.reduce((sum, child) => sum + this.visibleTextLength(child), 0)
     if (isValidElement(node)) {
@@ -166,7 +206,48 @@ export class CustomRenderer extends Renderer {
     return 0
   }
 
+  // Context markers (#361): paragraph/blockquote/listItem all render as
+  // plain Views, indistinguishable after the fact, so tag them explicitly.
+  // The transform builds its ancestor context stack from these markers and
+  // strips them before the tree reaches host views.
+  paragraph(children: ReactNode[], styles?: ViewStyle): ReactNode {
+    return cloneElement(super.paragraph(children, styles) as ReactElement, { mathContext: "paragraph" } as Record<string, unknown>)
+  }
+
+  blockquote(children: ReactNode[], styles?: ViewStyle): ReactNode {
+    return cloneElement(super.blockquote(children, styles) as ReactElement, { mathContext: "blockquote" } as Record<string, unknown>)
+  }
+
+  listItem(children: ReactNode[], styles?: ViewStyle): ReactNode {
+    return cloneElement(super.listItem(children, styles) as ReactElement, { mathContext: "listItem" } as Record<string, unknown>)
+  }
+
   code(text: string, language?: string, containerStyle?: ViewStyle, _textStyle?: TextStyle) {
+    // Math fences (#361): normalized language + identity-checked verdict
+    // (language and exact body, one trailing newline stripped both sides).
+    // Any identity mismatch drains the queue for this chunk: that fence and
+    // every later math fence render as ordinary CodeBlock — fail closed,
+    // never a formula attributed to the wrong fence. A matched but
+    // not-accepted verdict (over cap / over budget) is consumed and renders
+    // as CodeBlock without draining later fences.
+    const normalized = (language ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
+    if ((MATH_FENCE_LANGUAGES as readonly string[]).includes(normalized)) {
+      const stripOne = (body: string) => (body.endsWith("\n") ? body.slice(0, -1) : body)
+      const head = this.fenceDrained ? undefined : this.fenceQueue[0]
+      if (head && head.language === normalized && stripOne(head.body) === stripOne(text)) {
+        this.fenceQueue.shift()
+        if (head.accepted) {
+          return (
+            <View key={this.getKey()} style={containerStyle}>
+              <MathBlock mathTex={head.body} mathDisplay={true} source={head.body} copyMarker={this.copyMarker} />
+            </View>
+          )
+        }
+      } else {
+        this.fenceDrained = true
+        this.fenceQueue = []
+      }
+    }
     return (
       <View key={this.getKey()} style={containerStyle}>
         <CodeBlock code={text} language={language} copyMarker={this.copyMarker} />
@@ -220,8 +301,8 @@ export class CustomRenderer extends Renderer {
     // sibling link <Text>s, each carrying the full href and the same press
     // handler, so every chunk stays tappable and opens the whole URL.
     if (typeof children === "string") {
-      if (children.length <= MAX_TEXT_CHARS) return makeLink(children)
-      return chunkText(children).map((chunk) => makeLink(chunk))
+      if (this.charged(children) <= MAX_TEXT_CHARS) return makeLink(children)
+      return this.chunkCharged(children).map((chunk) => makeLink(chunk))
     }
     const bins = this.binLeaves(children.flatMap((child) => this.splitNode(child)))
     if (bins.length <= 1) return makeLink(children)
@@ -287,6 +368,178 @@ export class CustomRenderer extends Renderer {
 }
 
 const mono = Platform.OS === "ios" ? "Menlo" : "monospace"
+
+// Recursive placeholder transform (#361): swaps math placeholders in the
+// parsed element tree for MathView/MathBlock elements. Walks children AND
+// the prop-carried trees (BoundedTable header/rows, BoundedList li), since
+// math in a table cell or list item must typeset. A display-kind segment
+// that is the sole content of a paragraph in a block context (top level,
+// blockquote, list item) or of a tight list item becomes a centered
+// MathBlock; anywhere else it renders inline-sized in the text flow.
+// mathContext markers are stripped from every element that carries one.
+export function transformMathTree(
+  elements: ReactNode[],
+  segments: MathSegment[],
+  marker: string,
+  copyMarker?: string,
+): ReactNode[] {
+  if (segments.length === 0) return elements.map((node) => stripMathContext(node))
+  const seen = new Set<number>()
+
+  const mathElement = (index: number, display: boolean, path: string): ReactNode => {
+    const segment = segments[index]
+    if (!segment || seen.has(index)) {
+      // Split/duplicated placeholder or invalid index: never silently drop
+      // a marker — a known segment renders its source as mono text, an
+      // unknown index renders nothing (stray markers never reach a Text).
+      if (!segment) return null
+      return (
+        <Text key={`math-dup-${index}-${path}`} style={{ fontFamily: mono, fontSize: 13 }}>
+          {segment.source}
+        </Text>
+      )
+    }
+    seen.add(index)
+    const key = `math-${index}-${path}`
+    return display ? (
+      <MathBlock key={key} mathTex={segment.tex} mathDisplay={true} source={segment.source} copyMarker={copyMarker} />
+    ) : (
+      <MathView key={key} mathTex={segment.tex} mathDisplay={false} source={segment.source} copyMarker={copyMarker} />
+    )
+  }
+
+  const splitString = (text: string, path: string): ReactNode[] => {
+    if (!text.includes(marker)) return [text]
+    return parsePlaceholders(text, marker).flatMap((part, partIndex) => {
+      if (part.text !== undefined) return part.text ? [part.text] : []
+      const element = mathElement(part.index ?? -1, false, `${path}-${partIndex}`)
+      return element ? [element] : []
+    })
+  }
+
+  // Sole-content detection: the element's content is exactly one display
+  // placeholder, through at most one plain Text wrapper (the paragraph
+  // wrapper's text() array). Extra nesting (strong/em/link) is inline.
+  const soleDisplayIndex = (node: ReactNode, elementDepth: number = 0): number | null => {
+    const fromString = (text: string): number | null => {
+      const parts = parsePlaceholders(text, marker).filter(
+        (part) => part.index !== undefined || (part.text ?? "").trim() !== "",
+      )
+      if (parts.length !== 1 || parts[0].index === undefined) return null
+      const segment = segments[parts[0].index]
+      return segment?.display ? parts[0].index : null
+    }
+    if (typeof node === "string") return fromString(node)
+    if (Array.isArray(node)) {
+      const meaningful = node.filter((child) => typeof child !== "string" || child.trim() !== "")
+      return meaningful.length === 1 ? soleDisplayIndex(meaningful[0], elementDepth) : null
+    }
+    if (isValidElement(node)) {
+      // Recurse only through plain Text wrappers (the Parser's paragraph
+      // text() wrapper + plainText). Strong/em/del/codespan/link wrappers
+      // carry weight/style/role and keep the formula inline-sized.
+      if (elementDepth >= 4) return null
+      const props = (node as ReactElement<Record<string, unknown>>).props
+      if (props.mathContext || props.accessibilityRole) return null
+      const style = Array.isArray(props.style)
+        ? Object.assign({}, ...props.style.filter(Boolean))
+        : ((props.style as Record<string, unknown>) ?? {})
+      if (style.fontWeight || style.fontStyle || style.textDecorationLine || style.fontFamily) return null
+      return soleDisplayIndex(props.children as ReactNode, elementDepth + 1)
+    }
+    return null
+  }
+
+  interface WalkContext {
+    // Nearest tagged ancestor: blockquote/listItem make a paragraph block
+    // context; table/heading/link ancestors (nonBlock) never do.
+    taggedAncestor?: string
+    nonBlock: boolean
+  }
+
+  const walk = (node: ReactNode, context: WalkContext, path: string): ReactNode => {
+    if (typeof node === "string") {
+      const parts = splitString(node, path)
+      return parts.length === 1 ? parts[0] : parts
+    }
+    if (Array.isArray(node)) return node.map((child, index) => walk(child, context, `${path}-${index}`))
+    if (!isValidElement(node)) return node
+    const element = node as ReactElement<Record<string, unknown>>
+    const props = element.props
+    const mathContext = typeof props.mathContext === "string" ? props.mathContext : undefined
+
+    // Prop-carried trees: table header/rows, list items.
+    if (Array.isArray(props.header) && Array.isArray(props.rows)) {
+      const cellContext: WalkContext = { taggedAncestor: context.taggedAncestor, nonBlock: true }
+      const header = (props.header as ReactNode[][]).map((cell, i) => walk(cell, cellContext, `${path}-h${i}`) as ReactNode[])
+      const rows = (props.rows as ReactNode[][][]).map((row, i) =>
+        row.map((cell, j) => walk(cell, cellContext, `${path}-r${i}-${j}`) as ReactNode[]),
+      )
+      return cloneElement(element, { header, rows, mathContext: undefined } as Record<string, unknown>)
+    }
+    if (Array.isArray(props.li)) {
+      const li = (props.li as ReactNode[]).map((item, i) => walk(item, context, `${path}-li${i}`))
+      return cloneElement(element, { li, mathContext: undefined } as Record<string, unknown>)
+    }
+
+    const isBlockContext =
+      !context.nonBlock &&
+      (context.taggedAncestor === undefined || context.taggedAncestor === "blockquote" || context.taggedAncestor === "listItem")
+    if ((mathContext === "paragraph" || mathContext === "listItem") && isBlockContext) {
+      const sole = soleDisplayIndex(props.children as ReactNode)
+      if (sole !== null && !seen.has(sole)) {
+        const block = mathElement(sole, true, path)
+        // Keep the wrapper (blockquote/list spacing) for list items; a
+        // sole-content paragraph is replaced by the block itself.
+        if (mathContext === "paragraph") return block
+        return cloneElement(element, { mathContext: undefined } as Record<string, unknown>, block)
+      }
+    }
+
+    const childContext: WalkContext = {
+      taggedAncestor: mathContext ?? context.taggedAncestor,
+      nonBlock: context.nonBlock || props.accessibilityRole === "link",
+    }
+    const children = props.children as ReactNode
+    if (children === undefined) {
+      return mathContext ? cloneElement(element, { mathContext: undefined } as Record<string, unknown>) : node
+    }
+    const walked = walk(children, childContext, path)
+    return cloneElement(element, { mathContext: undefined } as Record<string, unknown>, walked as ReactNode)
+  }
+
+  return elements.map((node, index) => walk(node, { nonBlock: false }, `${index}`))
+}
+
+function stripMathContext(node: ReactNode): ReactNode {
+  if (Array.isArray(node)) return node.map(stripMathContext)
+  if (!isValidElement(node)) return node
+  const element = node as ReactElement<Record<string, unknown>>
+  const props = element.props
+  if (Array.isArray(props.header) && Array.isArray(props.rows)) {
+    const header = (props.header as ReactNode[][]).map((cell) => stripMathContext(cell) as ReactNode[])
+    const rows = (props.rows as ReactNode[][][]).map((row) => row.map((cell) => stripMathContext(cell) as ReactNode[]))
+    return cloneElement(element, { header, rows, mathContext: undefined } as Record<string, unknown>)
+  }
+  if (Array.isArray(props.li)) {
+    const li = (props.li as ReactNode[]).map((item) => stripMathContext(item))
+    return cloneElement(element, { li, mathContext: undefined } as Record<string, unknown>)
+  }
+  const children = props.children as ReactNode
+  const walked = children === undefined ? undefined : stripMathContext(children)
+  if (!props.mathContext && walked === children) return node
+  return cloneElement(element, { mathContext: undefined } as Record<string, unknown>, walked as ReactNode)
+}
+
+function containsMath(node: ReactNode): boolean {
+  if (Array.isArray(node)) return node.some(containsMath)
+  if (!isValidElement(node)) return false
+  const props = (node as ReactElement<Record<string, unknown>>).props
+  if (typeof props.mathTex === "string") return true
+  if (Array.isArray(props.header) || Array.isArray(props.rows) || Array.isArray(props.li)) return false
+  return containsMath(props.children as ReactNode)
+}
+
 
 // Exported so the regression tests assert the real shipped styles instead
 // of a hardcoded copy that drifts (issue #292).
@@ -401,6 +654,7 @@ interface Props {
 // blocks render directly with the useMarkdown hook instead.
 function MarkdownChunk({
   text,
+  math,
   theme,
   isDark,
   copyMarker,
@@ -408,6 +662,7 @@ function MarkdownChunk({
   resetKey,
 }: {
   text: string
+  math: MathChunkInfo
   theme: typeof lightTheme
   isDark: boolean
   copyMarker?: string
@@ -418,12 +673,20 @@ function MarkdownChunk({
   // keys are deterministic (and stable) for a given value, while
   // re-renders with an unchanged value stay memoized instead of creating
   // a new renderer (see CustomRenderer.getKey, issue #255).
-  const renderer = useMemo(() => new CustomRenderer(theme.link, copyMarker), [text, theme.link, copyMarker])
-  const elements = useMarkdown(text, {
+  const renderer = useMemo(
+    () => new CustomRenderer(theme.link, copyMarker, math),
+    [text, theme.link, copyMarker, math],
+  )
+  const parsed = useMarkdown(text, {
     renderer,
     styles: theme,
     colorScheme: isDark ? "dark" : "light",
   })
+  // Placeholder -> MathView/MathBlock (#361), after marked, before windowing.
+  const elements = useMemo(
+    () => transformMathTree(parsed, math.segments, math.marker, copyMarker),
+    [parsed, math, copyMarker],
+  )
   const [windows, setWindows] = useState(1)
   // Units shown while live stay shown when the stream completes, so the
   // content the user just watched arrive never collapses under them. A
@@ -450,6 +713,18 @@ function MarkdownChunk({
     const flatten = (nodes: ReactNode[]): ReactNode[] =>
       nodes.flatMap((node) => {
         if (countBlockViews(node) <= MAX_INITIAL_VIEWS) return [node]
+        // A node containing a math element is atomic (#361): descending
+        // into a transformed Text's children would emit bare strings as
+        // window units. An oversized paragraph with inline math flattens
+        // to its #335 bins (array children); each bin is a unit, and the
+        // mount queue bounds the SVG swap batch inside it.
+        if (containsMath(node)) {
+          if (isValidElement(node)) {
+            const kids = (node as ReactElement<{ children?: ReactNode }>).props.children
+            if (Array.isArray(kids) && kids.length > 1 && kids.every((kid) => isValidElement(kid))) return flatten(kids)
+          }
+          return [node]
+        }
         // Nested arrays (a paragraph's bounded Text bins arrive as one
         // array child) split into their items.
         if (Array.isArray(node)) return flatten(node)
@@ -554,6 +829,17 @@ export function Markdown({ children, truncated, partID, onLoadFull, live, couldn
   // part grows; a manual Show-more disables follow until the truncation
   // signature or part changes.
   const chunks = useMemo(() => splitMarkdownChunks(head, CHUNK_CAP), [head])
+  // Math segmentation (#361): one per-part budget threaded across chunks
+  // (and math fences) in document order. Segmenting every chunk up front
+  // keeps verdicts stable as more chunks reveal or text streams.
+  const segmented = useMemo(() => {
+    let budget = newMathBudget()
+    return chunks.map((chunk) => {
+      const result = segmentMath(chunk, budget)
+      budget = result.budgetLeft
+      return result
+    })
+  }, [chunks])
   const [visible, setVisible] = useState(1)
   const followRef = useRef(true)
   const signature = `${partID ?? ""}:${truncated?.originalBytes ?? 0}:${truncated?.headChars ?? -1}:${truncated?.stub ? 1 : 0}`
@@ -590,8 +876,17 @@ export function Markdown({ children, truncated, partID, onLoadFull, live, couldn
 
   return (
     <View style={{ backgroundColor: "transparent" }}>
-      {shown.map((chunk, i) => (
-        <MarkdownChunk key={i} text={chunk} theme={theme} isDark={isDark} copyMarker={copyMarker} live={live} resetKey={signature} />
+      {shown.map((_chunk, i) => (
+        <MarkdownChunk
+          key={i}
+          text={segmented[i].text}
+          math={segmented[i]}
+          theme={theme}
+          isDark={isDark}
+          copyMarker={copyMarker}
+          live={live}
+          resetKey={signature}
+        />
       ))}
       {shownCount < chunks.length && (
         <TouchableOpacity

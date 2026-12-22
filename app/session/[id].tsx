@@ -109,6 +109,11 @@ function getShortDir(dir?: string): string | null {
 
 type Row = MessageRow<Message, Part[]>
 
+// Stable empty data for the route/store mismatch state (#357 recurrence):
+// a fresh [] per render would re-run the list window update on every
+// store set() while this screen is stacked unfocused.
+const EMPTY_ROWS: Row[] = []
+
 // Stable FlatList props (#262): VirtualizedList re-runs its window update
 // whenever a prop changes identity, and per-render literals (inline
 // keyExtractor, a fresh maintainVisibleContentPosition object) feed the
@@ -208,7 +213,18 @@ export default function SessionScreen() {
   const currentSession = useSessions((s) => s.currentSession)
   const messages = useSessions((s) => s.messages)
   const parts = useSessions((s) => s.parts)
-  const isLoading = useSessions((s) => s.isLoading)
+  const storeLoading = useSessions((s) => s.isLoading)
+  // Route/store binding gate (#357 recurrence, docs/transcript-list.md
+  // invariant 4): currentSession/messages are a single global store, and
+  // stacked screens stay mounted under a pushed one. Rendering rows
+  // while the store is bound to a DIFFERENT session made every unfocused
+  // transcript churn cells (Fabric mount moves) during/after push/pop
+  // transitions — moves against views the transition still retained,
+  // the OPENCODE-MOBILE-7 producer. Rows render only when the store is
+  // bound to this route's id; a mismatch is empty data under the opaque
+  // loading overlay, so the previous session's rows never show either.
+  const sessionBound = currentSession?.id === id
+  const isLoading = storeLoading || !sessionBound
   const loadingMore = useSessions((s) => s.loadingMore)
   const hasMore = useSessions((s) => s.hasMore)
   const droppedParts = useSessions((s) => s.droppedParts)
@@ -425,10 +441,12 @@ export default function SessionScreen() {
   // bail-outs and feeding VirtualizedList's window-update cascade.
   const messageData = useMemo(
     () =>
-      buildMessageRows(messages || [], parts, rowCache, (msg) =>
-        !revertMessageID || msg.id.startsWith("temp-") || msg.id < revertMessageID,
-      ),
-    [messages, parts, revertMessageID, rowCache],
+      sessionBound
+        ? buildMessageRows(messages || [], parts, rowCache, (msg) =>
+            !revertMessageID || msg.id.startsWith("temp-") || msg.id < revertMessageID,
+          )
+        : EMPTY_ROWS,
+    [sessionBound, messages, parts, revertMessageID, rowCache],
   )
 
   // Stable metrics source for VirtualizedList (#262): prefix-sum offsets
@@ -1859,61 +1877,82 @@ export default function SessionScreen() {
           </View>
         )}
 
-        {isLoading ? (
-          <View style={s.loading}>
-            <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
-          </View>
-        ) : (
-          <View style={s.listWrap}>
-            <FlatList
-              ref={flatListRef}
-              data={messageData}
-              inverted
-              CellRendererComponent={MessageCell}
-              getItemLayout={getItemLayout}
-              onLayout={handleListLayout}
-              onContentSizeChange={handleContentSizeChange}
-        onViewableItemsChanged={onViewableItemsChangedRef.current}
-        viewabilityConfig={viewabilityConfigRef.current}
-              onScrollBeginDrag={handleScrollBeginDrag}
-              onScrollToIndexFailed={handleScrollToIndexFailed}
-              keyExtractor={messageKeyExtractor}
-              renderItem={renderMessage}
-              contentContainerStyle={s.messageList}
-              onScroll={handleScroll}
-              scrollEventThrottle={100}
-              // Bounded mount batch (issue #345): RN's default mounts 10
-              // rows per batch; with per-row views bounded (text-bounds),
-              // 5 rows keeps the worst-case mount/detach batch near
-              // 5 × MAX_INITIAL_VIEWS instead of twice that. Composed
-              // with the #331 mounted-window bound below (windowSize 7):
-              // the tighter batch (5) replaces #331's 10.
-              maxToRenderPerBatch={5}
-              onEndReached={handleLoadMore}
-              onEndReachedThreshold={0.5}
-              // Bounded mounted window (#331): the default 21-viewport
-              // window mounts ~200 bubbles; window updates on long
-              // transcripts then cost seconds on slow devices. Seven
-              // viewports keeps scroll smooth with a third of the
-              // mounted cells.
-              windowSize={7}
-              // No maintainVisibleContentPosition (#262 round 2): its
-              // pending-scroll freeze + native anchor shifts feed the
-              // window-update cascade. Insert-jump compensation is the
-              // anchor layout effect above.
-              ListFooterComponent={listFooter}
-            />
-            {/* Empty state rendered OUTSIDE the inverted list to avoid the
-                inverted transform mirroring its text/icon (see #ui-mirror). */}
-            {messageData.length === 0 && (
-              <View style={s.emptyOverlay} pointerEvents="none">
-                <Ionicons name="chatbubble-outline" size={48} color={isDark ? "#444444" : "#cccccc"} />
-                <Text style={[s.emptyText, isDark && s.metaDark]}>{t("session.empty.title")}</Text>
-                <Text style={[s.emptyHint, isDark && s.metaDark]}>{t("session.empty.hint")}</Text>
-              </View>
-            )}
-          </View>
-        )}
+        {/* The transcript list stays mounted across isLoading toggles
+            (#357): swapping spinner<->list unmounted and remounted the
+            whole inverted list on every cold session select (and SSE
+            flips isLoading back), churning a full mount batch inside
+            the push-transition window — the entry window every
+            OPENCODE-MOBILE-7 event fired in. The spinner is an opaque
+            overlay instead, so the previous session's rows are never
+            visible behind it while the next session loads. isLoading
+            also covers the route/store mismatch above (empty data), so
+            an unfocused stacked screen shows the overlay, not churn. */}
+        <View style={s.listWrap}>
+          <FlatList
+            ref={flatListRef}
+            data={messageData}
+            inverted
+            // No Android clipping detach/reattach on the transcript
+            // (#357): removeClippedSubviews defaults to true on
+            // Android, and its allChildren/removeViewInLayout state
+            // machine over height-churning inverted cells can leave a
+            // child with mParent set but absent from its old parent's
+            // array — the state that defeats RN's addViewAt guard and
+            // throws child-already-has-parent (OPENCODE-MOBILE-7).
+            // Mount cost stays bounded by windowSize/maxToRenderPerBatch
+            // below; clipping only detached already-mounted cells.
+            // Invariants: docs/transcript-list.md.
+            removeClippedSubviews={false}
+            CellRendererComponent={MessageCell}
+            getItemLayout={getItemLayout}
+            onLayout={handleListLayout}
+            onContentSizeChange={handleContentSizeChange}
+      onViewableItemsChanged={onViewableItemsChangedRef.current}
+      viewabilityConfig={viewabilityConfigRef.current}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScrollToIndexFailed={handleScrollToIndexFailed}
+            keyExtractor={messageKeyExtractor}
+            renderItem={renderMessage}
+            contentContainerStyle={s.messageList}
+            onScroll={handleScroll}
+            scrollEventThrottle={100}
+            // Bounded mount batch (issue #345): RN's default mounts 10
+            // rows per batch; with per-row views bounded (text-bounds),
+            // 5 rows keeps the worst-case mount/detach batch near
+            // 5 × MAX_INITIAL_VIEWS instead of twice that. Composed
+            // with the #331 mounted-window bound below (windowSize 7):
+            // the tighter batch (5) replaces #331's 10.
+            maxToRenderPerBatch={5}
+            onEndReached={handleLoadMore}
+            onEndReachedThreshold={0.5}
+            // Bounded mounted window (#331): the default 21-viewport
+            // window mounts ~200 bubbles; window updates on long
+            // transcripts then cost seconds on slow devices. Seven
+            // viewports keeps scroll smooth with a third of the
+            // mounted cells.
+            windowSize={7}
+            // No maintainVisibleContentPosition (#262 round 2): its
+            // pending-scroll freeze + native anchor shifts feed the
+            // window-update cascade. Insert-jump compensation is the
+            // anchor layout effect above.
+            ListFooterComponent={listFooter}
+          />
+          {/* Empty state rendered OUTSIDE the inverted list to avoid the
+              inverted transform mirroring its text/icon (see #ui-mirror).
+              Hidden while loading: the overlay below owns that state. */}
+          {!isLoading && messageData.length === 0 && (
+            <View style={s.emptyOverlay} pointerEvents="none">
+              <Ionicons name="chatbubble-outline" size={48} color={isDark ? "#444444" : "#cccccc"} />
+              <Text style={[s.emptyText, isDark && s.metaDark]}>{t("session.empty.title")}</Text>
+              <Text style={[s.emptyHint, isDark && s.metaDark]}>{t("session.empty.hint")}</Text>
+            </View>
+          )}
+          {isLoading && (
+            <View style={[s.loadingOverlay, isDark && s.loadingOverlayDark, isAmoled && s.loadingOverlayAmoled]}>
+              <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
+            </View>
+          )}
+        </View>
 
         {/* Message navigation strip (#214) — one in-flow row below the
             list, above StatusIndicator. It can never cover message text:
@@ -2146,7 +2185,16 @@ export default function SessionScreen() {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
   containerDark: { backgroundColor: "#111111" },
-  loading: { flex: 1, justifyContent: "center", alignItems: "center" },
+  // Opaque (matches container bg) so a cold load never shows the
+  // previous session's transcript behind the spinner (#357).
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+  },
+  loadingOverlayDark: { backgroundColor: "#111111" },
+  loadingOverlayAmoled: { backgroundColor: "#000000" },
   listWrap: { flex: 1, position: "relative" },
 
   // Messages

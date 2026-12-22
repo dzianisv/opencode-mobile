@@ -1,7 +1,4 @@
-v0.4.32 — Large chats, compact modes, message times
+v0.4.35 — Crash fix when switching sessions, math formulas
 
-• Very large chats no longer run out of memory; long content loads in parts, with Load full when needed.
-• New compact chat display modes.
-• Message timestamps (optional) and long prompts are preserved.
-• Fixed usage stats counting too much while a reply streams.
-• Clearer update wording for staged Play rollouts, and a note if Load full fails.
+• Fixed a crash that could happen when switching between sessions.
+• Operator math formulas in chat now render as formatted math.

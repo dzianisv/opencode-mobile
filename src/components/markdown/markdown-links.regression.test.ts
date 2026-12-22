@@ -495,7 +495,7 @@ test("1000-row table renders through BoundedTable with a cell-budgeted initial w
   const cost = countBlockViews(elements[0])
   assert.ok(cost < 1000, `table block initial cost is ${cost} views; the unbounded tree was 4005`)
   const src = read("BoundedTable.tsx")
-  assert.ok(src.includes("windowCount(rowCosts, MAX_INITIAL_VIEWS, windows)"), "BoundedTable mounts only bounded row windows")
+  assert.ok(src.includes("windowCount(rowCosts, MAX_INITIAL_VIEWS, windows, headerCost)"), "BoundedTable mounts only bounded row windows")
   assert.ok(src.includes("MAX_INITIAL_TABLE_COLS * windows"), "BoundedTable windows columns too (header mounts every column)")
   assert.ok(src.includes('testID="table-show-more"'), "BoundedTable offers the expand affordance")
 })

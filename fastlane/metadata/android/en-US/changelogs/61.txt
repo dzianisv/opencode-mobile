@@ -1,0 +1,5 @@
+v0.4.34 — LaTeX math in chat, Arabic language
+
+• LaTeX math formulas in chat now render as formatted math, inline and display.
+• Copying a message keeps the original LaTeX source.
+• Added Arabic (ar) in Settings language picker.

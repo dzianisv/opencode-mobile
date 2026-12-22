@@ -43,11 +43,25 @@ function parseMessages(response: MessageWithParts[]): {
   const messages: Message[] = []
   const parts: Record<string, Part[]> = {}
   const droppedParts: Record<string, number> = {}
+  const indexById = new Map<string, number>()
 
   for (const item of response || []) {
-    messages.push(item.info)
+    // A fetched page must never carry duplicate message ids into the
+    // store (#357): duplicate ids become duplicate FlatList cell keys,
+    // a same-native-view-two-parents source. Last occurrence wins for
+    // info/parts (the later copy is the fresher snapshot, matching how
+    // parts/droppedParts records already overwrite by id), while the
+    // row keeps its first-occurrence position so server order is stable.
+    const existing = indexById.get(item.info.id)
+    if (existing === undefined) {
+      indexById.set(item.info.id, messages.length)
+      messages.push(item.info)
+    } else {
+      messages[existing] = item.info
+    }
     parts[item.info.id] = item.parts || []
     if (item.droppedPartCount) droppedParts[item.info.id] = item.droppedPartCount
+    else delete droppedParts[item.info.id]
   }
 
   return { messages, parts, droppedParts }

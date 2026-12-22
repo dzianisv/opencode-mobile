@@ -7,6 +7,8 @@ import {
   MAX_INITIAL_VIEWS,
   windowCount,
 } from "../../lib/text-bounds"
+import { estimateMathViews } from "../../lib/math-segments"
+import { mathGrantCost, peekMathCache } from "./math-engine"
 
 // Views one parsed node mounts initially. The walk counts React elements
 // (≈ Fabric host views) in the node's tree, expanding the prop-carried
@@ -23,13 +25,24 @@ export function countBlockViews(node: ReactNode): number {
   if (Array.isArray(node)) return node.reduce((sum, child) => sum + countBlockViews(child), 0)
   if (!isValidElement(node)) return 0
   const props = (node as ReactElement<Record<string, unknown>>).props
+  // Math (issue #361) before the code branch, so a math block is never
+  // charged as code. Estimate without converting; on a cache hit charge
+  // the actual parsed node count (+ grant overhead) instead.
+  if (typeof props.mathTex === "string") {
+    const cached = peekMathCache(props.mathTex, props.mathDisplay === true)
+    if (cached) return mathGrantCost(cached)
+    return estimateMathViews(props.mathTex)
+  }
   if (Array.isArray(props.rows) && Array.isArray(props.header)) {
     const header = props.header as ReactNode[]
     const rows = props.rows as ReactNode[][]
     const cols = Math.min(Math.max(1, header.length), MAX_INITIAL_TABLE_COLS)
     const rowCosts = rows.map((row) => countBlockViews(row.slice(0, cols)))
-    const shownRows = windowCount(rowCosts, MAX_INITIAL_VIEWS, 1)
-    return 3 + countBlockViews(header.slice(0, cols)) + rowCosts.slice(0, shownRows).reduce((a, b) => a + b, 0)
+    // Mirror BoundedTable exactly: header cost is the row window's
+    // initialCost, so estimate and component cannot drift (#361).
+    const headerCost = countBlockViews(header.slice(0, cols))
+    const shownRows = windowCount(rowCosts, MAX_INITIAL_VIEWS, 1, headerCost)
+    return 3 + headerCost + rowCosts.slice(0, shownRows).reduce((a, b) => a + b, 0)
   }
   if (Array.isArray(props.li)) {
     const items = props.li as ReactNode[]
