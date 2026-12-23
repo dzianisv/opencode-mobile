@@ -790,3 +790,21 @@ test("#357: native transition-retention patches are present and pinned", () => {
     "onAnimationCancel must end the removal transition",
   )
 })
+
+test("#360 AC8/AC11: cross-kind anchor compensation, reducer identity, intrinsic segment measure", () => {
+  // AC8: compensation carries the prev-key -> next-key reference pair;
+  // the single-key anchorOffsetDelta lookup is null on cross-kind
+  // transitions and must not be the screen's compensation path.
+  assert.match(source, /anchorReferenceDelta\(/, "compensation uses prev/next reference pair")
+  assert.doesNotMatch(source, /anchorOffsetDelta\(/, "single-key delta cannot compensate cross-kind remaps")
+  assert.match(source, /type: "anchorUpdate"/, "scroll anchor identity dispatched to reducer")
+  assert.match(source, /type: "navUpdate"/, "nav identity dispatched to reducer")
+  assert.match(source, /onMemberLayout=\{onSequenceMemberLayout\}/, "member heights feed intra-cell offsets")
+  // AC11: counts/duration widths come only from the offscreen intrinsic
+  // measure copies, never the laid-out (already shrunk) visible texts.
+  const rowSource = readFileSync(new URL("./SequenceRow.tsx", import.meta.url), "utf8")
+  assert.match(rowSource, /measureText/, "intrinsic measure copies present")
+  assert.equal(rowSource.match(/setCountsWidth\(/g)?.length, 1, "counts width set only by measure copy")
+  assert.equal(rowSource.match(/setDurationWidth\(/g)?.length, 1, "duration width set only by measure copy")
+  assert.match(rowSource, /indicatorWidth:/, "indicator segment budgeted in row layout")
+})

@@ -232,6 +232,7 @@ test("AC5: thresholds per mode", () => {
 // Extends this existing suite per the no-new-test-file rule; the pure
 // module under test is chat-sequence-collapse.ts.
 import {
+  anchoredMemberAtIntraOffset,
   buildSequenceIndex,
   collapseSequences,
   composeSequenceA11yLabel,
@@ -239,15 +240,20 @@ import {
   initialSequenceState,
   isCollapsibleMessage,
   isValidA11yOrder,
+  messageDisplayRows,
+  messageNeighbors,
   mountedSequenceMembers,
   sequenceHeightVersion,
+  sequenceMemberTopOffset,
   sequenceRowLayout,
   sequenceStateReducer,
   showMoreState,
   summarizeSequence,
+  withMemberSignature,
   type SequencePartLike,
   type SequenceState,
 } from "./chat-sequence-collapse.ts"
+import { anchorReferenceDelta, buildLayoutTable } from "./list-layout.ts"
 
 type SeqRow = {
   message: { id: string; role: string; time: { completed?: number }; error?: { message: string } }
@@ -502,7 +508,7 @@ test("AC9/AC11 #360: height version, estimate, row layout, a11y composition", ()
     mountedMemberIds: ["a"],
     eventualShowMore: true,
     hasSubline: true,
-    memberSignatures: { a: "x" },
+    memberSignatures: { "msg:a": "x" },
     fontScale: 2,
     width: 360,
   })
@@ -521,19 +527,50 @@ test("AC9/AC11 #360: height version, estimate, row layout, a11y composition", ()
   const expanded = { expanded: true, mountedMemberIds: ["a", "b"], eventualShowMore: true, hasSubline: false, fontScale: 1, width: 360 }
   assert.notEqual(sequenceHeightVersion(expanded), sequenceHeightVersion({ ...expanded, fontScale: 1.2 }))
   assert.notEqual(sequenceHeightVersion(expanded), sequenceHeightVersion({ ...expanded, width: 320 }))
-  assert.notEqual(
+  // F2: signatures are stored keyed msg:{id} by the screen; the version
+  // must look up that key space (a raw-id record must NOT invalidate,
+  // the real record built by withMemberSignature must).
+  const recorded = withMemberSignature({}, "a", "card-open")
+  assert.deepEqual(recorded, { "msg:a": "card-open" })
+  assert.equal(withMemberSignature(recorded, "a", "card-open"), recorded, "deduped report")
+  assert.notEqual(sequenceHeightVersion(expanded), sequenceHeightVersion({ ...expanded, memberSignatures: recorded }))
+  assert.equal(
     sequenceHeightVersion(expanded),
     sequenceHeightVersion({ ...expanded, memberSignatures: { a: "card-open" } }),
+    "raw-id keys are not the stored key space",
+  )
+  // Expanded members scale raw: fontScale 2 vs 3 must differ; collapsed
+  // header text caps at 1.3 so its version must not.
+  assert.notEqual(
+    sequenceHeightVersion({ ...expanded, fontScale: 2 }),
+    sequenceHeightVersion({ ...expanded, fontScale: 3 }),
+  )
+  assert.equal(
+    sequenceHeightVersion({ ...expanded, expanded: false, fontScale: 2 }),
+    sequenceHeightVersion({ ...expanded, expanded: false, fontScale: 3 }),
   )
   assert.equal(estimateSequenceRowHeightPx({ expanded: false, hasSubline: false, fontScale: 1 }), 44)
   assert.ok(
     estimateSequenceRowHeightPx({ expanded: true, hasSubline: true, fontScale: 1, memberEstimates: [100, 100], eventualShowMore: true }) >
       estimateSequenceRowHeightPx({ expanded: false, hasSubline: true, fontScale: 1 }),
   )
-  // AC11 fixtures at ~284dp inner width: duration drops before counts.
-  assert.equal(sequenceRowLayout({ innerWidth: 284, countsWidth: 180, durationWidth: 60, live: false }).showDuration, true)
-  assert.equal(sequenceRowLayout({ innerWidth: 284, countsWidth: 240, durationWidth: 60, live: false }).showDuration, false)
-  assert.equal(sequenceRowLayout({ innerWidth: 284, countsWidth: 180, durationWidth: 60, live: true }).showDuration, false)
+  // AC11 fixtures: 328dp row, 304dp inside padding, check indicator
+  // 16 budgeted. en counts+duration fit; ru/ar large counts stay fully
+  // visible with duration dropped (counts + chrome <= inner width).
+  const row = { innerWidth: 304, indicatorWidth: 16, live: false }
+  assert.equal(sequenceRowLayout({ ...row, countsWidth: 180, durationWidth: 60 }).showDuration, true)
+  assert.equal(sequenceRowLayout({ ...row, countsWidth: 240, durationWidth: 75 }).showDuration, false)
+  assert.ok(240 + 16 + 8 + 8 + 16 <= 304, "ru/ar counts fully visible once duration drops")
+  // Indicator budget decides borderline rows: expanded header (no
+  // indicator) keeps a duration the collapsed row must drop.
+  assert.equal(sequenceRowLayout({ ...row, countsWidth: 200, durationWidth: 60 }).showDuration, false)
+  assert.equal(
+    sequenceRowLayout({ ...row, indicatorWidth: 0, countsWidth: 200, durationWidth: 60 }).showDuration,
+    true,
+  )
+  const live = sequenceRowLayout({ innerWidth: 304, countsWidth: 180, durationWidth: 60, live: true, indicatorWidth: 20 })
+  assert.equal(live.showDuration, false)
+  assert.equal(live.titleMaxWidth, 66, "live title ellipsizes, counts keep intrinsic width")
 
   assert.equal(isValidA11yOrder(["lead", "steps", "actions", "state"]), true)
   assert.equal(isValidA11yOrder(["steps", "steps", "actions", "state"]), false)
@@ -555,4 +592,142 @@ test("AC9/AC11 #360: height version, estimate, row layout, a11y composition", ()
     }),
     "Working, 5 steps so far, expanded",
   )
+})
+
+test("AC8 #360: anchor compensation follows the member across cross-kind transitions", () => {
+  const tableFor = (
+    displayOldestFirst: ReturnType<typeof collapseSequences>,
+    heights: Record<string, number>,
+  ) => {
+    const rows = [...displayOldestFirst].reverse()
+    const ids = rows.map((row) => row.key)
+    return { ids, table: buildLayoutTable(ids, new Map(Object.entries(heights)), 16) }
+  }
+  const rows = [userMsg("u"), seqMsg("a"), seqMsg("b"), textMsg("t")]
+  const plain = tableFor(messageDisplayRows(rows), { "msg:u": 50, "msg:a": 80, "msg:b": 80, "msg:t": 100 })
+  const ultraCollapsed = tableFor(collapseSequences(rows, {}, new Map()), {
+    "msg:u": 50,
+    "seq:a": 60,
+    "msg:t": 100,
+  })
+  // Enter ultra, anchor on non-oldest member b: prev key msg:b is absent
+  // from the next table and seq:a absent from prev — the pair delta is
+  // non-null and aligns b's top edge to the collapsed row's top edge.
+  assert.equal(
+    anchorReferenceDelta(
+      plain.ids,
+      plain.table,
+      ultraCollapsed.ids,
+      ultraCollapsed.table,
+      { rowKey: "msg:b", withinRow: 80 },
+      { rowKey: "seq:a", withinRow: 60 },
+    ),
+    -20,
+  )
+  // Enter ultra expanded: b mounted, intra-cell top 60 header + 80 (a);
+  // within-row 220 - 140 = 80, reference unmoved.
+  const cell = {
+    headerHeight: 60,
+    showMoreAboveHeight: 0,
+    mountedMemberIds: ["a", "b"],
+    memberHeights: { "msg:a": 80, "msg:b": 80 },
+  }
+  assert.equal(sequenceMemberTopOffset(cell, "b"), 140)
+  assert.equal(sequenceMemberTopOffset(cell, "z"), null)
+  const ultraExpanded = tableFor(collapseSequences(rows, {}, new Map()), {
+    "msg:u": 50,
+    "seq:a": 220,
+    "msg:t": 100,
+  })
+  assert.equal(
+    anchorReferenceDelta(
+      plain.ids,
+      plain.table,
+      ultraExpanded.ids,
+      ultraExpanded.table,
+      { rowKey: "msg:b", withinRow: 80 },
+      { rowKey: "seq:a", withinRow: 220 - sequenceMemberTopOffset(cell, "b")! },
+    ),
+    0,
+  )
+  // Exit ultra: reference is the oldest member's bubble top (msg:a).
+  assert.equal(
+    anchorReferenceDelta(
+      ultraExpanded.ids,
+      ultraExpanded.table,
+      plain.ids,
+      plain.table,
+      { rowKey: "seq:a", withinRow: 80 },
+      { rowKey: "msg:a", withinRow: 80 },
+    ),
+    80,
+  )
+  // Paging prepend migrates seq:b -> seq:a; member c's reference is
+  // unmoved (prepended member grows cell and intra offset equally).
+  const beforePrepend = tableFor(collapseSequences([seqMsg("b"), seqMsg("c"), seqMsg("d"), textMsg("t")], {}, new Map()), {
+    "seq:b": 300,
+    "msg:t": 100,
+  })
+  const afterPrepend = tableFor(
+    collapseSequences([seqMsg("a"), seqMsg("b"), seqMsg("c"), seqMsg("d"), textMsg("t")], {}, new Map()),
+    { "seq:a": 380, "msg:t": 100 },
+  )
+  assert.equal(
+    anchorReferenceDelta(
+      beforePrepend.ids,
+      beforePrepend.table,
+      afterPrepend.ids,
+      afterPrepend.table,
+      { rowKey: "seq:b", withinRow: 300 - 140 },
+      { rowKey: "seq:a", withinRow: 380 - 220 },
+    ),
+    0,
+  )
+  // Split: c exits as text, anchor member d lands in collapsed seq:d.
+  const beforeSplit = tableFor(
+    collapseSequences([seqMsg("a"), seqMsg("b"), seqMsg("c"), seqMsg("d"), seqMsg("e"), textMsg("t")], {}, new Map()),
+    { "seq:a": 460, "msg:t": 100 },
+  )
+  const afterSplit = tableFor(
+    collapseSequences([seqMsg("a"), seqMsg("b"), textMsg("c"), seqMsg("d"), seqMsg("e"), textMsg("t")], {}, new Map()),
+    { "seq:a": 60, "msg:c": 80, "seq:d": 60, "msg:t": 100 },
+  )
+  assert.equal(
+    anchorReferenceDelta(
+      beforeSplit.ids,
+      beforeSplit.table,
+      afterSplit.ids,
+      afterSplit.table,
+      { rowKey: "seq:a", withinRow: 460 - 300 },
+      { rowKey: "seq:d", withinRow: 60 },
+    ),
+    -100,
+  )
+  // Live-append slide / tail show-more move the member inside the cell:
+  // intra-cell capture and offset delta, same row key both sides.
+  const tailCell = {
+    headerHeight: 60,
+    showMoreAboveHeight: 60,
+    mountedMemberIds: ["b", "c"],
+    memberHeights: { "msg:b": 80, "msg:c": 80 },
+  }
+  assert.equal(anchoredMemberAtIntraOffset(tailCell, 50), "b", "header/show-more area -> oldest mounted")
+  assert.equal(anchoredMemberAtIntraOffset(tailCell, 150), "b")
+  assert.equal(anchoredMemberAtIntraOffset(tailCell, 999), "c")
+  const slidePrev = { ids: ["seq:a"], table: buildLayoutTable(["seq:a"], new Map([["seq:a", 340]]), 16) }
+  const slideNext = { ids: ["seq:a"], table: buildLayoutTable(["seq:a"], new Map([["seq:a", 340]]), 16) }
+  assert.equal(
+    anchorReferenceDelta(
+      slidePrev.ids,
+      slidePrev.table,
+      slideNext.ids,
+      slideNext.table,
+      { rowKey: "seq:a", withinRow: 340 - sequenceMemberTopOffset(tailCell, "c")! },
+      { rowKey: "seq:a", withinRow: 340 - 120 },
+    ),
+    80,
+    "slide unmounts b above c: compensation keeps c stationary",
+  )
+  assert.deepEqual(messageNeighbors(["u", "a", "b", "t"], "b"), { prevId: "a", nextId: "t" })
+  assert.deepEqual(messageNeighbors(["u", "a"], "u"), { prevId: null, nextId: "a" })
 })

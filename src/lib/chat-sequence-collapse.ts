@@ -724,10 +724,32 @@ export interface SequenceHeightInput {
  * measurement from different content never drives offsets. Collapsed
  * rows exclude mounted members, show-more, and member signatures.
  */
+/**
+ * Record a member structural signature (§6): stored screen-level keyed
+ * `msg:{id}` — the same key space sequenceHeightVersion looks up.
+ * Returns the previous record unchanged when the signature is already
+ * recorded, so report callbacks never churn renders.
+ */
+export function withMemberSignature(
+  prev: Readonly<Record<string, string>>,
+  messageId: string,
+  signature: string,
+): Readonly<Record<string, string>> {
+  const key = messageRowKey(messageId)
+  return prev[key] === signature ? prev : { ...prev, [key]: signature }
+}
+
 export function sequenceHeightVersion(input: SequenceHeightInput): string {
-  const scale = Math.min(input.fontScale, 1.3)
-  if (!input.expanded) return `c|${input.hasSubline ? 1 : 0}|${scale}|${input.width}`
-  const signatures = input.mountedMemberIds.map((id) => input.memberSignatures?.[id] ?? "default")
+  // Header/collapsed text caps at 1.3x (§4.3); expanded member bubbles
+  // scale raw, so the expanded version must use the uncapped scale or
+  // fontScale 2 and 3 would share a stale measured height.
+  if (!input.expanded) {
+    return `c|${input.hasSubline ? 1 : 0}|${Math.min(input.fontScale, 1.3)}|${input.width}`
+  }
+  const scale = input.fontScale
+  const signatures = input.mountedMemberIds.map(
+    (id) => input.memberSignatures?.[messageRowKey(id)] ?? "default",
+  )
   return [
     "e",
     input.mountedMemberIds.join(","),
@@ -773,23 +795,32 @@ export function estimateSequenceRowHeightPx(input: {
  * duration segment before counts ellipsize.
  */
 export function sequenceRowLayout(input: {
+  /** Row width inside horizontal padding (the measured header width). */
   innerWidth: number
+  /** Unconstrained (intrinsic) counts width — never the laid-out,
+   *  already-shrunk width, or duration could never hide (§4.3). */
   countsWidth: number
+  /** Unconstrained duration segment width, separator prefix included. */
   durationWidth: number
   live: boolean
+  /** Leading indicator width (check 16, live spinner ~20, expanded
+   *  completed header has none). Budgeted: it eats counts space. */
+  indicatorWidth?: number
   chevronWidth?: number
-  gapWidth?: number
 }): { showDuration: boolean; titleMaxWidth: number } {
-  const chevron = input.chevronWidth ?? 20
-  const gaps = input.gapWidth ?? 24
+  const indicator = input.indicatorWidth ?? 0
+  const chevron = input.chevronWidth ?? 16
+  // Row chrome: indicator + its 8dp gap, chevron + its 8dp row gap.
+  // Primary-line segments sit 6dp apart.
+  const chrome = indicator + (indicator > 0 ? 8 : 0) + 8 + chevron
   if (input.live) {
     return {
       showDuration: false,
-      titleMaxWidth: Math.max(48, input.innerWidth - input.countsWidth - chevron - gaps),
+      titleMaxWidth: Math.max(48, input.innerWidth - chrome - input.countsWidth - 6),
     }
   }
   return {
-    showDuration: input.countsWidth + input.durationWidth + chevron + gaps <= input.innerWidth,
+    showDuration: chrome + input.countsWidth + 6 + input.durationWidth <= input.innerWidth,
     titleMaxWidth: 0,
   }
 }
@@ -836,4 +867,67 @@ export function mapDisplayRowKey<M extends SequenceMessageLike, P>(
       (row.kind === "sequence" && row.members.some((member) => member.message.id === memberId)),
   )
   return containing?.key ?? null
+}
+
+/** Adjacent message ids in oldest-first message order (§4.4 anchor/nav). */
+export function messageNeighbors(
+  messageIdsOldestFirst: readonly string[],
+  memberId: string,
+): { prevId: string | null; nextId: string | null } {
+  const at = messageIdsOldestFirst.indexOf(memberId)
+  return {
+    prevId: at > 0 ? messageIdsOldestFirst[at - 1] : null,
+    nextId:
+      at >= 0 && at < messageIdsOldestFirst.length - 1 ? messageIdsOldestFirst[at + 1] : null,
+  }
+}
+
+// --- Intra-cell anchor reference (AC8) -----------------------------------
+// The scroll anchor's reference point is the anchored member's top edge
+// when that member is mounted inside an expanded sequence, else the
+// display row's top edge. Offsets here are measured from the cell's
+// visual top (header first, members oldest-first below it); the caller
+// converts to the inverted list's newest-edge coordinate as
+// rowLength - intraTop (see anchorReferenceDelta in list-layout.ts).
+
+export interface AnchorCellLayout {
+  /** Header height including its bottom margin (measured or estimate). */
+  headerHeight: number
+  /** "Show more steps" height incl. margin when it sits above the
+   *  members (tail-anchored), else 0. */
+  showMoreAboveHeight: number
+  mountedMemberIds: readonly string[]
+  /** Per-member heights keyed `msg:{id}` (measured, estimate until then). */
+  memberHeights: Readonly<Record<string, number>>
+}
+
+/** Intra-cell top offset of a mounted member, null when not mounted. */
+export function sequenceMemberTopOffset(cell: AnchorCellLayout, memberId: string): number | null {
+  let offset = cell.headerHeight + cell.showMoreAboveHeight
+  for (const id of cell.mountedMemberIds) {
+    if (id === memberId) return offset
+    offset += cell.memberHeights[messageRowKey(id)] ?? 0
+  }
+  return null
+}
+
+/**
+ * Member at an intra-cell offset (scroll-anchor capture, §6): the
+ * mounted member whose span contains the offset; the header/show-more
+ * area records the oldest mounted member, past the last member the
+ * newest mounted. Null when nothing is mounted.
+ */
+export function anchoredMemberAtIntraOffset(
+  cell: AnchorCellLayout,
+  intraOffset: number,
+): string | null {
+  if (cell.mountedMemberIds.length === 0) return null
+  let offset = cell.headerHeight + cell.showMoreAboveHeight
+  if (intraOffset < offset) return cell.mountedMemberIds[0]
+  for (const id of cell.mountedMemberIds) {
+    const height = cell.memberHeights[messageRowKey(id)] ?? 0
+    if (intraOffset < offset + height) return id
+    offset += height
+  }
+  return cell.mountedMemberIds[cell.mountedMemberIds.length - 1]
 }

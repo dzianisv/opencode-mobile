@@ -273,7 +273,10 @@ chevron), full bubble width, no role header:
   Separators (`·`) belong to the following segment's prefix, so
   hiding duration or ellipsizing the title never leaves a dangling
   or duplicated separator; AC11 measures these exact segments. Overflow priority, implemented by measuring segment
-  widths against the inner text width: title ellipsizes first; if
+  widths against the inner text width — counts/duration widths are the
+  segments' intrinsic (unconstrained) widths, never the laid-out
+  already-shrunk width, and the indicator segment is budgeted: title
+  ellipsizes first; if
   counts+duration still exceed the width, the duration segment hides;
   counts ellipsize last. Completed rows have no title segment: counts
   is `flex: 1`, duration and chevron follow. Base font size 13dp,
@@ -1018,7 +1021,9 @@ is synchronous over already-loaded rows.
   Auto-follow pinning overrides anchor compensation while the newest
   edge is pinned. Mechanism: the existing #262 compensation
   (`anchorOffsetDelta` over the layout table in `app/session/[id].tsx`)
-  generalized to display-row keys **plus intra-cell member offset**
+  generalized to display-row keys — compensation carries the
+  prev-key → next-key reference pair (a single-key lookup is null on
+  every cross-kind remap) — **plus intra-cell member offset**
   (header + show-more control + preceding mounted member heights, so
   tail show-more and live-append slide, which move the member inside
   the cell, are compensated too) — on every layout-table rebuild

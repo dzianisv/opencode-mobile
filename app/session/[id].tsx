@@ -55,7 +55,7 @@ import { boundForDisplay, chunkText } from "../../src/lib/text-bounds"
 import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignature } from "../../src/lib/auto-scroll"
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
-  anchorOffsetDelta,
+  anchorReferenceDelta,
   buildLayoutTable,
   buildMessageRows,
   indexAtOffset,
@@ -64,6 +64,7 @@ import {
   isOldestRowViewable,
   edgeIntentNext,
   recordMeasuredHeight,
+  type LayoutTable,
   type MessageRow,
 } from "../../src/lib/list-layout"
 import type { Message, Part } from "../../src/lib/sdk"
@@ -75,18 +76,26 @@ import {
 import { composerMaxHeight, estimateMessageRowHeightPx } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
 import {
+  anchoredMemberAtIntraOffset,
   buildSequenceIndex,
   collapseSequences,
+  estimateSequenceHeaderPx,
   estimateSequenceRowHeightPx,
   initialSequenceState,
   mapDisplayRowKey,
   messageDisplayRows,
+  messageNeighbors,
   messageRowKey,
   mountedSequenceMembers,
   sequenceHeightVersion,
+  sequenceMemberTopOffset,
   sequenceStateReducer,
   showMoreState,
+  withMemberSignature,
+  SEQUENCE_SHOW_MORE_PX,
+  type AnchorCellLayout,
   type DisplayRow,
+  type SequenceEntry,
 } from "../../src/lib/chat-sequence-collapse"
 import { resolveLocale } from "../../src/lib/i18n/locale-resolve"
 import { deviceLocaleTags } from "../../src/lib/i18n/config"
@@ -127,6 +136,62 @@ type Row = MessageRow<Message, Part[]>
 // steps is one row; in every mode keys are namespaced (msg:{id} /
 // seq:{oldestId}) so ids can never collide across row kinds.
 type Display = DisplayRow<Message, Part[]>
+
+// Scroll-anchor identity (#360 AC8): the anchor carries the anchored
+// MEMBER id, not only its display-row key — the row key changes kind
+// across mode switch / paging prepend / split / merge (msg:{id} <->
+// seq:{oldestId}), and compensation must follow the member.
+function displayMemberIds(row: Display): string[] {
+  return row.kind === "sequence" ? row.members.map((member) => member.message.id) : [row.row.message.id]
+}
+
+interface AnchorSnapshot {
+  ids: string[]
+  table: LayoutTable
+  display: Display[]
+  sequences: Map<string, SequenceEntry>
+  memberHeights: Map<string, number>
+  headerHeights: Map<string, number>
+  memberSignatures: Readonly<Record<string, string>>
+  fontScale: number
+}
+
+// Intra-cell layout of an expanded sequence for anchor references:
+// measured header/member heights when available, §6 estimates until
+// then. Header/show-more margins (16) are part of the cell geometry.
+function anchorCellForRow(
+  row: Display,
+  entry: SequenceEntry | undefined,
+  memberHeights: ReadonlyMap<string, number>,
+  headerHeights: ReadonlyMap<string, number>,
+  memberSignatures: Readonly<Record<string, string>>,
+  fontScale: number,
+): AnchorCellLayout | null {
+  if (row.kind !== "sequence" || !entry?.expanded) return null
+  const mounted = mountedSequenceMembers(row.members, entry)
+  const showMore = showMoreState(entry)
+  return {
+    headerHeight:
+      (headerHeights.get(row.key) ?? estimateSequenceHeaderPx(row.summary.hasSubline, fontScale)) + 16,
+    showMoreAboveHeight:
+      showMore.visible && entry.windowAnchor === "tail" ? SEQUENCE_SHOW_MORE_PX + 16 : 0,
+    mountedMemberIds: mounted.map((member) => member.message.id),
+    memberHeights: Object.fromEntries(
+      mounted.map((member) => {
+        const key = messageRowKey(member.message.id)
+        const measured = memberHeights.get(`${key}|${memberSignatures[key] ?? "default"}`)
+        return [key, measured ?? estimateMessageRowHeightPx(member.message, member.parts)] as const
+      }),
+    ),
+  }
+}
+
+// Reference point within a row, from the row's newest-edge side (AC8):
+// mounted member's top edge, else the row's top edge (row length).
+function anchorWithinRow(rowLength: number, cell: AnchorCellLayout | null, memberId: string): number {
+  const intraTop = cell ? sequenceMemberTopOffset(cell, memberId) : null
+  return intraTop === null ? rowLength : rowLength - intraTop
+}
 
 // Stable empty data for the route/store mismatch state (#357 recurrence):
 // a fresh [] per render would re-run the list window update on every
@@ -208,8 +273,7 @@ export default function SessionScreen() {
   // reported by expanded members only, deduplicated here.
   const [memberSignatures, setMemberSignatures] = useState<Readonly<Record<string, string>>>({})
   const onMemberSignature = useCallback((messageID: string, signature: string) => {
-    const key = messageRowKey(messageID)
-    setMemberSignatures((prev) => (prev[key] === signature ? prev : { ...prev, [key]: signature }))
+    setMemberSignatures((prev) => withMemberSignature(prev, messageID, signature))
   }, [])
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [keyboardHeight, setKeyboardHeight] = useState(() => Keyboard.metrics()?.height ?? 0)
@@ -398,6 +462,11 @@ export default function SessionScreen() {
   // from a layout callback.
   const rowCache = useRef(new Map<string, Row>()).current
   const heightCache = useRef(new Map<string, number>()).current
+  // Measured member/header heights for intra-cell anchor offsets (#360
+  // AC8): members keyed msg:{id} + structural signature, headers by
+  // sequence key. Estimates stand in until first measurement (§6).
+  const memberHeightCache = useRef(new Map<string, number>()).current
+  const headerHeightCache = useRef(new Map<string, number>()).current
   const [layoutVersion, setLayoutVersion] = useState(0)
   const layoutRaf = useRef<ReturnType<typeof requestAnimationFrame> | null>(null)
   const seekRaf = useRef<ReturnType<typeof requestAnimationFrame> | null>(null)
@@ -625,7 +694,17 @@ export default function SessionScreen() {
     for (const key of heightCache.keys()) {
       if (!live.has(key)) heightCache.delete(key)
     }
-  }, [heightKeyByDisplay, heightCache])
+    const liveMembers = new Set(displayData.flatMap((row) => displayMemberIds(row).map(messageRowKey)))
+    for (const key of memberHeightCache.keys()) {
+      if (!liveMembers.has(key.split("|")[0])) memberHeightCache.delete(key)
+    }
+    const liveSequences = new Set(
+      displayData.filter((row) => row.kind === "sequence").map((row) => row.key),
+    )
+    for (const key of headerHeightCache.keys()) {
+      if (!liveSequences.has(key)) headerHeightCache.delete(key)
+    }
+  }, [heightKeyByDisplay, heightCache, displayData, memberHeightCache, headerHeightCache])
   const getItemLayout = useCallback(
     (_data: ArrayLike<Display> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
     [layoutTable],
@@ -640,14 +719,72 @@ export default function SessionScreen() {
   // refreshed on every scroll event. Compensation is skipped while
   // following at the bottom (auto-follow owns the offset there) and
   // while a seek is in flight (the seek re-derives its destination
-  // from measured frames). It dispatches no state: the scroll event it
-  // produces lands on ref-guarded handlers, and it cannot rebuild the
-  // table, so it cannot cycle.
-  const layoutRef = useRef<{ table: typeof layoutTable; ids: string[] } | null>(null)
-  const anchorRef = useRef<{ id: string; offset: number } | null>(null)
+  // from measured frames). The scroll event it produces lands on
+  // ref-guarded handlers and cannot rebuild the table, so it cannot
+  // cycle; anchor identity dispatch is change-guarded the same way.
+  const layoutRef = useRef<AnchorSnapshot | null>(null)
+  const anchorRef = useRef<{ id: string; memberId: string | null; offset: number } | null>(null)
+  // Reducer anchor/nav identity dispatch guards (#360 §4.4): dispatch
+  // anchorUpdate/navUpdate only when the recorded member/row changes,
+  // never per scroll frame.
+  const lastAnchorDispatchRef = useRef("")
+  const lastNavDispatchRef = useRef("")
+  const messageIdsOldestFirst = useMemo(
+    () => [...messageData].reverse().map((row) => row.message.id),
+    [messageData],
+  )
+  const messageIdsRef = useRef<string[]>([])
+  messageIdsRef.current = messageIdsOldestFirst
+  const dispatchAnchorIdentity = useCallback((memberId: string, rowKey: string) => {
+    const guard = `${rowKey}|${memberId}`
+    if (lastAnchorDispatchRef.current === guard) return
+    lastAnchorDispatchRef.current = guard
+    dispatchSeq({
+      type: "anchorUpdate",
+      memberId,
+      rowKey,
+      ...messageNeighbors(messageIdsRef.current, memberId),
+    })
+  }, [])
+  // Capture the scroll anchor from a layout snapshot: row at the
+  // viewport's newest edge; inside an expanded sequence, the mounted
+  // member at the reference offset (header/show-more area -> oldest
+  // mounted, §6); collapsed sequence -> oldest member; plain bubble
+  // -> itself. Records member identity in the reducer too.
+  const captureAnchor = useCallback(
+    (snapshot: AnchorSnapshot, scrollOffset: number) => {
+      const index = indexAtOffset(snapshot.table, scrollOffset)
+      const row = snapshot.display[index]
+      if (!row || snapshot.ids[index] !== row.key) return
+      const cell = anchorCellForRow(
+        row,
+        snapshot.sequences.get(row.key),
+        snapshot.memberHeights,
+        snapshot.headerHeights,
+        snapshot.memberSignatures,
+        snapshot.fontScale,
+      )
+      let memberId = displayMemberIds(row)[0]
+      if (cell) {
+        const intraOffset = snapshot.table.lengths[index] - (scrollOffset - snapshot.table.offsets[index])
+        memberId = anchoredMemberAtIntraOffset(cell, intraOffset) ?? memberId
+      }
+      anchorRef.current = {
+        id: row.key,
+        memberId,
+        offset:
+          snapshot.table.offsets[index] +
+          anchorWithinRow(snapshot.table.lengths[index], cell, memberId),
+      }
+      dispatchAnchorIdentity(memberId, row.key)
+    },
+    [dispatchAnchorIdentity],
+  )
   // Anchor/nav identity across formation and mode changes (#360 §6):
-  // remap display-row keys by member identity before compensation and
-  // nav sync read them (seq -> oldest member's row, msg -> containing row).
+  // nav target/anchor remap by member identity before nav sync reads
+  // them. The scroll anchor is NOT remapped here — compensation below
+  // carries its prev-key -> next-key pair, or the delta is null on
+  // every cross-kind transition (AC8).
   const prevDisplayRef = useRef<Display[]>(EMPTY_DISPLAY)
   useLayoutEffect(() => {
     const prev = prevDisplayRef.current
@@ -655,13 +792,22 @@ export default function SessionScreen() {
     if (prev === displayData || prev.length === 0) return
     const remap = (key: string | undefined) =>
       key ? (mapDisplayRowKey(prev, displayData, key) ?? key) : key
-    if (anchorRef.current) anchorRef.current = { ...anchorRef.current, id: remap(anchorRef.current.id)! }
     if (nav.target) nav.target = remap(nav.target)
     if (nav.anchor) nav.anchor = { ...nav.anchor, id: remap(nav.anchor.id)! }
   }, [displayData, nav])
   useLayoutEffect(() => {
     const prev = layoutRef.current
-    layoutRef.current = { table: layoutTable, ids: layoutIds }
+    const snapshot: AnchorSnapshot = {
+      ids: layoutIds,
+      table: layoutTable,
+      display: displayData,
+      sequences: seqState.sequences,
+      memberHeights: new Map(memberHeightCache),
+      headerHeights: new Map(headerHeightCache),
+      memberSignatures,
+      fontScale,
+    }
+    layoutRef.current = snapshot
     if (!prev || !anchorRef.current) return
     if (nav.target) return
     if (isAtBottom(scrollOffsetRef.current)) return
@@ -676,32 +822,103 @@ export default function SessionScreen() {
     // current offset so the next stationary compensation (insertion
     // / streaming growth) measures from here.
     if (Date.now() - lastUserScrollAtRef.current < 600) {
-      const index = indexAtOffset(layoutTable, scrollOffsetRef.current)
-      const id = layoutIds[index]
-      if (id) anchorRef.current = { id, offset: layoutTable.offsets[index] }
+      captureAnchor(snapshot, scrollOffsetRef.current)
       return
     }
-    const delta = anchorOffsetDelta(prev.ids, prev.table, layoutIds, layoutTable, anchorRef.current.id)
+    // Cross-kind compensation (AC8): follow the anchored member from
+    // its previous display row to its containing next row, carrying
+    // the prev-key -> next-key pair plus intra-cell member offsets
+    // (tail show-more / live-append slide move the member inside the
+    // cell). Same row, same intra-cell position: plain #262 row-offset
+    // delta. Reference falls back to the row top edge when the member
+    // is not mounted on a side (collapsed, slid out, not yet staged).
+    const prevRow = prev.display.find((row) => row.key === anchorRef.current!.id)
+    const memberId =
+      anchorRef.current.memberId ?? (prevRow ? displayMemberIds(prevRow)[0] : null)
+    const sameRow = displayData.find((row) => row.key === prevRow?.key)
+    const nextRow =
+      (memberId && sameRow && displayMemberIds(sameRow).includes(memberId)
+        ? sameRow
+        : memberId
+          ? displayData.find((row) => displayMemberIds(row).includes(memberId))
+          : undefined) ??
+      displayData.find(
+        (row) => row.key === mapDisplayRowKey(prev.display, displayData, anchorRef.current!.id),
+      )
+    if (!prevRow || !nextRow || !memberId) {
+      captureAnchor(snapshot, scrollOffsetRef.current)
+      return
+    }
+    const prevIndex = prev.ids.indexOf(prevRow.key)
+    const nextIndex = layoutIds.indexOf(nextRow.key)
+    if (prevIndex < 0 || nextIndex < 0) {
+      captureAnchor(snapshot, scrollOffsetRef.current)
+      return
+    }
+    const prevCell = anchorCellForRow(
+      prevRow,
+      prev.sequences.get(prevRow.key),
+      prev.memberHeights,
+      prev.headerHeights,
+      prev.memberSignatures,
+      prev.fontScale,
+    )
+    const nextCell = anchorCellForRow(
+      nextRow,
+      seqState.sequences.get(nextRow.key),
+      memberHeightCache,
+      headerHeightCache,
+      memberSignatures,
+      fontScale,
+    )
+    const prevIntra = prevCell ? sequenceMemberTopOffset(prevCell, memberId) : null
+    const nextIntra = nextCell ? sequenceMemberTopOffset(nextCell, memberId) : null
+    const transition =
+      prevRow.key !== nextRow.key || prevIntra !== nextIntra || (prevCell === null) !== (nextCell === null)
+    const prevWithin = transition ? anchorWithinRow(prev.table.lengths[prevIndex], prevCell, memberId) : 0
+    const nextWithin = transition ? anchorWithinRow(layoutTable.lengths[nextIndex], nextCell, memberId) : 0
+    const delta = anchorReferenceDelta(
+      prev.ids,
+      prev.table,
+      layoutIds,
+      layoutTable,
+      { rowKey: prevRow.key, withinRow: prevWithin },
+      { rowKey: nextRow.key, withinRow: nextWithin },
+    )
     if (delta === null) {
-      // Anchor row was deleted: re-anchor at the current offset and let
-      // the next table change compensate from there.
-      const index = indexAtOffset(layoutTable, scrollOffsetRef.current)
-      const id = layoutIds[index]
-      anchorRef.current = id ? { id, offset: layoutTable.offsets[index] } : null
+      captureAnchor(snapshot, scrollOffsetRef.current)
       return
     }
+    // Identity migrates even when no pixel shift is needed.
+    anchorRef.current = {
+      id: nextRow.key,
+      memberId,
+      offset: layoutTable.offsets[nextIndex] + nextWithin,
+    }
+    dispatchAnchorIdentity(memberId, nextRow.key)
     if (Math.abs(delta) <= 0.5) return
     const nextOffset = Math.max(0, scrollOffsetRef.current + delta)
     // nav.expected makes observe() accept this programmatic offset and
     // ignore stale scroll callbacks queued before it.
     nav.expected = nextOffset
     scrollOffsetRef.current = nextOffset
-    anchorRef.current = { id: anchorRef.current.id, offset: anchorRef.current.offset + delta }
-    if (nav.anchor && nav.anchor.id === anchorRef.current.id) {
+    if (nav.anchor && nav.anchor.id === nextRow.key) {
       nav.anchor = { ...nav.anchor, offset: nextOffset }
     }
     flatListRef.current?.scrollToOffset({ offset: nextOffset, animated: false })
-  }, [layoutTable, layoutIds, nav])
+  }, [
+    layoutTable,
+    layoutIds,
+    displayData,
+    seqState.sequences,
+    memberSignatures,
+    fontScale,
+    memberHeightCache,
+    headerHeightCache,
+    captureAnchor,
+    dispatchAnchorIdentity,
+    nav,
+  ])
 
   // Navigable set (#214 AF-3): user + assistant messages with visible
   // content. The SDK types roles as "user" | "assistant" only, and
@@ -729,6 +946,25 @@ export default function SessionScreen() {
   useLayoutEffect(() => {
     nav.sync(navigableIds)
   }, [navigableIds, nav])
+  // Nav identity into the reducer (#360 §4.4): navUpdate on scroll/nav
+  // current-row change (guarded), so mode re-entry and membership
+  // reconciliation consume a real nav record, member identity retained.
+  useEffect(() => {
+    if (currentNavIndex < 0) return
+    const rowKey = navigableIds[currentNavIndex]
+    const row = rowKey ? displayData.find((item) => item.key === rowKey) : undefined
+    if (!row) return
+    const memberId = displayMemberIds(row)[0]
+    const guard = `${row.key}|${memberId}`
+    if (lastNavDispatchRef.current === guard) return
+    lastNavDispatchRef.current = guard
+    dispatchSeq({
+      type: "navUpdate",
+      memberId,
+      rowKey: row.key,
+      ...messageNeighbors(messageIdsRef.current, memberId),
+    })
+  }, [currentNavIndex, navigableIds, displayData])
 
   // Scroll-event-driven seek (#262 round 2): each attempt is driven by
   // an event that can actually change the outcome — the target's frame
@@ -804,6 +1040,10 @@ export default function SessionScreen() {
     // ids can collide across sessions, so neither cache carries over.
     rowCache.clear()
     heightCache.clear()
+    memberHeightCache.clear()
+    headerHeightCache.clear()
+    lastAnchorDispatchRef.current = ""
+    lastNavDispatchRef.current = ""
     sequenceCache.clear()
     setMemberSignatures({})
     setLayoutVersion((v) => v + 1)
@@ -1260,17 +1500,13 @@ export default function SessionScreen() {
       // Anchor for insert-jump compensation: the row at the viewport's
       // newest edge under the current metrics table.
       const layout = layoutRef.current
-      if (layout) {
-        const index = indexAtOffset(layout.table, contentOffset.y)
-        const id = layout.ids[index]
-        if (id) anchorRef.current = { id, offset: layout.table.offsets[index] }
-      }
+      if (layout) captureAnchor(layout, contentOffset.y)
       // Scroll-event-driven seek (#262 round 2): the list moved, so a
       // pending seek gets its next attempt from this event (coalesced
       // through scheduleSeek's RAF), not from a polling timer.
       if (nav.target) scheduleSeek()
     },
-    [nav, dispatchNavIndex, scheduleSeek, handleLoadMore],
+    [nav, dispatchNavIndex, scheduleSeek, handleLoadMore, captureAnchor],
   )
 
   const moveMessage = (direction: 1 | -1) => {
@@ -1533,6 +1769,26 @@ export default function SessionScreen() {
     [isDark, showMessageTimestamps, timestampLocale, openSelectTextSheet, startEditFlow, droppedParts, couldntLoad, loadFullPart, loadWholeMessage, chatDisplayMode, expandedActivity, toggleActivity, onMemberSignature],
   )
 
+  const memberSignaturesRef = useRef(memberSignatures)
+  memberSignaturesRef.current = memberSignatures
+  const onSequenceHeaderLayout = useCallback(
+    (key: string, height: number) => {
+      recordMeasuredHeight(headerHeightCache, key, height)
+    },
+    [headerHeightCache],
+  )
+  const onSequenceMemberLayout = useCallback(
+    (messageId: string, height: number) => {
+      const key = messageRowKey(messageId)
+      recordMeasuredHeight(
+        memberHeightCache,
+        `${key}|${memberSignaturesRef.current[key] ?? "default"}`,
+        height,
+      )
+    },
+    [memberHeightCache],
+  )
+
   const renderMessage = useCallback(
     ({ item }: { item: Display }) => {
       if (item.kind === "message") return renderBubble(item.row, false)
@@ -1552,11 +1808,13 @@ export default function SessionScreen() {
           onShowMore={showMoreSequence}
           onCellMounted={sequenceCellMounted}
           onCellUnmounted={sequenceCellUnmounted}
+          onHeaderLayout={onSequenceHeaderLayout}
+          onMemberLayout={onSequenceMemberLayout}
           renderMember={(member) => renderBubble(member, true)}
         />
       )
     },
-    [renderBubble, seqState.sequences, isDark, toggleSequence, showMoreSequence, sequenceCellMounted, sequenceCellUnmounted],
+    [renderBubble, seqState.sequences, isDark, toggleSequence, showMoreSequence, sequenceCellMounted, sequenceCellUnmounted, onSequenceHeaderLayout, onSequenceMemberLayout],
   )
 
   // Stable footer element: identity changes only when the loading state

@@ -35,6 +35,10 @@ interface Props {
   onShowMore: (key: string) => void
   onCellMounted: (key: string) => void
   onCellUnmounted: (key: string) => void
+  /** Measured header height for intra-cell anchor offsets (AC8). */
+  onHeaderLayout?: (key: string, height: number) => void
+  /** Measured member height for intra-cell anchor offsets (AC8). */
+  onMemberLayout?: (messageId: string, height: number) => void
   renderMember: (row: SequenceRowLike<Message, Part[]>) => ReactNode
 }
 
@@ -51,6 +55,8 @@ export function SequenceRow({
   onShowMore,
   onCellMounted,
   onCellUnmounted,
+  onHeaderLayout,
+  onMemberLayout,
   renderMember,
 }: Props) {
   const { t, i18n } = useTranslation()
@@ -116,6 +122,8 @@ export function SequenceRow({
     countsWidth,
     durationWidth,
     live: summary.live,
+    // Check icon 16, live spinner ~20, expanded completed header none.
+    indicatorWidth: summary.live ? 20 : expanded ? 0 : 16,
   })
   const showDuration = !summary.live && !!summary.duration && layout.showDuration
   const runningTitle = summary.runningTitle || t("chat.activityGroup.working")
@@ -132,6 +140,7 @@ export function SequenceRow({
       onLayout={(event) => {
         const width = event.nativeEvent.layout.width - 24
         if (Math.abs(width - innerWidth) > 1) setInnerWidth(width)
+        onHeaderLayout?.(rowKey, event.nativeEvent.layout.height)
       }}
     >
       <View style={s.rowMain}>
@@ -161,22 +170,14 @@ export function SequenceRow({
               numberOfLines={1}
               ellipsizeMode="tail"
               maxFontSizeMultiplier={1.3}
-              onLayout={(event) => {
-                const width = event.nativeEvent.layout.width
-                if (Math.abs(width - countsWidth) > 1) setCountsWidth(width)
-              }}
             >
               {summary.live ? `· ${countsText}` : countsText}
             </Text>
             {showDuration && (
               <Text
-                style={[s.rowTitle, isDark && s.rowTitleDark]}
+                style={[s.rowTitle, s.durationSegment, isDark && s.rowTitleDark]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.3}
-                onLayout={(event) => {
-                  const width = event.nativeEvent.layout.width
-                  if (Math.abs(width - durationWidth) > 1) setDurationWidth(width)
-                }}
               >
                 {`· ${summary.duration}`}
               </Text>
@@ -199,6 +200,39 @@ export function SequenceRow({
         size={16}
         color={isDark ? "#666666" : "#999999"}
       />
+      {/* Intrinsic segment measurement (§4.3 overflow priority): the
+          visible counts Text is flexShrink:1, so its laid-out width is
+          already shrunk and duration could never hide. These absolute,
+          unconstrained copies report the true counts/duration widths;
+          the duration copy stays mounted while hidden so it can return. */}
+      <Text
+        style={[s.rowTitle, s.measureText]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onLayout={(event) => {
+          const width = event.nativeEvent.layout.width
+          if (Math.abs(width - countsWidth) > 1) setCountsWidth(width)
+        }}
+      >
+        {summary.live ? `· ${countsText}` : countsText}
+      </Text>
+      {!!summary.duration && !summary.live && (
+        <Text
+          style={[s.rowTitle, s.measureText]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onLayout={(event) => {
+            const width = event.nativeEvent.layout.width
+            if (Math.abs(width - durationWidth) > 1) setDurationWidth(width)
+          }}
+        >
+          {`· ${summary.duration}`}
+        </Text>
+      )}
     </TouchableOpacity>
   )
 
@@ -224,7 +258,12 @@ export function SequenceRow({
       {header}
       {windowAnchor === "tail" && showMore}
       {mountedMembers.map((member) => (
-        <View key={member.message.id}>{renderMember(member)}</View>
+        <View
+          key={member.message.id}
+          onLayout={(event) => onMemberLayout?.(member.message.id, event.nativeEvent.layout.height)}
+        >
+          {renderMember(member)}
+        </View>
       ))}
       {windowAnchor !== "tail" && showMore}
     </View>
@@ -257,6 +296,10 @@ const s = StyleSheet.create({
   liveCounts: { flexShrink: 0 },
   // Completed: counts flex, duration segment drops before counts ellipsize.
   completedCounts: { flexShrink: 1 },
+  durationSegment: { flexShrink: 0 },
+  // Offscreen intrinsic-width measure copy: absolute + shrink-to-fit, so
+  // Yoga reports the unconstrained text width, never the shrunk layout.
+  measureText: { position: "absolute", left: 0, top: 0, opacity: 0, flexShrink: 0 },
   rowSub: { fontSize: 12, color: "#666666", marginTop: 2 },
   rowSubDark: { color: "#888888" },
   showMore: {

@@ -311,8 +311,48 @@ export function anchorOffsetDelta(
   nextTable: LayoutTable,
   anchorId: string,
 ): number | null {
-  const prevIndex = prevIds.indexOf(anchorId)
-  const nextIndex = nextIds.indexOf(anchorId)
+  return anchorReferenceDelta(
+    prevIds,
+    prevTable,
+    nextIds,
+    nextTable,
+    { rowKey: anchorId, withinRow: 0 },
+    { rowKey: anchorId, withinRow: 0 },
+  )
+}
+
+/**
+ * Anchor reference point for compensation across a row-identity change
+ * (#360 AC8): the previous and next snapshots may key the anchored
+ * member's row differently (msg:{id} <-> seq:{oldestId} on a mode
+ * switch, seq key migration on paging prepend / split / merge), so a
+ * single-key lookup in both tables is null exactly when compensation
+ * matters. Each side carries its own row key plus `withinRow`: the
+ * reference point's distance from the row's newest-edge side in the
+ * inverted list (row top edge = row length; a mounted member's top
+ * edge = row length - its intra-cell top offset). The delta is how far
+ * that reference point moved; shifting the scroll offset by it keeps
+ * the point stationary. Null when either row is absent from its
+ * snapshot, so the caller re-anchors instead of jumping.
+ */
+export interface AnchorReference {
+  rowKey: string
+  withinRow: number
+}
+
+export function anchorReferenceDelta(
+  prevIds: readonly string[],
+  prevTable: LayoutTable,
+  nextIds: readonly string[],
+  nextTable: LayoutTable,
+  prevRef: AnchorReference,
+  nextRef: AnchorReference,
+): number | null {
+  const prevIndex = prevIds.indexOf(prevRef.rowKey)
+  const nextIndex = nextIds.indexOf(nextRef.rowKey)
   if (prevIndex < 0 || nextIndex < 0) return null
-  return nextTable.offsets[nextIndex] - prevTable.offsets[prevIndex]
+  return (
+    nextTable.offsets[nextIndex] + nextRef.withinRow -
+    (prevTable.offsets[prevIndex] + prevRef.withinRow)
+  )
 }
