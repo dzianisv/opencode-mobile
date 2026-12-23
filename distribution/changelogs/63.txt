@@ -1,0 +1,4 @@
+v0.4.36 — Ultra Compact chat mode
+
+• New Ultra Compact mode in Settings chat display: sequences of assistant steps with no output collapse into one row, so your messages and the answers stand out.
+• Tap a collapsed row to expand it and see each step. Errors are never collapsed.

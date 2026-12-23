@@ -1,4 +1,4 @@
-v0.4.35 — Crash fix when switching sessions, math formulas
+v0.4.36 — Ultra Compact chat mode
 
-• Fixed a crash that could happen when switching between sessions.
-• Operator math formulas in chat now render as formatted math.
+• New Ultra Compact mode in Settings chat display: sequences of assistant steps with no output collapse into one row, so your messages and the answers stand out.
+• Tap a collapsed row to expand it and see each step. Errors are never collapsed.
