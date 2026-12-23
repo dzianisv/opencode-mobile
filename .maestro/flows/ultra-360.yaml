@@ -1,0 +1,231 @@
+appId: cc.agentlabs.opencode
+name: Ultra Compact validation - issue 360 Stage 6
+---
+# Throwaway Stage 6 live-validation harness (not a product change):
+# --seed-ultra mock on port 4104 seeds seed-ultra (user + 21 empty
+# assistant steps + final), seed-ultra-live (22 steps, last tool
+# running), seed-ultra-error (3 steps + failed tool + 3 steps + final).
+# Asserts: picker selects Ultra Compact, completed sequence collapses
+# to one row (zero member chips), expands (member chips + Show more
+# steps for the 21st), re-collapses, live row shows running title +
+# so-far counts and expands with a window, error stays visible outside
+# collapsed rows, and the mode persists across relaunch.
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+# Settings -> Chat display -> Ultra Compact (fourth option).
+- tapOn:
+    text: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "chat-display-value"
+    timeout: 15000
+- assertVisible:
+    id: "chat-display-value"
+    text: "Compact"
+- tapOn:
+    id: "chat-display-value"
+- extendedWaitUntil:
+    visible:
+      id: "chat-display-option-ultra"
+    timeout: 15000
+- takeScreenshot: ultra360-S1_picker
+- tapOn:
+    id: "chat-display-option-ultra"
+- assertVisible:
+    id: "chat-display-value"
+    text: "Ultra Compact"
+- takeScreenshot: ultra360-S2_selected
+- tapOn:
+    text: "Sessions"
+# Connect to the seed-ultra mock.
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4104"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 15000
+- assertVisible:
+    id: "session-item-seed-ultra-live"
+- assertVisible:
+    id: "session-item-seed-ultra-error"
+- takeScreenshot: ultra360-S3_connected
+# Completed 21-step sequence: collapsed to one row, final answer out.
+- tapOn:
+    id: "session-item-seed-ultra"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      text: ".*ULTRA360_FINAL.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "sequence-row"
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    text: "21 steps.*"
+- assertNotVisible:
+    id: "activity-chip"
+- takeScreenshot: ultra360-S4_completed_collapsed
+# Expand: member chips (Messages Only semantics) + window Show more.
+- tapOn:
+    id: "sequence-row"
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row-header"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "activity-chip"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "sequence-show-more-steps"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    text: "Show more steps.*"
+- takeScreenshot: ultra360-S5_completed_expanded
+- tapOn:
+    id: "sequence-show-more-steps"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible:
+    id: "sequence-show-more-steps"
+- takeScreenshot: ultra360-S6_completed_show_more
+# Re-collapse from the header.
+- scrollUntilVisible:
+    element:
+      id: "sequence-row-header"
+    direction: UP
+    timeout: 15000
+- tapOn:
+    id: "sequence-row-header"
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row"
+    timeout: 15000
+- assertNotVisible:
+    id: "activity-chip"
+- takeScreenshot: ultra360-S7_completed_recollapsed
+- pressKey: Back
+# Live 22-step sequence: running title + so-far counts, expand window.
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra-live"
+    timeout: 15000
+- tapOn:
+    id: "session-item-seed-ultra-live"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row"
+    timeout: 15000
+- assertVisible:
+    text: "Ultra live running tool"
+- assertVisible:
+    text: ".*22 steps so far.*"
+- assertNotVisible:
+    id: "activity-chip"
+- takeScreenshot: ultra360-S8_live_collapsed
+- tapOn:
+    id: "sequence-row"
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row-header"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "activity-chip"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "sequence-show-more-steps"
+    direction: UP
+    timeout: 15000
+- takeScreenshot: ultra360-S9_live_expanded
+- scrollUntilVisible:
+    element:
+      id: "sequence-row-header"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "sequence-row-header"
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row"
+    timeout: 15000
+- takeScreenshot: ultra360-S10_live_recollapsed
+- pressKey: Back
+# Error split: failed tool visible outside collapsed sequence rows.
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra-error"
+    timeout: 15000
+- tapOn:
+    id: "session-item-seed-ultra-error"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      text: ".*ULTRA360_ERROR_FINAL.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*ULTRA360_ERROR boom.*"
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "sequence-row"
+- takeScreenshot: ultra360-S11_error_visible
+- pressKey: Back
+# Persistence: relaunch without clearState, mode still Ultra Compact.
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 15000
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 30000
+- tapOn:
+    text: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "chat-display-value"
+      text: "Ultra Compact"
+    timeout: 15000
+- takeScreenshot: ultra360-S12_persisted
+- tapOn:
+    text: "Sessions"
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 15000
