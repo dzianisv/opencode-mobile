@@ -1,6 +1,6 @@
 # Android release optimization (R8) — design for #330
 
-Status: Stage 2 design, awaiting independent review PASS before implementation.
+Status: Stage 2 design PASS (PR #374 comment 8000772106, head 570952a); implementation in PR #374.
 Issue: #330 (Play compliance, working deadline 2027-02-01).
 Audit of record: #330 comment 7778301852 (2026-12-16, main `5bb69b7`).
 Current-state re-verified 2026-12-23 at main `9925966` (v0.4.36): every

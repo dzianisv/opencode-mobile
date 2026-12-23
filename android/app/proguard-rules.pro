@@ -7,6 +7,9 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
+# R8 keep rules (#330, docs/android-release-optimization.md).
+# Consumer rules shipped by Expo/RN/Sentry cover their reflection entry
+# points; only proven keeps live here. No blanket keeps.
 # react-native-reanimated
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }

@@ -233,6 +233,23 @@ jobs:
             exit 1
           fi
 
+      - name: Assert R8 optimization + 16 KB alignment in built APK
+        # Issue #330: R8 must actually run in release (mapping file + DEX
+        # shrunk vs the 24.2 MB pre-R8 baseline) and every 64-bit .so must
+        # stay 16 KB aligned. Design: docs/android-release-optimization.md
+        run: |
+          python3 scripts/check-release-optimization.py \
+            android/app/build/outputs/apk/release/app-release.apk \
+            android/app/build/outputs/mapping/release/mapping.txt
+          python3 scripts/verify-sentry-proguard.py \
+            android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload R8 mapping artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping
+          path: android/app/build/outputs/mapping/release/mapping.txt
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
@@ -270,7 +287,10 @@ jobs:
   # them into the JS bundle here would itself be a source of reproducible-build
   # divergence.
   build-fdroid:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Tags build the release artifact; workflow_dispatch is the manual
+    # F-Droid-flavor proof route (#330: R8 + strip changes must be
+    # provable on a branch without cutting a tag).
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -321,6 +341,13 @@ jobs:
           # Drop the Sentry native gradle plugin apply (no SENTRY_* secrets
           # are available in F-Droid's build environment either).
           sed -i '/apply from.*sentry.gradle/d' android/app/build.gradle
+
+          # Drop the Sentry Android Gradle plugin wiring (#330): the
+          # fdroid flavor ships no Sentry and must carry no per-build
+          # ProGuard UUID, or the reproducible-build comparison breaks.
+          sed -i '/sentry-android-gradle-plugin/d' android/build.gradle
+          sed -i '/#330 sentry-gradle-plugin start/,/#330 sentry-gradle-plugin end/d' \
+            android/app/build.gradle
 
           # F-Droid's build environment toolchains on JDK 21; bump the
           # Kotlin/Java compile target used by RN's gradle plugin + expo-modules-core.
@@ -420,6 +447,14 @@ jobs:
             grep "uses-permission:" "$BADGING" || true
             exit 1
           fi
+
+      - name: Assert R8 optimization + 16 KB alignment in F-Droid APK
+        # Issue #330: the committed mirror (no prebuild here) must carry
+        # R8 on, and the strip must leave no Sentry ProGuard UUID.
+        run: |
+          python3 scripts/check-release-optimization.py --no-sentry-uuid \
+            app-release-fdroid.apk \
+            android/app/build/outputs/mapping/release/mapping.txt
 
       - name: Upload F-Droid APK artifact
         uses: actions/upload-artifact@v7

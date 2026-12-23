@@ -171,6 +171,19 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew bundleRelease
 
+      - name: Assert R8 optimization + 16 KB alignment in built AAB
+        # Issue #330: the AAB is the artifact Play measures. Guard failure
+        # stops the publish before upload. Also asserts the Sentry
+        # ProGuard mapping uploaded during bundleRelease is associated
+        # with the UUID embedded in this AAB.
+        # Design: docs/android-release-optimization.md
+        run: |
+          python3 scripts/check-release-optimization.py \
+            android/app/build/outputs/bundle/release/app-release.aab \
+            android/app/build/outputs/mapping/release/mapping.txt
+          python3 scripts/verify-sentry-proguard.py \
+            android/app/build/outputs/bundle/release/app-release.aab
+
       - name: Verify the Sentry noise gate is in the artifact
         # AGE-105: the org error quota is defended ONLY by the client-side gate.
         # Every server-side lever on this Sentry plan was probed and is dead

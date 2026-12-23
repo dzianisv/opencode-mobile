@@ -36,6 +36,8 @@ Builds:
     prebuild:
       - cd ../..
       - sed -i '/apply from.*sentry.gradle/d' android/app/build.gradle
+      - sed -i '/sentry-android-gradle-plugin/d' android/build.gradle
+      - sed -i '/#330 sentry-gradle-plugin start/,/#330 sentry-gradle-plugin end/d' android/app/build.gradle
       - sed -i '/jvmToolchain\|JavaVersion/s/17/21/' node_modules/@react-native/gradle-plugin/*/build.gradle.kts
         node_modules/@react-native/gradle-plugin/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
         node_modules/expo-modules-core/android/ExpoModulesCorePlugin.gradle
