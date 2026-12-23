@@ -13,6 +13,10 @@
 const PROPERTIES = {
   "android.enableMinifyInReleaseBuilds": "true",
   "android.enableShrinkResourcesInReleaseBuilds": "true",
+  // R8 on this app OOM-killed the Gradle daemon at the template default
+  // (-Xmx2048m, MaxMetaspaceSize=512m) in the build-fdroid job
+  // (run 51386761750); the main build survived but with no headroom.
+  "org.gradle.jvmargs": "-Xmx4096m -XX:MaxMetaspaceSize=1024m",
 }
 
 // 5.9.0 is the version @sentry/react-native 6.22.0 exports as

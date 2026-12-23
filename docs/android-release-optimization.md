@@ -68,9 +68,11 @@ how minSdk is mirrored today (#323). Therefore both:
 
 - New `plugins/withAndroidReleaseOptimization.js`, modeled on
   `plugins/withAndroidMinSdk.js`, registered in `app.json` `expo.plugins`:
-  - `withGradleProperties`: set `android.enableMinifyInReleaseBuilds=true`
-    and `android.enableShrinkResourcesInReleaseBuilds=true` (replace, never
-    duplicate; idempotent).
+  - `withGradleProperties`: set `android.enableMinifyInReleaseBuilds=true`,
+    `android.enableShrinkResourcesInReleaseBuilds=true`, and
+    `org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m` (R8
+    OOM-killed the Gradle daemon at the template default in
+    build-fdroid, run 51386761750) (replace, never duplicate; idempotent).
   - `withAppBuildGradle`: rewrite
     `getDefaultProguardFile("proguard-android.txt")` →
     `getDefaultProguardFile("proguard-android-optimize.txt")`. Fail loudly

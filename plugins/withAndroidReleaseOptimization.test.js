@@ -12,6 +12,7 @@ test("sets minify and shrink-resources properties", () => {
   assert.deepEqual(setProperties([]), [
     { type: "property", key: "android.enableMinifyInReleaseBuilds", value: "true" },
     { type: "property", key: "android.enableShrinkResourcesInReleaseBuilds", value: "true" },
+    { type: "property", key: "org.gradle.jvmargs", value: "-Xmx4096m -XX:MaxMetaspaceSize=1024m" },
   ])
 })
 
