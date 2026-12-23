@@ -8,9 +8,10 @@ name: Ultra Compact theme/font pass - issue 360 Stage 6
 # Screenshots are renamed by the script per pass (dark fs1, light fs2);
 # counts assertions must hold at 2x font (duration may drop, AC11).
 - launchApp
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "session-item-seed-ultra"
+    direction: DOWN
     timeout: 30000
 - tapOn:
     id: "session-item-seed-ultra"
