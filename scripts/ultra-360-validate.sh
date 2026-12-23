@@ -46,7 +46,7 @@ collect_shots() {
   for shot in "$ROOT"/artifacts/screenshots/ultra360-*.png; do
     [ -f "$shot" ] || continue
     case "$shot" in
-      *"$2"*) ;;
+      *-fs10-light.png|*-fs10-dark.png|*-fs20-light.png) ;;
       *) mv "$shot" "${shot%.png}$2.png" ;;
     esac
   done
@@ -77,6 +77,10 @@ if [ "$rc" = "0" ]; then
 
   adb shell cmd uimode night no || true
   adb shell settings put system font_scale 2.0 || true
+  # AC11 geometry is 360dp wide; the default emulator profile is 320dp.
+  # 720x1280 @ density 320 = 360x640dp for the fs2 pass.
+  adb shell wm size 720x1280 || true
+  adb shell wm density 320 || true
   echo "== ultra theme flow, light fontScale 2.0 =="
   if maestro test --debug-output "$ROOT/artifacts/diag/maestro-ultra-360-fs20" "$ROOT/.maestro/flows/ultra-360-theme.yaml"; then
     echo "== ultra theme flow PASSED (light fs2.0) =="
@@ -86,6 +90,8 @@ if [ "$rc" = "0" ]; then
   fi
   collect_shots "$ROOT/artifacts/diag/maestro-ultra-360-fs20" "-fs20-light"
   adb shell settings put system font_scale 1.0 || true
+  adb shell wm size reset || true
+  adb shell wm density reset || true
 fi
 
 echo "== ultra logcat verdict =="
