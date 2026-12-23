@@ -767,19 +767,20 @@ export default function SessionScreen() {
   // its target's frame lands (see seekMessage above).
   const MessageCell = useCallback(
     (props: CellRendererProps<Display>) => {
-      const key = props.item.key
+      const displayKey = props.item.key
       const { onLayout, ...cell } = props
       useEffect(() => () => {
-        nav.frames.delete(key)
-      }, [key, nav])
+        nav.frames.delete(displayKey)
+      }, [displayKey, nav])
       return (
         <View
           {...cell}
           onLayout={(event) => {
-            nav.frames.set(key, event.nativeEvent.layout)
-            recordHeight(heightKeyRef.current.get(key) ?? key, event.nativeEvent.layout.height)
+            nav.frames.set(displayKey, event.nativeEvent.layout)
+            // Heights key by display key + sequence height version (#360 §6).
+            recordHeight(heightKeyRef.current.get(displayKey) ?? displayKey, event.nativeEvent.layout.height)
             onLayout?.(event)
-            if (nav.target === key) scheduleSeek()
+            if (nav.target === displayKey) scheduleSeek()
           }}
         >
           {props.children}

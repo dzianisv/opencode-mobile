@@ -148,14 +148,14 @@ describe("#262 list wiring guards (session screen)", () => {
   })
 
   test("seek is deferred out of MessageCell onLayout and heights are epsilon-guarded", () => {
-    assert.match(source, /if \(nav\.target === key\) scheduleSeek\(\)/, "layout must schedule, not run, the seek")
+    assert.match(source, /if \(nav\.target === displayKey\) scheduleSeek\(\)/, "layout must schedule, not run, the seek")
     assert.doesNotMatch(
       source,
-      /nav\.target === key\) seekMessage\(\)/,
+      /nav\.target === displayKey\) seekMessage\(\)/,
       "a synchronous seek inside onLayout re-enters the window update mid-commit",
     )
     assert.match(source, /requestAnimationFrame\(\(\) => \{\s*seekRaf\.current = null\s*seekMessage\(\)/, "seek must run coalesced after layout commit")
-    assert.match(source, /recordHeight\(key, event\.nativeEvent\.layout\.height\)/, "cell heights feed the id cache")
+    assert.match(source, /recordHeight\(heightKeyRef\.current\.get\(displayKey\) \?\? displayKey, event\.nativeEvent\.layout\.height\)/, "cell heights feed the display-key + height-version cache (#360)")
   })
 
   test("scroll-button setter is ref-guarded and streaming follow is non-animated", () => {
