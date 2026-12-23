@@ -30,12 +30,17 @@ name: Ultra Compact theme/font pass - issue 360 Stage 6
     id: "sequence-row"
 - extendedWaitUntil:
     visible:
-      id: "sequence-row-header"
+      id: "activity-chip"
     timeout: 15000
 - takeScreenshot: ultra360-T2_completed_expanded
+- scrollUntilVisible:
+    element:
+      id: "sequence-row-header"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ultra360-T2b_completed_header
 - tapOn:
     id: "sequence-row-header"
-    optional: true
 - pressKey: Back
 - extendedWaitUntil:
     visible:
