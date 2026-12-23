@@ -93,7 +93,7 @@ describe("#262 list wiring guards (session screen)", () => {
       "MVCP must not be passed (round 2 breaker)",
     )
     assert.doesNotMatch(source, /const MVCP =/, "the MVCP module object must be gone")
-    assert.match(source, /anchorOffsetDelta\(/, "anchor compensation must compute the table delta")
+    assert.match(source, /anchorReferenceDelta\(/, "anchor compensation must compute the table delta")
     assert.match(source, /indexAtOffset\(/, "the anchor row must come from the metrics table")
     assert.match(source, /keyExtractor=\{messageKeyExtractor\}/, "keyExtractor must be module-level")
     assert.match(source, /getItemLayout=\{getItemLayout\}/, "list must receive the stable metrics source")
