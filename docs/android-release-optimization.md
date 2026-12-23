@@ -56,9 +56,11 @@ specific size beyond the guard threshold.
 
 Build/Play/activation jobs run `npx expo prebuild`
 (`build.yml` "Expo prebuild", `publish-play-store.yml`,
-`activation-e2e.yml`), which regenerates `android/` from `app.json` +
-plugins. A committed-only edit to `android/app/build.gradle` or
-`android/gradle.properties` is silently reverted there. Conversely the
+`activation-e2e.yml`) without `--clean`, which re-applies `app.json` +
+config plugins over the committed `android/` tree. A committed-only edit
+that a plugin does not also make is therefore not guaranteed to survive
+prebuild (and a plugin-only edit never reaches the no-prebuild path
+below); neither direction may be relied on alone. Conversely the
 `build-fdroid` job deliberately does **not** run prebuild — it patches the
 committed `android/` tree, mirroring the F-Droid recipe — so a plugin-only
 change leaves the F-Droid flavor unoptimized and divergent. This is exactly
@@ -76,7 +78,14 @@ how minSdk is mirrored today (#323). Therefore both:
     cannot silently drop optimization.
   - `withDangerousMod` (android): ensure the keep rules of §2 exist in
     `android/app/proguard-rules.pro` (append-if-absent per rule block,
-    idempotent), because prebuild regenerates that file too.
+    idempotent; create the file with the rules if prebuild left none,
+    never throw on absence), because prebuild may rewrite that file.
+  - Sentry Android Gradle plugin wiring (§4): `withProjectBuildGradle`
+    adds the pinned `io.sentry:sentry-android-gradle-plugin` classpath;
+    `withAppBuildGradle` applies `io.sentry.android.gradle` after the
+    existing `sentry.gradle` line and adds the `sentry {}` block of §4.
+    Both anchors throw if missing (same loud-failure rule as the
+    proguard anchor).
   - Pure helper functions exported for tests, same shape as
     `withAndroidMinSdk` (`setMinSdk` pattern).
 - New `plugins/withAndroidReleaseOptimization.test.js` (`npm test` already
@@ -86,8 +95,12 @@ how minSdk is mirrored today (#323). Therefore both:
 - Committed mirror: both properties added to `android/gradle.properties`
   (with a comment naming the plugin, mirroring the minSdk comment);
   `android/app/build.gradle` committed copy switched to
-  `proguard-android-optimize.txt`; `android/app/proguard-rules.pro`
-  committed copy carries the §2 rules.
+  `proguard-android-optimize.txt` and carrying the §4 Sentry plugin
+  apply + `sentry {}` block; `android/build.gradle` committed copy
+  carrying the Sentry plugin classpath; `android/app/proguard-rules.pro`
+  committed copy carries the §2 rules. The F-Droid strip (§5) removes
+  the Sentry wiring from the committed tree, exactly as it already
+  removes the `sentry.gradle` line.
 
 ### 2. Keep rules: consumer rules first, proven keeps only
 
@@ -121,9 +134,12 @@ spirit as the existing RECORD_AUDIO APK assertion in `build.yml`):
 - Input: APK or AAB path (+ optional mapping.txt path).
 - ELF alignment: for every `lib/arm64-v8a/*.so` and `lib/x86_64/*.so`
   (AAB: `base/lib/...`), parse ELF program headers; fail if any PT_LOAD
-  `p_align < 0x4000`. Print per-library result. Zero 64-bit libraries
-  found = fail (guard must not pass vacuously).
-- DEX size: sum uncompressed `classes*.dex` sizes; fail if total
+  `p_align < 0x4000`. For APKs also fail if a stored (uncompressed)
+  64-bit `.so` zip entry's data offset is not 16 KB aligned. Print
+  per-library result. Zero 64-bit libraries found = fail (guard must
+  not pass vacuously).
+- DEX size: sum uncompressed `classes*.dex` sizes (APK root; AAB:
+  `base/dex/`); zero DEX entries = fail. Fail if total
   > 18 MB (≈75% of the 24.2 MB baseline — Play wants ≥25% shrinking;
   if R8 legitimately lands above this, the fix is investigation recorded
   on #330, not silently raising the threshold in the same PR).
@@ -149,32 +165,73 @@ Wiring:
   get the emulator proof (today its filter would skip this very PR).
   This is a workflow change, so Stage 5.6 post-merge audit applies.
 
-### 4. Sentry mapping upload — verify, don't assume
+### 4. Sentry mapping upload — UUID association is the whole point
 
-`sentry.gradle` is applied in `android/app/build.gradle`, but per
-`publish-play-store.yml`'s own comments it only creates the JS
-bundle/source-map upload task; no workflow uploads `mapping.txt` today
-(because none exists). With R8 on, Java/Kotlin stacks arrive obfuscated
-unless the mapping is uploaded. Design:
+Sentry matches a ProGuard mapping to crash events by a UUID embedded in
+the app (`io.sentry.proguard-uuid` meta-data / `sentry-debug-meta.properties`);
+uploading `mapping.txt` without that UUID creates an orphan file and
+stacks stay obfuscated while looking "uploaded" (Stage 2 review FAIL,
+PR #374 comment 8000465947). Verified at `9925966`: no
+`io.sentry.android.gradle`, no proguard UUID, no Sentry classpath —
+`sentry.gradle` (applied in `android/app/build.gradle`) only creates the
+JS bundle/source-map upload task, per `publish-play-store.yml`'s own
+comments. So this task adds the official association mechanism, the
+Sentry Android Gradle plugin, wired by our config plugin + committed
+mirror (§1):
 
-- In `publish-play-store.yml`, after `bundleRelease` and the §3 guard,
-  upload the mapping with the bundled sentry-cli (exact subcommand
-  verified against the bundled CLI's `--help` at implementation time —
-  `upload-dif --type proguard` in current sentry-cli; do not guess).
-- Token present + upload fails ⇒ publish fails before Play upload
-  (shipping obfuscated stacks is worse than a delayed release).
-  Token absent (fork/dry contexts) ⇒ skip with a loud warning, same
-  pattern as the existing source-map skip in `build.yml`.
-- Verify step: query the Sentry API for the uploaded proguard file
-  (same style as the existing artifact-bundle verification) and print
-  the matched file id; record it on #330 for the first R8 release.
-  If the API cannot confirm, that is reported as unverified, not assumed.
+- Pin `io.sentry:sentry-android-gradle-plugin` to the version matching
+  the `sentry-android` version bundled with `@sentry/react-native`
+  ~6.22, verified from `node_modules` at implementation time (never
+  guessed; if the Expo plugin's `experimental_android.enableAndroidGradlePlugin`
+  option exists in 6.22 and produces identical wiring, it may be used
+  instead, with the generated diff quoted in the PR as evidence).
+- `sentry {}` block in `android/app/build.gradle`, after the
+  `sentry.gradle` apply line:
+  - `autoInstallation { enabled = false }` — mandatory with React
+    Native; the RN SDK manages its own `sentry-android` dependency, and
+    auto-install would add a second, possibly incompatible copy.
+  - `includeProguardMapping = true` (generates + embeds the UUID).
+  - `autoUploadProguardMapping = shouldSentryAutoUpload()` — reuses the
+    existing `sentry.gradle` helper, so `SENTRY_DISABLE_AUTO_UPLOAD=true`
+    (fork PRs / no token, already wired in `build.yml`) skips the upload
+    with the existing loud warning instead of failing the build, while
+    token-present release builds upload and fail if the upload fails.
+  - Native-symbol upload and source-context stay at their defaults /
+    off unless implementation evidence shows they are already on —
+    this task changes mapping association only, not the native pipeline.
+- Every R8 artifact is a separate build with its own UUID and mapping:
+  the Play AAB (`publish-play-store.yml` `bundleRelease`), the GitHub
+  APK (`build.yml` `assembleRelease`, incl. tag builds), and the
+  activation-E2E APK. The Gradle plugin uploads each build's mapping
+  during that build, so all three are covered by construction; no
+  separate sentry-cli upload step is added (a manual upload without
+  `--uuid` is exactly the orphan failure above).
+- Verification (not assumption): after `bundleRelease` in
+  `publish-play-store.yml` and after `assembleRelease` in `build.yml`,
+  extract the UUID from the built artifact's
+  `sentry-debug-meta.properties` / manifest meta-data and query the
+  Sentry API for a proguard file with that debug id; print the matched
+  id. Token absent ⇒ verification skipped with a warning naming the
+  UUID that was *not* uploaded. API cannot confirm ⇒ reported
+  unverified on #330, never claimed. First R8 release: matched UUID
+  recorded on #330.
+- F-Droid: the per-build UUID would break reproducible-build comparison,
+  so the F-Droid strip (§5) removes the Sentry Gradle plugin wiring
+  (classpath, apply, `sentry {}` block) in both `build-fdroid` and
+  `distribution/fdroid-submission/metadata.yml`, alongside the existing
+  `sentry.gradle` removal. The fdroid flavor ships no Sentry, so it
+  needs no UUID; both sides of the comparison strip identically.
 
 ### 5. F-Droid reproducibility
 
 `build-fdroid` runs only on `v*` tags and mirrors the F-Droid recipe
 (JDK 21 toolchain bump in the recipe vs CI JDK 17; Sentry/Firebase
-stripped, so a different keep-rule surface). R8 output must be
+stripped, so a different keep-rule surface). The strip in both
+`build-fdroid` and `distribution/fdroid-submission/metadata.yml` is
+extended to remove the §4 Sentry Gradle plugin wiring (classpath,
+apply, `sentry {}` block) next to the existing `sentry.gradle` removal,
+and the fdroid guard asserts no proguard UUID is present in the fdroid
+APK. R8 output must be
 reproducible across that delta or the F-Droid from-source comparison
 breaks. Proof: dispatch `build.yml` on the PR branch — note the
 `build-fdroid` job is tag-gated (`if: startsWith(github.ref,
@@ -201,7 +258,9 @@ as a residual on #330 (not a new issue).
    local-authentication paths are not exercised by activation E2E.
    Either emulator/manual smoke of those three on the R8 APK, or
    keep-rule evidence per §2 for each, recorded explicitly. Silence on
-   these three = not proven.
+   these three = not proven. Sentry UUID verification (§4) output from
+   the PR `build` job quoted in the PR (matched debug id, or the
+   token-absent warning if that is what CI produced).
 6. Independent Stage 4 review PASS naming the head SHA; merge only on
    CI green + PASS. Stage 5.5 docs sync (this doc's status line +
    `docs/playstore.md` release section) and Stage 5.6 audit (workflow
@@ -218,8 +277,11 @@ as a residual on #330 (not a new issue).
 | 5 | Future dependency ships unaligned 64-bit `.so` | ELF guard fails build + publish |
 | 6 | R8 runs but DEX barely shrinks (blanket keeps creep in) | DEX guard fails > 18 MB |
 | 7 | Mapping missing/stub (R8 skipped) | Mapping guard fails |
-| 8 | Sentry token absent (fork PR) | Upload skipped with warning; build still green; no false "uploaded" claim |
-| 9 | Sentry upload fails with token present | Publish stops before Play upload |
+| 8 | Sentry token absent (fork PR) | `shouldSentryAutoUpload()` false: upload skipped with warning; build still green; UUID named as not uploaded; no false "uploaded" claim |
+| 9 | Sentry upload fails with token present | Gradle build fails before Play upload / APK publish |
+| 9a | Mapping uploaded without UUID association (orphan) | Impossible by construction: Gradle plugin generates UUID + uploads; verification asserts API debug id == UUID extracted from the built artifact |
+| 9b | GitHub tag APK is a separate R8 build from Play AAB | Its own UUID + mapping uploaded during `build.yml` assembleRelease; verified the same way |
+| 9c | Per-build UUID leaks into F-Droid flavor | Strip removes Sentry plugin wiring in build-fdroid + metadata.yml; fdroid APK contains no proguard UUID (asserted in §5 proof) |
 | 10 | Reflection break only in release (notifications/secure-store/biometrics) | §2 keep evidence or smoke catches pre-merge; staged rollout + Sentry watch post-merge |
 | 11 | Resource shrunk that is looked up by name | keep.xml or documented grep evidence; E2E/smoke |
 | 12 | Package name drift | `cc.agentlabs.opencode` asserted unchanged in review (app.json + build.gradle diff contains no package change) |
