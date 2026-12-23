@@ -179,33 +179,65 @@ comments. So this task adds the official association mechanism, the
 Sentry Android Gradle plugin, wired by our config plugin + committed
 mirror (§1):
 
-- Pin `io.sentry:sentry-android-gradle-plugin` to the version matching
-  the `sentry-android` version bundled with `@sentry/react-native`
-  ~6.22, verified from `node_modules` at implementation time (never
-  guessed; if the Expo plugin's `experimental_android.enableAndroidGradlePlugin`
-  option exists in 6.22 and produces identical wiring, it may be used
-  instead, with the generated diff quoted in the PR as evidence).
-- `sentry {}` block in `android/app/build.gradle`, after the
-  `sentry.gradle` apply line:
+- Pin `io.sentry:sentry-android-gradle-plugin:5.9.0` — the version
+  `@sentry/react-native` 6.22.0's Expo plugin exports as
+  `sentryAndroidGradlePluginVersion` (verified in the 6.22.0 package;
+  NOT 7.22.6, which is the bundled `sentry-android` SDK version and not
+  a published Gradle-plugin version). The Expo plugin's
+  `experimental_android.enableAndroidGradlePlugin` route is explicitly
+  NOT used: its generated block also enables native-symbol upload
+  (`uploadNativeSymbols`/`autoUploadNativeSymbols`/`includeNativeSources`),
+  duplicating `publish-play-store.yml`'s existing manual debug-files
+  upload. Our config plugin writes the exact block below instead.
+- Complete `sentry {}` block in `android/app/build.gradle`, after the
+  `sentry.gradle` apply line — every default-on feature of plugin 5.9.0
+  is decided explicitly, because the defaults would otherwise silently
+  add tracing bytecode instrumentation (OkHttp/FileIO/SQLite/Compose
+  ASM transform) and a dependencies report to the release build
+  (Stage 2 re-review FAIL, PR #374 comment 8000649257). This task
+  changes mapping association only:
+
+  ```groovy
+  sentry {
+      autoInstallation { enabled = false }
+      includeProguardMapping = true
+      autoUploadProguardMapping = shouldSentryAutoUpload()
+      tracingInstrumentation { enabled = false }
+      uploadNativeSymbols = false
+      autoUploadNativeSymbols = false
+      includeNativeSources = false
+      includeSourceContext = false
+      dexguardEnabled = false
+      includeDependenciesReport = false
+      telemetry = false
+  }
+  ```
+
   - `autoInstallation { enabled = false }` — mandatory with React
     Native; the RN SDK manages its own `sentry-android` dependency, and
     auto-install would add a second, possibly incompatible copy.
-  - `includeProguardMapping = true` (generates + embeds the UUID).
-  - `autoUploadProguardMapping = shouldSentryAutoUpload()` — reuses the
-    existing `sentry.gradle` helper, so `SENTRY_DISABLE_AUTO_UPLOAD=true`
-    (fork PRs / no token, already wired in `build.yml`) skips the upload
-    with the existing loud warning instead of failing the build, while
-    token-present release builds upload and fail if the upload fails.
-  - Native-symbol upload and source-context stay at their defaults /
-    off unless implementation evidence shows they are already on —
-    this task changes mapping association only, not the native pipeline.
-- Every R8 artifact is a separate build with its own UUID and mapping:
-  the Play AAB (`publish-play-store.yml` `bundleRelease`), the GitHub
-  APK (`build.yml` `assembleRelease`, incl. tag builds), and the
-  activation-E2E APK. The Gradle plugin uploads each build's mapping
-  during that build, so all three are covered by construction; no
-  separate sentry-cli upload step is added (a manual upload without
-  `--uuid` is exactly the orphan failure above).
+  - `includeProguardMapping = true` generates the UUID (derived from
+    the mapping content hash in 5.9.0) and embeds
+    `sentry-debug-meta.properties` (`io.sentry.ProguardUuids`) in assets.
+  - `autoUploadProguardMapping = shouldSentryAutoUpload()` — the helper
+    6.22.0's `sentry.gradle` defines as `project.ext.shouldSentryAutoUpload`
+    at apply time, so `SENTRY_DISABLE_AUTO_UPLOAD=true` (fork PRs / no
+    token, already wired in `build.yml`) makes the upload a dry-run
+    instead of failing the build, while token-present release builds
+    upload and fail if the upload fails. The plugin hooks the upload as
+    a finalizer of both assemble and bundle tasks.
+  - Everything else off, per the block: no bytecode instrumentation, no
+    native-symbol upload (the existing manual publish step owns that),
+    no source context, no dependencies report, no telemetry.
+- Every distributed R8 artifact is a separate build with its own UUID
+  and mapping: the Play AAB (`publish-play-store.yml` `bundleRelease`)
+  and the GitHub APK (`build.yml` `assembleRelease`, incl. tag builds).
+  The Gradle plugin uploads each build's mapping during that build, so
+  both are covered by construction; no separate sentry-cli upload step
+  is added (a manual upload without `--uuid` is exactly the orphan
+  failure above). The activation-E2E APK is not distributed and its
+  workflow sets `SENTRY_DISABLE_AUTO_UPLOAD=true`, so its upload is a
+  dry-run — no coverage claimed for it.
 - Verification (not assumption): after `bundleRelease` in
   `publish-play-store.yml` and after `assembleRelease` in `build.yml`,
   extract the UUID from the built artifact's
