@@ -156,6 +156,14 @@ export interface MockServerOptions {
    * must stay literal. Driven by .maestro/flows/math-361.yaml.
    */
   seedMath?: boolean
+  /**
+   * Stage 6 validation seed for issue #360 (throwaway harness): three
+   * sessions — seed-ultra (user + 21 empty assistant steps + final
+   * answer), seed-ultra-live (user + 22 steps, last tool running, no
+   * final), seed-ultra-error (3 steps + failed-tool message + 3 steps +
+   * final). Driven by .maestro/flows/ultra-360.yaml on port 4104.
+   */
+  seedUltra?: boolean
 }
 
 interface StoredSession {
@@ -186,7 +194,10 @@ interface StoredPart {
     input?: unknown
     output?: unknown
     title?: string
+    error?: { message: string }
+    time?: { start?: number; end?: number }
   }
+  time?: { start?: number; end?: number }
 }
 
 interface StoredMessageInfo {
@@ -309,6 +320,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     seedHeaderRace = false,
     seedLongHistory = false,
     seedMath = false,
+    seedUltra = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
@@ -531,6 +543,124 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         },
         parts: [{ id: "seed-math-text", sessionID: session.id, messageID: "seed-math-msg", type: "text", text }],
       },
+    ])
+  }
+
+
+  if (seedUltra) {
+    const now = Date.now()
+    const tools = ["read", "edit", "bash"]
+    const stepMsg = (
+      sid: string,
+      i: number,
+      start: number,
+      opts: { running?: boolean; error?: boolean; title?: string } = {},
+    ): StoredMessage => {
+      const messageID = `${sid}-step-${i}`
+      const tool = tools[(i - 1) % tools.length]
+      const parts: StoredPart[] = []
+      if (i % 3 === 0 && !opts.error) {
+        parts.push({
+          id: `${messageID}-reasoning`,
+          sessionID: sid,
+          messageID,
+          type: "reasoning",
+          text: `Ultra reasoning for step ${i}.`,
+          time: { start, end: start + 400 },
+        })
+      }
+      parts.push({
+        id: `${messageID}-tool`,
+        sessionID: sid,
+        messageID,
+        type: "tool",
+        tool,
+        callID: `${messageID}-call`,
+        state: opts.error
+          ? {
+              status: "error",
+              title: opts.title || "Ultra failing step",
+              input: {},
+              error: { message: "ULTRA360_ERROR boom exit code 3" },
+              time: { start, end: start + 900 },
+            }
+          : opts.running
+            ? {
+                status: "running",
+                title: opts.title || "Ultra live running tool",
+                input: {},
+                time: { start },
+              }
+            : {
+                status: "completed",
+                title: opts.title || `Ultra step ${i} ${tool}`,
+                input: {},
+                output: "ok",
+                time: { start: start + 400, end: start + 1500 },
+              },
+      })
+      return {
+        info: {
+          id: messageID,
+          sessionID: sid,
+          role: "assistant",
+          time: opts.running ? { created: start } : { created: start, completed: start + 1600 },
+          modelID: "mock-model",
+          providerID: "mock",
+          cost: 0.001,
+        },
+        parts,
+      }
+    }
+    const textMsg = (sid: string, id: string, role: "user" | "assistant", text: string, at: number): StoredMessage => ({
+      info: {
+        id,
+        sessionID: sid,
+        role,
+        time: role === "assistant" ? { created: at, completed: at + 1000 } : { created: at },
+        ...(role === "assistant" ? { modelID: "mock-model", providerID: "mock", cost: 0.002 } : {}),
+      },
+      parts: [{ id: `${id}-text`, sessionID: sid, messageID: id, type: "text", text }],
+    })
+    const addSession = (id: string, title: string, updatedAgo: number, msgs: StoredMessage[]) => {
+      sessions.set(id, {
+        id,
+        slug: id,
+        projectID: "mock-project",
+        directory: DEFAULT_DIRECTORY,
+        title,
+        version: "0.0.0-mock",
+        time: { created: now - 300_000, updated: now - updatedAgo },
+      })
+      messagesBySession.set(id, msgs)
+    }
+    // Completed: user + 21 empty steps (41s span) + final answer.
+    const base = now - 180_000
+    addSession("seed-ultra", "Ultra Completed Session", 10_000, [
+      textMsg("seed-ultra", "seed-ultra-user", "user", "ULTRA360_USER please do the long task", base - 5_000),
+      ...Array.from({ length: 21 }, (_, k) => stepMsg("seed-ultra", k + 1, base + k * 2_000)),
+      textMsg("seed-ultra", "seed-ultra-final", "assistant", "ULTRA360_FINAL all done, here is the answer.", base + 45_000),
+    ])
+    // Live: user + 22 steps, last tool still running, no final answer.
+    const liveBase = now - 120_000
+    addSession("seed-ultra-live", "Ultra Live Session", 5_000, [
+      textMsg("seed-ultra-live", "seed-ultra-live-user", "user", "ULTRA360_LIVE_USER start the long task", liveBase - 5_000),
+      ...Array.from({ length: 22 }, (_, k) =>
+        stepMsg("seed-ultra-live", k + 1, k === 21 ? now - 5_000 : liveBase + k * 2_000, { running: k === 21 }),
+      ),
+    ])
+    // Error split: 3 steps + failed tool + 3 steps + final.
+    const errBase = now - 90_000
+    addSession("seed-ultra-error", "Ultra Error Session", 20_000, [
+      textMsg("seed-ultra-error", "seed-ultra-error-user", "user", "ULTRA360_ERROR_USER try it", errBase - 5_000),
+      stepMsg("seed-ultra-error", 1, errBase),
+      stepMsg("seed-ultra-error", 2, errBase + 2_000),
+      stepMsg("seed-ultra-error", 3, errBase + 4_000),
+      stepMsg("seed-ultra-error", 4, errBase + 6_000, { error: true }),
+      stepMsg("seed-ultra-error", 5, errBase + 8_000),
+      stepMsg("seed-ultra-error", 6, errBase + 10_000),
+      stepMsg("seed-ultra-error", 7, errBase + 12_000),
+      textMsg("seed-ultra-error", "seed-ultra-error-final", "assistant", "ULTRA360_ERROR_FINAL recovered.", errBase + 15_000),
     ])
   }
 
@@ -1285,6 +1415,7 @@ function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessi
     else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
     else if (argv[i] === "--seed-long-history") opts.seedLongHistory = true
     else if (argv[i] === "--seed-math") opts.seedMath = true
+    else if (argv[i] === "--seed-ultra") opts.seedUltra = true
   }
   return opts
 }
