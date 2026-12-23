@@ -1026,7 +1026,12 @@ is synchronous over already-loaded rows.
   every cross-kind remap) — **plus intra-cell member offset**
   (header + show-more control + preceding mounted member heights, so
   tail show-more and live-append slide, which move the member inside
-  the cell, are compensated too) — on every layout-table rebuild
+  the cell, are compensated too; the within-row reference applies
+  whenever either side's row is a sequence — including same-key
+  length growth below the anchored member on staging settle / live
+  append / estimate→measured swap, where key and intra-cell top are
+  unchanged — while plain→plain keeps the #262 row-offset delta) —
+  on every layout-table rebuild
   (mode switch, staging settle, measured-replaces-estimate, slide,
   paging), scroll offset shifts by exactly the reference point's
   offset delta (inverted-list sign as shipped). Mode switch uses

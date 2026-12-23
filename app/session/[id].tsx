@@ -56,6 +56,8 @@ import { isAtBottom, shouldAutoScroll, shouldShowScrollButton, transcriptSignatu
 import { MessageNavigation } from "../../src/lib/message-navigation"
 import {
   anchorReferenceDelta,
+  anchorReferencePair,
+  anchorWithinRow,
   buildLayoutTable,
   buildMessageRows,
   indexAtOffset,
@@ -184,13 +186,6 @@ function anchorCellForRow(
       }),
     ),
   }
-}
-
-// Reference point within a row, from the row's newest-edge side (AC8):
-// mounted member's top edge, else the row's top edge (row length).
-function anchorWithinRow(rowLength: number, cell: AnchorCellLayout | null, memberId: string): number {
-  const intraTop = cell ? sequenceMemberTopOffset(cell, memberId) : null
-  return intraTop === null ? rowLength : rowLength - intraTop
 }
 
 // Stable empty data for the route/store mismatch state (#357 recurrence):
@@ -774,7 +769,10 @@ export default function SessionScreen() {
         memberId,
         offset:
           snapshot.table.offsets[index] +
-          anchorWithinRow(snapshot.table.lengths[index], cell, memberId),
+          anchorWithinRow(
+            snapshot.table.lengths[index],
+            cell ? sequenceMemberTopOffset(cell, memberId) : null,
+          ),
       }
       dispatchAnchorIdentity(memberId, row.key)
     },
@@ -825,13 +823,18 @@ export default function SessionScreen() {
       captureAnchor(snapshot, scrollOffsetRef.current)
       return
     }
-    // Cross-kind compensation (AC8): follow the anchored member from
-    // its previous display row to its containing next row, carrying
-    // the prev-key -> next-key pair plus intra-cell member offsets
-    // (tail show-more / live-append slide move the member inside the
-    // cell). Same row, same intra-cell position: plain #262 row-offset
-    // delta. Reference falls back to the row top edge when the member
-    // is not mounted on a side (collapsed, slid out, not yet staged).
+    // Anchor compensation (AC8): follow the anchored member from its
+    // previous display row to its containing next row, carrying the
+    // prev-key -> next-key pair plus intra-cell member offsets (tail
+    // show-more / live-append slide move the member inside the cell).
+    // Whenever either side is a sequence the within-row reference
+    // applies on every rebuild — same-key length growth below the
+    // member (staging settle, live append, show-more, estimate ->
+    // measured) moves the reference by the growth even though key and
+    // intra-cell top are unchanged. Plain -> plain keeps the #262
+    // row-offset delta. Reference falls back to the row top edge when
+    // the member is not mounted on a side (collapsed, slid out, not
+    // yet staged). Pair construction: anchorReferencePair.
     const prevRow = prev.display.find((row) => row.key === anchorRef.current!.id)
     const memberId =
       anchorRef.current.memberId ?? (prevRow ? displayMemberIds(prevRow)[0] : null)
@@ -873,18 +876,21 @@ export default function SessionScreen() {
     )
     const prevIntra = prevCell ? sequenceMemberTopOffset(prevCell, memberId) : null
     const nextIntra = nextCell ? sequenceMemberTopOffset(nextCell, memberId) : null
-    const transition =
-      prevRow.key !== nextRow.key || prevIntra !== nextIntra || (prevCell === null) !== (nextCell === null)
-    const prevWithin = transition ? anchorWithinRow(prev.table.lengths[prevIndex], prevCell, memberId) : 0
-    const nextWithin = transition ? anchorWithinRow(layoutTable.lengths[nextIndex], nextCell, memberId) : 0
-    const delta = anchorReferenceDelta(
-      prev.ids,
-      prev.table,
-      layoutIds,
-      layoutTable,
-      { rowKey: prevRow.key, withinRow: prevWithin },
-      { rowKey: nextRow.key, withinRow: nextWithin },
+    const pair = anchorReferencePair(
+      {
+        rowKey: prevRow.key,
+        kind: prevRow.kind,
+        rowLength: prev.table.lengths[prevIndex],
+        intraTop: prevIntra,
+      },
+      {
+        rowKey: nextRow.key,
+        kind: nextRow.kind,
+        rowLength: layoutTable.lengths[nextIndex],
+        intraTop: nextIntra,
+      },
     )
+    const delta = anchorReferenceDelta(prev.ids, prev.table, layoutIds, layoutTable, pair.prev, pair.next)
     if (delta === null) {
       captureAnchor(snapshot, scrollOffsetRef.current)
       return
@@ -893,7 +899,7 @@ export default function SessionScreen() {
     anchorRef.current = {
       id: nextRow.key,
       memberId,
-      offset: layoutTable.offsets[nextIndex] + nextWithin,
+      offset: layoutTable.offsets[nextIndex] + pair.next.withinRow,
     }
     dispatchAnchorIdentity(memberId, nextRow.key)
     if (Math.abs(delta) <= 0.5) return

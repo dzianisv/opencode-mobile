@@ -253,7 +253,7 @@ import {
   type SequencePartLike,
   type SequenceState,
 } from "./chat-sequence-collapse.ts"
-import { anchorReferenceDelta, buildLayoutTable } from "./list-layout.ts"
+import { anchorReferenceDelta, anchorReferencePair, buildLayoutTable } from "./list-layout.ts"
 
 type SeqRow = {
   message: { id: string; role: string; time: { completed?: number }; error?: { message: string } }
@@ -730,4 +730,71 @@ test("AC8 #360: anchor compensation follows the member across cross-kind transit
   )
   assert.deepEqual(messageNeighbors(["u", "a", "b", "t"], "b"), { prevId: "a", nextId: "t" })
   assert.deepEqual(messageNeighbors(["u", "a"], "u"), { prevId: null, nextId: "a" })
+  // Same-key sequence growth below the anchored member (head-window
+  // staging settle, live append below the anchor, show-more appearing
+  // below, estimate -> measured swap): key, intra-cell top, and cell
+  // presence are unchanged, but the reference point moved by the full
+  // length growth — the pair the screen builds must carry it, or the
+  // member drifts by the growth (probe: 220 -> 300, intraTop 140).
+  const growthPair = anchorReferencePair(
+    { rowKey: "seq:a", kind: "sequence", rowLength: 220, intraTop: 140 },
+    { rowKey: "seq:a", kind: "sequence", rowLength: 300, intraTop: 140 },
+  )
+  assert.deepEqual(growthPair, {
+    prev: { rowKey: "seq:a", withinRow: 80 },
+    next: { rowKey: "seq:a", withinRow: 160 },
+  })
+  assert.equal(
+    anchorReferenceDelta(
+      ["seq:a"],
+      buildLayoutTable(["seq:a"], new Map([["seq:a", 220]]), 16),
+      ["seq:a"],
+      buildLayoutTable(["seq:a"], new Map([["seq:a", 300]]), 16),
+      growthPair.prev,
+      growthPair.next,
+    ),
+    80,
+    "same-key growth below the anchor compensates by exactly the growth",
+  )
+  // Collapsed sequence length change (subline appearing): reference is
+  // the row top edge on both sides, delta is the length change.
+  const collapsedPair = anchorReferencePair(
+    { rowKey: "seq:a", kind: "sequence", rowLength: 60, intraTop: null },
+    { rowKey: "seq:a", kind: "sequence", rowLength: 84, intraTop: null },
+  )
+  assert.deepEqual(collapsedPair, {
+    prev: { rowKey: "seq:a", withinRow: 60 },
+    next: { rowKey: "seq:a", withinRow: 84 },
+  })
+  // Plain -> plain keeps withinRow 0 (#262): streaming growth of the
+  // anchored bubble itself does not shift the reader.
+  const plainPair = anchorReferencePair(
+    { rowKey: "msg:b", kind: "message", rowLength: 80, intraTop: null },
+    { rowKey: "msg:b", kind: "message", rowLength: 160, intraTop: null },
+  )
+  assert.deepEqual(plainPair, {
+    prev: { rowKey: "msg:b", withinRow: 0 },
+    next: { rowKey: "msg:b", withinRow: 0 },
+  })
+  assert.equal(
+    anchorReferenceDelta(
+      ["msg:b"],
+      buildLayoutTable(["msg:b"], new Map([["msg:b", 80]]), 16),
+      ["msg:b"],
+      buildLayoutTable(["msg:b"], new Map([["msg:b", 160]]), 16),
+      plainPair.prev,
+      plainPair.next,
+    ),
+    0,
+    "plain anchored-row growth stays the #262 row-offset delta",
+  )
+  // Cross-kind through the pair builder matches the hand-computed
+  // references above (plain side carries its full length).
+  assert.deepEqual(
+    anchorReferencePair(
+      { rowKey: "msg:b", kind: "message", rowLength: 80, intraTop: null },
+      { rowKey: "seq:a", kind: "sequence", rowLength: 60, intraTop: null },
+    ),
+    { prev: { rowKey: "msg:b", withinRow: 80 }, next: { rowKey: "seq:a", withinRow: 60 } },
+  )
 })

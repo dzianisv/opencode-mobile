@@ -797,6 +797,12 @@ test("#360 AC8/AC11: cross-kind anchor compensation, reducer identity, intrinsic
   // transitions and must not be the screen's compensation path.
   assert.match(source, /anchorReferenceDelta\(/, "compensation uses prev/next reference pair")
   assert.doesNotMatch(source, /anchorOffsetDelta\(/, "single-key delta cannot compensate cross-kind remaps")
+  // Same-key sequence growth below the anchored member must compensate
+  // too: the pair comes from the pure builder (within-row reference
+  // whenever either side is a sequence), never gated on a key /
+  // intra-cell / cell-nullness transition in the screen.
+  assert.match(source, /anchorReferencePair\(/, "compensation pair built by the pure helper")
+  assert.doesNotMatch(source, /const transition =/, "within-row reference must not be transition-gated")
   assert.match(source, /type: "anchorUpdate"/, "scroll anchor identity dispatched to reducer")
   assert.match(source, /type: "navUpdate"/, "nav identity dispatched to reducer")
   assert.match(source, /onMemberLayout=\{onSequenceMemberLayout\}/, "member heights feed intra-cell offsets")

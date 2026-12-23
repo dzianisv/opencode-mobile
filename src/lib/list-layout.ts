@@ -356,3 +356,49 @@ export function anchorReferenceDelta(
     (prevTable.offsets[prevIndex] + prevRef.withinRow)
   )
 }
+
+/**
+ * Reference point within a row, from the row's newest-edge side (AC8):
+ * a mounted member's top edge (`rowLength - intraTop`), else the row's
+ * top edge (`rowLength`) when the member is not mounted on that side
+ * (collapsed sequence, plain bubble, slid out, not yet staged).
+ */
+export function anchorWithinRow(rowLength: number, intraTop: number | null): number {
+  return intraTop === null ? rowLength : rowLength - intraTop
+}
+
+/** One side of an anchor compensation: the anchored member's row. */
+export interface AnchorSide {
+  rowKey: string
+  kind: "message" | "sequence"
+  rowLength: number
+  /** Member's intra-cell top offset; null when not mounted on this side. */
+  intraTop: number | null
+}
+
+/**
+ * Build the prev/next reference pair the screen feeds
+ * `anchorReferenceDelta` (#360 AC8). Whenever either side's row is a
+ * sequence, both sides carry their within-row reference — including
+ * same-key rebuilds where only the sequence length moved (staging
+ * settle adding members below the anchored member, live append below
+ * the anchor, show-more appearing below, estimate -> measured swap,
+ * collapsed subline appearing): key and intra-cell top are unchanged
+ * there, but the reference point moved by exactly the length change,
+ * so gating the within-row term on a key/intra/nullness transition
+ * drifts the member by the full growth. Plain -> plain keeps
+ * `withinRow: 0` on both sides, the shipped #262 row-offset delta
+ * (streaming growth of the anchored bubble itself must not shift
+ * the reader).
+ */
+export function anchorReferencePair(
+  prev: AnchorSide,
+  next: AnchorSide,
+): { prev: AnchorReference; next: AnchorReference } {
+  const sequenceInvolved = prev.kind === "sequence" || next.kind === "sequence"
+  const ref = (side: AnchorSide): AnchorReference => ({
+    rowKey: side.rowKey,
+    withinRow: sequenceInvolved ? anchorWithinRow(side.rowLength, side.intraTop) : 0,
+  })
+  return { prev: ref(prev), next: ref(next) }
+}
