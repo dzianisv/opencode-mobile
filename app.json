@@ -50,6 +50,7 @@
       "expo-router",
       "./plugins/withKeyboardInsets",
       "./plugins/withAndroidMinSdk",
+      "./plugins/withAndroidReleaseOptimization",
       "expo-secure-store",
       "expo-local-authentication",
       [
