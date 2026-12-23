@@ -1,0 +1,67 @@
+appId: cc.agentlabs.opencode
+name: Ultra Compact theme/font pass - issue 360 Stage 6
+---
+# Second/third pass of the #360 Stage 6 validation, run by
+# scripts/ultra-360-validate.sh after switching night mode / font
+# scale. Reuses the connection + Ultra Compact selection from the
+# ultra-360.yaml pass (no clearState, like math-361-fs20.yaml).
+# Screenshots are renamed by the script per pass (dark fs1, light fs2);
+# counts assertions must hold at 2x font (duration may drop, AC11).
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 30000
+- tapOn:
+    id: "session-item-seed-ultra"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "sequence-row"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    text: "21 steps.*"
+- takeScreenshot: ultra360-T1_completed_collapsed
+- tapOn:
+    id: "sequence-row"
+- extendedWaitUntil:
+    visible:
+      id: "sequence-row-header"
+    timeout: 15000
+- takeScreenshot: ultra360-T2_completed_expanded
+- tapOn:
+    id: "sequence-row-header"
+    optional: true
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra-live"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "session-item-seed-ultra-live"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "session-item-seed-ultra-live"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "sequence-row"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    text: ".*22 steps so far.*"
+- takeScreenshot: ultra360-T3_live_collapsed
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-ultra"
+    timeout: 15000
