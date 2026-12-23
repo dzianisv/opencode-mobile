@@ -66,6 +66,12 @@ export interface ActivitySummary {
   running: boolean
   /** Latest-started running tool's title; null when no tool is running. */
   runningTitle: string | null
+  /** Earliest activity-part start (independent bound, #360 §4.3). */
+  firstStart: number | null
+  /** Latest activity-part end (independent bound, #360 §4.3). */
+  lastEnd: number | null
+  /** Start of the named running tool; null when none runs (#360 §4.3). */
+  runningStart: number | null
   /** Every failed tool part, in part order. */
   failures: ActivityFailure[]
 }
@@ -128,6 +134,7 @@ export function summarizeActivity(parts: readonly ActivityPartLike[]): ActivityS
   const failures: ActivityFailure[] = []
   let runningTitle: string | null = null
   let runningStart = -Infinity
+  let namedRunningStart: number | null = null
 
   let firstStart: number | undefined
   let lastEnd: number | undefined
@@ -155,6 +162,7 @@ export function summarizeActivity(parts: readonly ActivityPartLike[]): ActivityS
       // Latest-started wins; on a tie the later part in order wins.
       if (start >= runningStart) {
         runningStart = start
+        namedRunningStart = partStart(part) ?? null
         runningTitle = toolTitle(part)
       }
     }
@@ -178,6 +186,9 @@ export function summarizeActivity(parts: readonly ActivityPartLike[]): ActivityS
     duration: durationMs === null ? null : formatGroupDuration(durationMs),
     running: runningTitle !== null,
     runningTitle,
+    firstStart: firstStart ?? null,
+    lastEnd: lastEnd ?? null,
+    runningStart: namedRunningStart,
     failures,
   }
 }
@@ -220,11 +231,13 @@ export type ActivityPresentation = "direct" | "group" | "chip" | "none"
 /**
  * Threshold rule (PRD §4 / AC5): Full always renders directly; Compact
  * groups at >= 3 activity parts and renders 1-2 directly; Messages Only
- * chips at >= 1. Zero activity parts render nothing extra in any mode.
+ * chips at >= 1. Ultra Compact (#360) bubbles render with Messages Only
+ * semantics, so it chips explicitly — never the Full fall-through.
+ * Zero activity parts render nothing extra in any mode.
  */
 export function activityPresentation(mode: ChatDisplayMode, count: number): ActivityPresentation {
   if (count === 0) return "none"
-  if (mode === "messages") return "chip"
+  if (mode === "messages" || mode === "ultra") return "chip"
   if (mode === "compact") return count >= 3 ? "group" : "direct"
   return "direct"
 }

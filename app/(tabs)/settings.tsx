@@ -29,7 +29,8 @@ import { CURRENT_VERSION, checkForUpdate, type AvailableUpdate } from "../../src
 import type { LocalePreference } from "../../src/lib/i18n/locale-resolve"
 import type { ChatDisplayMode } from "../../src/lib/settings-merge"
 
-const CHAT_DISPLAY_MODES: ChatDisplayMode[] = ["full", "compact", "messages"]
+// Increasing density order (issue #360): Ultra Compact is the fourth option.
+const CHAT_DISPLAY_MODES: ChatDisplayMode[] = ["full", "compact", "messages", "ultra"]
 
 function SettingRow({
   icon,
@@ -188,6 +189,10 @@ export default function SettingsScreen() {
     messages: {
       label: t("settings.chat.display.modes.messages.label"),
       description: t("settings.chat.display.modes.messages.description"),
+    },
+    ultra: {
+      label: t("settings.chat.display.modes.ultra.label"),
+      description: t("settings.chat.display.modes.ultra.description"),
     },
   }
 

@@ -1,8 +1,8 @@
 # Chat display modes
 
-How tool activity renders in a session (issue #320). Wireframes:
-`docs/wireframes/compact-chat-320/` (f1–f14). PRD: Notion "PRD — Compact
-chat mode (#320)".
+How tool activity renders in a session (issues #320, #360). Wireframes:
+`docs/wireframes/compact-chat-320/` (f1–f14) and
+`docs/wireframes/ultra-compact-360/`. Design: `docs/ultra-compact-chat.md`.
 
 ## Modes
 
@@ -24,17 +24,32 @@ the "Select text" sheet output never change with the mode.
   (`"✓ {N} actions · {duration} ›"`), including 1–2 activity parts. Tap
   expands the group in place; collapsing returns to the chip. A message
   with zero activity parts shows no chip in any mode.
+- **Ultra Compact** (`ultra`, #360) — runs of ≥2 consecutive assistant
+  messages with no visible output (no text/file, no failure, no hydration
+  affordance) collapse into one sequence summary row
+  (`"✓ {steps} steps · {actions} actions · {duration} ›"` plus the
+  category sub-line). Tap expands to the member messages exactly as
+  Messages Only renders them, windowed at 20 mounted members. Lone steps,
+  intermediate text, and errors always stay visible; an error splits the
+  sequence. Every bubble in ultra renders with Messages Only semantics.
+  Formation/aggregation/window state are pure in
+  `src/lib/chat-sequence-collapse.ts`; rendering in
+  `src/components/chat/SequenceRow.tsx`.
 
 While a message streams, the group row/chip names the currently running
 tool (the latest-started one when several run), or "Working…" when no tool
 is running yet, and the count updates in place. The SSE status bar
 (`StatusIndicator`) is outside the list and unchanged in every mode.
 
-Grouping is render-level inside `MessageBubble`: the FlatList row identity
-per message does not change, so the #262 row-cache/quantized-layout
-machinery is untouched. Expansion state is keyed by message id in a
-screen-level in-memory set — it survives cell recycling while scrolling
-and resets on app restart; collapsed is always the initial state.
+Grouping is render-level inside `MessageBubble` for Full/Compact/Messages
+Only. Ultra Compact is the first mode that changes row count/identity:
+display rows are namespaced (`msg:{id}` / `seq:{oldestId}`) in all modes,
+sequence expansion/window state lives in the screen-level
+`sequenceStateReducer`, and measured heights key by display-row key plus
+a content-addressed version for sequences (#262 machinery generalized,
+see `docs/ultra-compact-chat.md` §6). Chip expansion is keyed `msg:{id}`
+in a screen-level in-memory set shared across modes; everything resets on
+app restart and collapsed is always the initial state.
 
 Byte-bound composition (#331): grouping never changes what is retained or
 which hydration affordances exist. In grouped modes the expanded group
@@ -103,9 +118,12 @@ event, dismisses), "Keep Full" (dismisses), ✕ (dismisses). Any dismissal
 persists `chatDisplayHintSeen = true`; the hint never shows again.
 
 Changing the mode fires the PostHog event `chat_display_mode_changed`
-with `{from, to}` (`AnalyticsEvent.ChatDisplayModeChanged` in
-`src/lib/analytics.ts`, consent-gated like every event). The change takes
-effect on open sessions without a restart.
+with `{from, to}` including `"ultra"` (`AnalyticsEvent.ChatDisplayModeChanged`
+in `src/lib/analytics.ts`, consent-gated like every event). The change
+takes effect on open sessions without a restart. Defaults and the hint
+are unchanged by #360; a stored `"ultra"` wins like any valid value, and
+an older build reading it falls back to Full + hint (preference loss
+only).
 
 ## Out of scope
 

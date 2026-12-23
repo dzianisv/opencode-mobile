@@ -35,6 +35,10 @@
           "messages": {
             "label": "仅消息",
             "description": "只显示消息，活动收在一条小标签后"
+          },
+          "ultra": {
+            "label": "超紧凑",
+            "description": "你的消息和回答；空步骤合并为一行"
           }
         }
       }
@@ -504,6 +508,55 @@
       "working": "正在工作…",
       "showMore": "显示更多",
       "showMoreTools": "显示更多工具调用（还有 {{count}} 个）"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} 个步骤",
+      "steps_one": "{{formattedCount}} 个步骤",
+      "steps_two": "{{formattedCount}} 个步骤",
+      "steps_few": "{{formattedCount}} 个步骤",
+      "steps_many": "{{formattedCount}} 个步骤",
+      "steps_other": "{{formattedCount}} 个步骤",
+      "actions_zero": "{{formattedCount}} 个操作",
+      "actions_one": "{{formattedCount}} 个操作",
+      "actions_two": "{{formattedCount}} 个操作",
+      "actions_few": "{{formattedCount}} 个操作",
+      "actions_many": "{{formattedCount}} 个操作",
+      "actions_other": "{{formattedCount}} 个操作",
+      "actionsSoFar_zero": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_one": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_two": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_few": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_many": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_other": "已完成 {{formattedCount}} 个操作",
+      "stepsSoFar_zero": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_one": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_two": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_few": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_many": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_other": "已完成 {{formattedCount}} 个步骤",
+      "showMoreSteps_zero": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_one": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_two": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_few": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_many": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_other": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "a11yShowMore_zero": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_one": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_two": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_few": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_many": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_other": "显示更多步骤，还有 {{formattedCount}} 个",
+      "noActions": "无操作",
+      "a11yCollapsed": "已折叠",
+      "a11yExpanded": "已展开",
+      "a11yWorking": "正在工作",
+      "a11yJoin": "，",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
     },
     "sessionInfo": {
       "noUsageData": "暂无使用数据",

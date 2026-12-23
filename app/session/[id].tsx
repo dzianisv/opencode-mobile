@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo } from "react"
 import {
   View,
   Text,
@@ -29,6 +29,7 @@ import * as Clipboard from "expo-clipboard"
 import type BottomSheet from "@gorhom/bottom-sheet"
 import {
   MessageBubble,
+  SequenceRow,
   PermissionPrompt,
   QuestionPrompt,
   StatusIndicator,
@@ -73,6 +74,20 @@ import {
 } from "../../src/lib/keyboard-offset"
 import { composerMaxHeight, estimateMessageRowHeightPx } from "../../src/lib/session-layout"
 import { sessionCostText } from "../../src/lib/session-cost"
+import {
+  buildSequenceIndex,
+  collapseSequences,
+  estimateSequenceRowHeightPx,
+  initialSequenceState,
+  mapDisplayRowKey,
+  messageDisplayRows,
+  messageRowKey,
+  mountedSequenceMembers,
+  sequenceHeightVersion,
+  sequenceStateReducer,
+  showMoreState,
+  type DisplayRow,
+} from "../../src/lib/chat-sequence-collapse"
 import { resolveLocale } from "../../src/lib/i18n/locale-resolve"
 import { deviceLocaleTags } from "../../src/lib/i18n/config"
 
@@ -108,11 +123,16 @@ function getShortDir(dir?: string): string | null {
 }
 
 type Row = MessageRow<Message, Part[]>
+// Display rows (#360): in Ultra Compact a sequence of empty assistant
+// steps is one row; in every mode keys are namespaced (msg:{id} /
+// seq:{oldestId}) so ids can never collide across row kinds.
+type Display = DisplayRow<Message, Part[]>
 
 // Stable empty data for the route/store mismatch state (#357 recurrence):
 // a fresh [] per render would re-run the list window update on every
 // store set() while this screen is stacked unfocused.
 const EMPTY_ROWS: Row[] = []
+const EMPTY_DISPLAY: Display[] = []
 
 // Stable FlatList props (#262): VirtualizedList re-runs its window update
 // whenever a prop changes identity, and per-render literals (inline
@@ -127,8 +147,8 @@ const EMPTY_ROWS: Row[] = []
 // compensation below (layout effect on the metrics table), which moves
 // the scroll offset by exactly the anchor row's table-offset delta.
 
-function messageKeyExtractor(item: Row): string {
-  return item.message.id
+function messageKeyExtractor(item: Display): string {
+  return item.key
 }
 
 // Must match s.messageList paddingTop so getItemLayout offsets line up
@@ -149,7 +169,7 @@ export default function SessionScreen() {
   // the catalog locale the UI actually renders in.
   const timestampLocale = resolveLocale(locale, deviceLocaleTags())
 
-  const flatListRef = useRef<FlatList<Row>>(null)
+  const flatListRef = useRef<FlatList<Display>>(null)
   const modelSheetRef = useRef<BottomSheet>(null)
   const variantSheetRef = useRef<BottomSheet>(null)
   const [input, setInput] = useState("")
@@ -165,14 +185,31 @@ export default function SessionScreen() {
   const settingsLoaded = useSettings((state) => state.loaded)
   const setChatDisplayMode = useSettings((state) => state.setChatDisplayMode)
   const dismissChatDisplayHint = useSettings((state) => state.dismissChatDisplayHint)
+  // Chip expansion keys are msg:{id} in all modes (#360 §4.4): one key
+  // function, shared across mode switches, collision-free vs seq: keys.
   const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set())
   const toggleActivity = useCallback((messageID: string) => {
+    const key = messageRowKey(messageID)
     setExpandedActivity((prev) => {
       const next = new Set(prev)
-      if (next.has(messageID)) next.delete(messageID)
-      else next.add(messageID)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
       return next
     })
+  }, [])
+  // Ultra Compact sequence expansion/window state (#360 §4.4): the pure
+  // reducer owns seq:{id} entries; the chip set above owns only msg: keys.
+  const [seqState, dispatchSeq] = useReducer(sequenceStateReducer, chatDisplayMode, initialSequenceState)
+  const toggleSequence = useCallback((key: string) => dispatchSeq({ type: "toggle", key }), [])
+  const showMoreSequence = useCallback((key: string) => dispatchSeq({ type: "showMore", key }), [])
+  const sequenceCellMounted = useCallback((key: string) => dispatchSeq({ type: "cellMounted", key }), [])
+  const sequenceCellUnmounted = useCallback((key: string) => dispatchSeq({ type: "cellUnmounted", key }), [])
+  // Member structural signatures for sequence height versions (#360 §6),
+  // reported by expanded members only, deduplicated here.
+  const [memberSignatures, setMemberSignatures] = useState<Readonly<Record<string, string>>>({})
+  const onMemberSignature = useCallback((messageID: string, signature: string) => {
+    const key = messageRowKey(messageID)
+    setMemberSignatures((prev) => (prev[key] === signature ? prev : { ...prev, [key]: signature }))
   }, [])
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [keyboardHeight, setKeyboardHeight] = useState(() => Keyboard.metrics()?.height ?? 0)
@@ -450,25 +487,147 @@ export default function SessionScreen() {
     [sessionBound, messages, parts, revertMessageID, rowCache],
   )
 
+  // Display rows (#360): Ultra Compact collapses runs of >= 2 empty
+  // assistant steps into one sequence row (formation over oldest-first
+  // rows, reversed for the inverted list); other modes keep one row per
+  // message with namespaced keys. The collapse cache keeps unchanged
+  // display rows referentially stable across streamed tokens (#262).
+  const sequenceCache = useRef(new Map<string, unknown>()).current
+  const displayData = useMemo<Display[]>(() => {
+    if (!sessionBound) return EMPTY_DISPLAY
+    if (chatDisplayMode !== "ultra") return messageDisplayRows(messageData, sequenceCache)
+    const oldestFirst = [...messageData].reverse()
+    return collapseSequences(oldestFirst, droppedParts, sequenceCache).reverse()
+  }, [sessionBound, messageData, chatDisplayMode, droppedParts, sequenceCache])
+
+  // Sequence reducer wiring (#360 §4.4): membership/modeEnter/sessionReset
+  // dispatch synchronously during render (render-phase state adjustment)
+  // before ultra cells mount, guarded by a dispatch signature so an
+  // unchanged index never re-dispatches. Mode switches dispatch only on
+  // ultra-boundary crossings.
+  const sequenceIndex = useMemo(
+    () =>
+      chatDisplayMode === "ultra" && sessionBound
+        ? buildSequenceIndex([...displayData].reverse(), [...messageData].reverse(), droppedParts)
+        : null,
+    [chatDisplayMode, sessionBound, displayData, messageData, droppedParts],
+  )
+  const [seqDispatch, setSeqDispatch] = useState<{ key: string; sessionId: string }>({ key: "", sessionId: "" })
+  const seqDispatchKey = `${id}|${chatDisplayMode}|${sequenceIndex ? JSON.stringify(sequenceIndex) : ""}`
+  if (seqDispatchKey !== seqDispatch.key) {
+    const sessionChanged = seqDispatch.sessionId !== "" && seqDispatch.sessionId !== id
+    setSeqDispatch({ key: seqDispatchKey, sessionId: id })
+    if (sessionChanged) dispatchSeq({ type: "sessionReset", mode: chatDisplayMode })
+    if (chatDisplayMode === "ultra" && sequenceIndex) {
+      if (sessionChanged || seqState.mode === "ultra") {
+        dispatchSeq({ type: "membership", nextIndex: sequenceIndex })
+      } else {
+        dispatchSeq({ type: "modeEnter", nextIndex: sequenceIndex })
+      }
+    } else if (!sessionChanged && seqState.mode === "ultra") {
+      dispatchSeq({ type: "modeExit", toMode: chatDisplayMode })
+    }
+  }
+
+  // Staging (#360 §4.4): expanded, cell-mounted sequences mount the rest
+  // of their window target at most +20 member bubbles per frame.
+  useEffect(() => {
+    if (seqState.mode !== "ultra") return
+    const pending = [...seqState.sequences.entries()].filter(
+      ([key, entry]) =>
+        entry.expanded &&
+        seqState.mountedCells.has(key) &&
+        entry.mountedCount < Math.min(entry.targetWindowCount, entry.total),
+    )
+    if (pending.length === 0) return
+    const raf = requestAnimationFrame(() => {
+      for (const [key] of pending) dispatchSeq({ type: "stagingTick", key })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [seqState])
+
   // Stable metrics source for VirtualizedList (#262): prefix-sum offsets
   // over the id-keyed height cache, snapshotted per render pass. Measured
   // frames still win inside the list for mounted cells; this table makes
   // unmounted and index-shifted cells deterministic instead of estimate-
   // and jitter-driven, so the window update bails instead of nesting.
-  const layoutIds = useMemo(() => messageData.map((row) => row.message.id), [messageData])
+  const layoutIds = useMemo(() => displayData.map((row) => row.key), [displayData])
   // Per-row content-derived height estimates for unmeasured rows
   // (#331): a capped huge bubble estimated at the constant fallback
   // jumps the content size by its full height on first measurement.
+  // Sequence estimates (#360 §6) use the anchor-end target subset, not
+  // mounted count, so staging never shifts offsets.
   const rowEstimates = useMemo(
-    () => new Map(messageData.map((row) => [row.message.id, estimateMessageRowHeightPx(row.message, row.parts)])),
-    [messageData],
+    () =>
+      new Map(
+        displayData.map((row) => {
+          if (row.kind === "message") {
+            return [row.key, estimateMessageRowHeightPx(row.row.message, row.row.parts)] as const
+          }
+          const entry = seqState.sequences.get(row.key)
+          const target = entry ? Math.min(entry.targetWindowCount, row.members.length) : 0
+          const subset =
+            entry?.windowAnchor === "tail" ? row.members.slice(row.members.length - target) : row.members.slice(0, target)
+          return [
+            row.key,
+            estimateSequenceRowHeightPx({
+              expanded: !!entry?.expanded,
+              hasSubline: row.summary.hasSubline,
+              fontScale,
+              memberEstimates: subset.map((member) => estimateMessageRowHeightPx(member.message, member.parts)),
+              eventualShowMore: !!entry && entry.targetWindowCount < entry.total,
+            }),
+          ] as const
+        }),
+      ),
+    [displayData, seqState.sequences, fontScale],
   )
-  const layoutTable = useMemo(
-    () => buildLayoutTable(layoutIds, heightCache, MESSAGE_LIST_TOP_PADDING, undefined, rowEstimates),
-    [layoutIds, layoutVersion, heightCache, rowEstimates],
-  )
+  // Measured heights key by display-row key + content-addressed version
+  // for sequences (#360 §6); plain rows keep their msg: key.
+  const heightKeyByDisplay = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const row of displayData) {
+      if (row.kind === "message") {
+        map.set(row.key, row.key)
+        continue
+      }
+      const entry = seqState.sequences.get(row.key)
+      const mounted = mountedSequenceMembers(row.members, entry)
+      map.set(
+        row.key,
+        `${row.key}|${sequenceHeightVersion({
+          expanded: !!entry?.expanded,
+          mountedMemberIds: mounted.map((member) => member.message.id),
+          eventualShowMore: !!entry && entry.targetWindowCount < entry.total,
+          hasSubline: row.summary.hasSubline,
+          memberSignatures,
+          fontScale,
+          width: windowWidth,
+        })}`,
+      )
+    }
+    return map
+  }, [displayData, seqState.sequences, memberSignatures, fontScale, windowWidth])
+  const heightKeyRef = useRef(heightKeyByDisplay)
+  heightKeyRef.current = heightKeyByDisplay
+  const layoutTable = useMemo(() => {
+    const heights = new Map<string, number>()
+    for (const [displayKey, heightKey] of heightKeyByDisplay) {
+      const height = heightCache.get(heightKey)
+      if (height !== undefined) heights.set(displayKey, height)
+    }
+    return buildLayoutTable(layoutIds, heights, MESSAGE_LIST_TOP_PADDING, undefined, rowEstimates)
+  }, [layoutIds, layoutVersion, heightCache, rowEstimates, heightKeyByDisplay])
+  // Orphan measured-height entries are pruned when their key/version
+  // ceases to exist (#360 §6).
+  useLayoutEffect(() => {
+    const live = new Set(heightKeyByDisplay.values())
+    for (const key of heightCache.keys()) {
+      if (!live.has(key)) heightCache.delete(key)
+    }
+  }, [heightKeyByDisplay, heightCache])
   const getItemLayout = useCallback(
-    (_data: ArrayLike<Row> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
+    (_data: ArrayLike<Display> | null | undefined, index: number) => layoutForIndex(layoutTable, index),
     [layoutTable],
   )
 
@@ -486,6 +645,20 @@ export default function SessionScreen() {
   // table, so it cannot cycle.
   const layoutRef = useRef<{ table: typeof layoutTable; ids: string[] } | null>(null)
   const anchorRef = useRef<{ id: string; offset: number } | null>(null)
+  // Anchor/nav identity across formation and mode changes (#360 §6):
+  // remap display-row keys by member identity before compensation and
+  // nav sync read them (seq -> oldest member's row, msg -> containing row).
+  const prevDisplayRef = useRef<Display[]>(EMPTY_DISPLAY)
+  useLayoutEffect(() => {
+    const prev = prevDisplayRef.current
+    prevDisplayRef.current = displayData
+    if (prev === displayData || prev.length === 0) return
+    const remap = (key: string | undefined) =>
+      key ? (mapDisplayRowKey(prev, displayData, key) ?? key) : key
+    if (anchorRef.current) anchorRef.current = { ...anchorRef.current, id: remap(anchorRef.current.id)! }
+    if (nav.target) nav.target = remap(nav.target)
+    if (nav.anchor) nav.anchor = { ...nav.anchor, id: remap(nav.anchor.id)! }
+  }, [displayData, nav])
   useLayoutEffect(() => {
     const prev = layoutRef.current
     layoutRef.current = { table: layoutTable, ids: layoutIds }
@@ -537,12 +710,16 @@ export default function SessionScreen() {
   // banners, status and prompts all live outside the FlatList. The filter
   // stays as the explicit predicate so a future role can't silently join
   // the navigation set.
+  // Display-row keys (#360 §6): a sequence is one navigable stop.
   const navigableIds = useMemo(
     () =>
-      messageData
-        .filter((item) => item.message.role === "user" || item.message.role === "assistant")
-        .map((item) => item.message.id),
-    [messageData],
+      displayData
+        .filter(
+          (item) =>
+            item.kind === "sequence" || item.row.message.role === "user" || item.row.message.role === "assistant",
+        )
+        .map((item) => item.key),
+    [displayData],
   )
   // Sync the navigation model in a layout effect, never during render
   // (#262 round 2): render-phase mutation of the object scroll/layout
@@ -589,8 +766,8 @@ export default function SessionScreen() {
   // and are dropped when a row unmounts; a pending seek resumes as soon as
   // its target's frame lands (see seekMessage above).
   const MessageCell = useCallback(
-    (props: CellRendererProps<(typeof messageData)[number]>) => {
-      const key = props.item.message.id
+    (props: CellRendererProps<Display>) => {
+      const key = props.item.key
       const { onLayout, ...cell } = props
       useEffect(() => () => {
         nav.frames.delete(key)
@@ -600,7 +777,7 @@ export default function SessionScreen() {
           {...cell}
           onLayout={(event) => {
             nav.frames.set(key, event.nativeEvent.layout)
-            recordHeight(key, event.nativeEvent.layout.height)
+            recordHeight(heightKeyRef.current.get(key) ?? key, event.nativeEvent.layout.height)
             onLayout?.(event)
             if (nav.target === key) scheduleSeek()
           }}
@@ -626,6 +803,8 @@ export default function SessionScreen() {
     // ids can collide across sessions, so neither cache carries over.
     rowCache.clear()
     heightCache.clear()
+    sequenceCache.clear()
+    setMemberSignatures({})
     setLayoutVersion((v) => v + 1)
     return () => {
       cancelScheduledSeek()
@@ -634,7 +813,7 @@ export default function SessionScreen() {
         layoutRaf.current = null
       }
     }
-  }, [id, nav, rowCache, heightCache, cancelScheduledSeek])
+  }, [id, nav, rowCache, heightCache, sequenceCache, cancelScheduledSeek])
 
   // Tracks the latest composer text without pulling `input` into startEditFlow's
   // deps — kept as a plain ref assignment (not state) so the callback stays
@@ -1219,8 +1398,8 @@ export default function SessionScreen() {
   }, [messageData.length, hasMore, loadingMore, loadOlderMessages])
 
   useEffect(() => {
-    messageCountRef.current = messageData.length
-  }, [messageData.length])
+    messageCountRef.current = displayData.length
+  }, [displayData.length])
 
   // Parked-at-edge re-trigger: a discarded load (anchor moved under
   // the flight) leaves the list length unchanged, so neither the
@@ -1327,8 +1506,8 @@ export default function SessionScreen() {
     void useSessions.getState().hydrateMessage(messageID)
   }, [])
 
-  const renderMessage = useCallback(
-    ({ item }: { item: Row }) => (
+  const renderBubble = useCallback(
+    (item: Row, inSequence: boolean) => (
       <MessageBubble
         message={item.message}
         parts={item.parts}
@@ -1342,12 +1521,41 @@ export default function SessionScreen() {
         onLoadPart={loadFullPart}
         onLoadMessage={loadWholeMessage}
         couldntLoad={couldntLoad}
-        displayMode={chatDisplayMode}
-        activityExpanded={expandedActivity.has(item.message.id)}
+        // Ultra bubbles render with Messages Only semantics (#360 §4.4
+        // invariant): the screen never passes "ultra" into a bubble.
+        displayMode={chatDisplayMode === "ultra" ? "messages" : chatDisplayMode}
+        activityExpanded={expandedActivity.has(messageRowKey(item.message.id))}
         onToggleActivity={toggleActivity}
+        onMemberSignature={inSequence ? onMemberSignature : undefined}
       />
     ),
-    [isDark, showMessageTimestamps, timestampLocale, openSelectTextSheet, startEditFlow, droppedParts, couldntLoad, loadFullPart, loadWholeMessage, chatDisplayMode, expandedActivity, toggleActivity],
+    [isDark, showMessageTimestamps, timestampLocale, openSelectTextSheet, startEditFlow, droppedParts, couldntLoad, loadFullPart, loadWholeMessage, chatDisplayMode, expandedActivity, toggleActivity, onMemberSignature],
+  )
+
+  const renderMessage = useCallback(
+    ({ item }: { item: Display }) => {
+      if (item.kind === "message") return renderBubble(item.row, false)
+      const entry = seqState.sequences.get(item.key)
+      const showMore = showMoreState(entry)
+      return (
+        <SequenceRow
+          rowKey={item.key}
+          summary={item.summary}
+          expanded={!!entry?.expanded}
+          mountedMembers={mountedSequenceMembers(item.members, entry)}
+          windowAnchor={entry?.windowAnchor ?? null}
+          showMoreVisible={showMore.visible}
+          showMoreRemaining={showMore.remaining}
+          isDark={isDark}
+          onToggle={toggleSequence}
+          onShowMore={showMoreSequence}
+          onCellMounted={sequenceCellMounted}
+          onCellUnmounted={sequenceCellUnmounted}
+          renderMember={(member) => renderBubble(member, true)}
+        />
+      )
+    },
+    [renderBubble, seqState.sequences, isDark, toggleSequence, showMoreSequence, sequenceCellMounted, sequenceCellUnmounted],
   )
 
   // Stable footer element: identity changes only when the loading state
@@ -1890,7 +2098,7 @@ export default function SessionScreen() {
         <View style={s.listWrap}>
           <FlatList
             ref={flatListRef}
-            data={messageData}
+            data={displayData}
             inverted
             // No Android clipping detach/reattach on the transcript
             // (#357): removeClippedSubviews defaults to true on
@@ -1940,7 +2148,7 @@ export default function SessionScreen() {
           {/* Empty state rendered OUTSIDE the inverted list to avoid the
               inverted transform mirroring its text/icon (see #ui-mirror).
               Hidden while loading: the overlay below owns that state. */}
-          {!isLoading && messageData.length === 0 && (
+          {!isLoading && displayData.length === 0 && (
             <View style={s.emptyOverlay} pointerEvents="none">
               <Ionicons name="chatbubble-outline" size={48} color={isDark ? "#444444" : "#cccccc"} />
               <Text style={[s.emptyText, isDark && s.metaDark]}>{t("session.empty.title")}</Text>

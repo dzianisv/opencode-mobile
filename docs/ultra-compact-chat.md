@@ -4,10 +4,12 @@ Design for issue #360: collapse a sequence of assistant messages that
 produced no output into one summary row, so the thread highlights only
 user messages and the assistant messages that actually said something.
 Follow-up to #320 (compact chat modes, PR #352, shipped v0.4.32; see
-`docs/chat-display-modes.md`). Status: design only — no implementation in
-the PR that adds this doc. Implementation is a separate dispatch after
-this design is approved (independent review PASS + 24h fast path,
-product-prd skill).
+`docs/chat-display-modes.md`). Status: implemented in the Stage 3 PR for
+#360 (pure collapse module + reducer, fourth picker mode with i18n ×5,
+SequenceRow + list wiring; slices 1–3 of §6). Slice 4 (release notes,
+close #360 with the shipped version) remains the release act. This doc
+stays the behavior spec; `docs/chat-display-modes.md` is the short
+current-state summary.
 
 Wireframes: `docs/wireframes/ultra-compact-360/` (f1, f2, f3a, f3b, f4, f5, f6, f7 — SVG source;
 descriptions in §5).
@@ -1089,7 +1091,7 @@ is synchronous over already-loaded rows.
 
 Approval per product-prd fast path: independent design review PASS on
 this doc + wireframes, posted to #360 with "building starts in 24h
-unless you object", 24h silence = approval. Den is never asked to read
-or approve this PRD. Next step after approval: build dispatch (slices
-in §6) as a separate lead claim on #360; this issue closes when the
-feature ships in a release, with the version named, mirroring #320.
+unless you object", 24h silence = approval (design PR #370 merged
+89ff15e). Implementation followed as the Stage 3 dispatch on #360;
+this issue closes when the feature ships in a release, with the version
+named, mirroring #320.

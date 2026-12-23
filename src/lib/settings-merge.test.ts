@@ -58,7 +58,7 @@ test("does not mutate the inputs", () => {
   assert.notEqual(merged.notifications, defaults.notifications)
 })
 
-// Chat display dual default (issue #320, AC6): the three load() branches.
+// Chat display dual default (issue #320, AC6; ultra #360 AC10): the three load() branches.
 // The store itself pulls in zustand/expo-secure-store, so the branch logic
 // lives in resolveChatDisplay and is tested here, like the merge above.
 
@@ -78,7 +78,7 @@ test("AC6b: stored settings without chatDisplayMode -> Full, hint armed, persist
 })
 
 test("AC6c: stored chatDisplayMode wins", () => {
-  for (const mode of ["full", "compact", "messages"] as const) {
+  for (const mode of ["full", "compact", "messages", "ultra"] as const) {
     const resolved = resolveChatDisplay({ chatDisplayMode: mode })
     assert.equal(resolved.chatDisplayMode, mode)
     assert.equal(resolved.persistNow, false)
