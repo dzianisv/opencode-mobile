@@ -61,7 +61,7 @@ test("adds the sentry block after sentry.gradle once, throws without anchor", ()
 test("keep rules appended once, created when file is empty", () => {
   const once = ensureKeepRules("")
   assert.match(once, /-keep class com\.swmansion\.reanimated\.\*\*/)
-  assert.match(once, /-keep class expo\.modules\.securestore\.\*\*/)
+  assert.match(once, /-keep class expo\.modules\.\*\* \{ \*; \}/)
   assert.equal(ensureKeepRules(once), once)
   const partial = ensureKeepRules("-keep class com.swmansion.reanimated.** { *; }\n")
   assert.match(partial, /turbomodule/)

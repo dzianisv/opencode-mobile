@@ -16,11 +16,10 @@
 
 # Add any project specific keep options here:
 
-# expo-secure-store ships no consumer rules; without this keep,
-# SecureStore.getItemAsync throws under R8 and the telemetry-consent
-# modal never shows (activation E2E 51391890400/51397546513).
-# expo-notifications ships its rule unwired; local-authentication
-# shares the reflection surface. Design: docs/android-release-optimization.md
--keep class expo.modules.securestore.** { *; }
--keep class expo.modules.notifications.** { *; }
--keep class expo.modules.localauthentication.** { *; }
+# Expo modules: R8 full mode removed
+# expo.modules.core.ModuleRegistryProvider (mapping file) and
+# SecureStore.getItemAsync throws under R8, so the telemetry-consent
+# modal never shows (activation E2E 51391890400/51397546513/
+# 51403806347; per-module keeps did not fix it).
+# Design: docs/android-release-optimization.md
+-keep class expo.modules.** { *; }

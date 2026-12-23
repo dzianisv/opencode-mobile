@@ -57,16 +57,15 @@ sentry {
 const KEEP_RULES = `# react-native-reanimated
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
-# expo-secure-store ships no consumer rules; without this keep,
-# SecureStore.getItemAsync throws under R8 and the telemetry-consent
-# modal never shows (activation E2E runs 51391890400/51397546513).
-# expo-notifications ships this rule in its android/proguard-rules.pro
-# but never wires it as consumerProguardFiles. local-authentication
-# (biometric gate, same reflection surface, no consumer rules) kept
-# with them; all three are design \u00a72 reflection-smoke paths.
--keep class expo.modules.securestore.** { *; }
--keep class expo.modules.notifications.** { *; }
--keep class expo.modules.localauthentication.** { *; }
+# Expo modules: consumer rules allow obfuscation, but R8 full mode
+# REMOVED expo.modules.core.ModuleRegistryProvider (mapping file,
+# PR #374 build) and SecureStore.getItemAsync throws under R8, so the
+# telemetry-consent modal never shows (activation E2E runs
+# 51391890400/51397546513/51403806347; per-module keeps for
+# securestore/notifications/localauthentication did not fix it).
+# Keeping expo.modules.** is the same pattern expo-notifications
+# ships for itself; app/RN/Sentry code stays obfuscated.
+-keep class expo.modules.** { *; }
 `
 
 function setProperties(properties) {
