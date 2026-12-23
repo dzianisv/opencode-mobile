@@ -91,10 +91,9 @@ name: Ultra Compact validation - issue 360 Stage 6
 # Expand: member chips (Messages Only semantics) + window Show more.
 - tapOn:
     id: "sequence-row"
-- extendedWaitUntil:
-    visible:
-      id: "sequence-row-header"
-    timeout: 15000
+# Expanded cell is taller than the viewport and the list stays anchored
+# at the newest edge: member chips + Show more are visible first, the
+# header is above the fold (run 51296151406 hierarchy/screenshot).
 - extendedWaitUntil:
     visible:
       id: "activity-chip"
@@ -119,13 +118,15 @@ name: Ultra Compact validation - issue 360 Stage 6
     element:
       id: "sequence-row-header"
     direction: UP
-    timeout: 15000
+    timeout: 60000
+- takeScreenshot: ultra360-S6b_completed_header
 - tapOn:
     id: "sequence-row-header"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "sequence-row"
-    timeout: 15000
+    direction: DOWN
+    timeout: 30000
 - assertNotVisible:
     id: "activity-chip"
 - takeScreenshot: ultra360-S7_completed_recollapsed
@@ -156,29 +157,30 @@ name: Ultra Compact validation - issue 360 Stage 6
     id: "sequence-row"
 - extendedWaitUntil:
     visible:
-      id: "sequence-row-header"
-    timeout: 15000
-- extendedWaitUntil:
-    visible:
       id: "activity-chip"
     timeout: 15000
+- takeScreenshot: ultra360-S9_live_expanded
+# Tail window: Show more sits above the mounted members, header above it.
 - scrollUntilVisible:
     element:
       id: "sequence-show-more-steps"
     direction: UP
-    timeout: 15000
-- takeScreenshot: ultra360-S9_live_expanded
+    timeout: 60000
+- assertVisible:
+    text: "Show more steps.*"
+- takeScreenshot: ultra360-S9b_live_show_more
 - scrollUntilVisible:
     element:
       id: "sequence-row-header"
-    direction: DOWN
-    timeout: 15000
+    direction: UP
+    timeout: 30000
 - tapOn:
     id: "sequence-row-header"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "sequence-row"
-    timeout: 15000
+    direction: DOWN
+    timeout: 30000
 - takeScreenshot: ultra360-S10_live_recollapsed
 - pressKey: Back
 # Error split: failed tool visible outside collapsed sequence rows.
