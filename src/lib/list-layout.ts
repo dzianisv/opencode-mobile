@@ -311,8 +311,94 @@ export function anchorOffsetDelta(
   nextTable: LayoutTable,
   anchorId: string,
 ): number | null {
-  const prevIndex = prevIds.indexOf(anchorId)
-  const nextIndex = nextIds.indexOf(anchorId)
+  return anchorReferenceDelta(
+    prevIds,
+    prevTable,
+    nextIds,
+    nextTable,
+    { rowKey: anchorId, withinRow: 0 },
+    { rowKey: anchorId, withinRow: 0 },
+  )
+}
+
+/**
+ * Anchor reference point for compensation across a row-identity change
+ * (#360 AC8): the previous and next snapshots may key the anchored
+ * member's row differently (msg:{id} <-> seq:{oldestId} on a mode
+ * switch, seq key migration on paging prepend / split / merge), so a
+ * single-key lookup in both tables is null exactly when compensation
+ * matters. Each side carries its own row key plus `withinRow`: the
+ * reference point's distance from the row's newest-edge side in the
+ * inverted list (row top edge = row length; a mounted member's top
+ * edge = row length - its intra-cell top offset). The delta is how far
+ * that reference point moved; shifting the scroll offset by it keeps
+ * the point stationary. Null when either row is absent from its
+ * snapshot, so the caller re-anchors instead of jumping.
+ */
+export interface AnchorReference {
+  rowKey: string
+  withinRow: number
+}
+
+export function anchorReferenceDelta(
+  prevIds: readonly string[],
+  prevTable: LayoutTable,
+  nextIds: readonly string[],
+  nextTable: LayoutTable,
+  prevRef: AnchorReference,
+  nextRef: AnchorReference,
+): number | null {
+  const prevIndex = prevIds.indexOf(prevRef.rowKey)
+  const nextIndex = nextIds.indexOf(nextRef.rowKey)
   if (prevIndex < 0 || nextIndex < 0) return null
-  return nextTable.offsets[nextIndex] - prevTable.offsets[prevIndex]
+  return (
+    nextTable.offsets[nextIndex] + nextRef.withinRow -
+    (prevTable.offsets[prevIndex] + prevRef.withinRow)
+  )
+}
+
+/**
+ * Reference point within a row, from the row's newest-edge side (AC8):
+ * a mounted member's top edge (`rowLength - intraTop`), else the row's
+ * top edge (`rowLength`) when the member is not mounted on that side
+ * (collapsed sequence, plain bubble, slid out, not yet staged).
+ */
+export function anchorWithinRow(rowLength: number, intraTop: number | null): number {
+  return intraTop === null ? rowLength : rowLength - intraTop
+}
+
+/** One side of an anchor compensation: the anchored member's row. */
+export interface AnchorSide {
+  rowKey: string
+  kind: "message" | "sequence"
+  rowLength: number
+  /** Member's intra-cell top offset; null when not mounted on this side. */
+  intraTop: number | null
+}
+
+/**
+ * Build the prev/next reference pair the screen feeds
+ * `anchorReferenceDelta` (#360 AC8). Whenever either side's row is a
+ * sequence, both sides carry their within-row reference — including
+ * same-key rebuilds where only the sequence length moved (staging
+ * settle adding members below the anchored member, live append below
+ * the anchor, show-more appearing below, estimate -> measured swap,
+ * collapsed subline appearing): key and intra-cell top are unchanged
+ * there, but the reference point moved by exactly the length change,
+ * so gating the within-row term on a key/intra/nullness transition
+ * drifts the member by the full growth. Plain -> plain keeps
+ * `withinRow: 0` on both sides, the shipped #262 row-offset delta
+ * (streaming growth of the anchored bubble itself must not shift
+ * the reader).
+ */
+export function anchorReferencePair(
+  prev: AnchorSide,
+  next: AnchorSide,
+): { prev: AnchorReference; next: AnchorReference } {
+  const sequenceInvolved = prev.kind === "sequence" || next.kind === "sequence"
+  const ref = (side: AnchorSide): AnchorReference => ({
+    rowKey: side.rowKey,
+    withinRow: sequenceInvolved ? anchorWithinRow(side.rowLength, side.intraTop) : 0,
+  })
+  return { prev: ref(prev), next: ref(next) }
 }

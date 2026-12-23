@@ -35,6 +35,10 @@
           "messages": {
             "label": "Только сообщения",
             "description": "Только сообщения; активность за одной плашкой"
+          },
+          "ultra": {
+            "label": "Ультракомпактный",
+            "description": "Ваши сообщения и ответы; пустые шаги одной строкой"
           }
         }
       }
@@ -504,6 +508,55 @@
       "working": "Работаю…",
       "showMore": "Показать ещё",
       "showMoreTools": "Показать ещё вызовы инструментов (осталось {{count}})"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} шагов",
+      "steps_one": "{{formattedCount}} шаг",
+      "steps_two": "{{formattedCount}} шага",
+      "steps_few": "{{formattedCount}} шага",
+      "steps_many": "{{formattedCount}} шагов",
+      "steps_other": "{{formattedCount}} шагов",
+      "actions_zero": "{{formattedCount}} действий",
+      "actions_one": "{{formattedCount}} действие",
+      "actions_two": "{{formattedCount}} действия",
+      "actions_few": "{{formattedCount}} действия",
+      "actions_many": "{{formattedCount}} действий",
+      "actions_other": "{{formattedCount}} действий",
+      "actionsSoFar_zero": "{{formattedCount}} действий пока",
+      "actionsSoFar_one": "{{formattedCount}} действие пока",
+      "actionsSoFar_two": "{{formattedCount}} действия пока",
+      "actionsSoFar_few": "{{formattedCount}} действия пока",
+      "actionsSoFar_many": "{{formattedCount}} действий пока",
+      "actionsSoFar_other": "{{formattedCount}} действий пока",
+      "stepsSoFar_zero": "{{formattedCount}} шагов пока",
+      "stepsSoFar_one": "{{formattedCount}} шаг пока",
+      "stepsSoFar_two": "{{formattedCount}} шага пока",
+      "stepsSoFar_few": "{{formattedCount}} шага пока",
+      "stepsSoFar_many": "{{formattedCount}} шагов пока",
+      "stepsSoFar_other": "{{formattedCount}} шагов пока",
+      "showMoreSteps_zero": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "showMoreSteps_one": "Показать ещё шаги (остался ещё {{formattedCount}} шаг)",
+      "showMoreSteps_two": "Показать ещё шаги (осталось ещё {{formattedCount}} шага)",
+      "showMoreSteps_few": "Показать ещё шаги (осталось ещё {{formattedCount}} шага)",
+      "showMoreSteps_many": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "showMoreSteps_other": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "a11yShowMore_zero": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "a11yShowMore_one": "Показать ещё шаги, остался ещё {{formattedCount}} шаг",
+      "a11yShowMore_two": "Показать ещё шаги, осталось ещё {{formattedCount}} шага",
+      "a11yShowMore_few": "Показать ещё шаги, осталось ещё {{formattedCount}} шага",
+      "a11yShowMore_many": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "a11yShowMore_other": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "noActions": "нет действий",
+      "a11yCollapsed": "свёрнуто",
+      "a11yExpanded": "развёрнуто",
+      "a11yWorking": "Работаю",
+      "a11yJoin": ", ",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
     },
     "sessionInfo": {
       "noUsageData": "Данных об использовании пока нет",

@@ -24,9 +24,9 @@ export function mergeStoredSettings<T extends { notifications: Record<string, bo
   }
 }
 
-export type ChatDisplayMode = "full" | "compact" | "messages"
+export type ChatDisplayMode = "full" | "compact" | "messages" | "ultra"
 
-const CHAT_DISPLAY_MODES: readonly ChatDisplayMode[] = ["full", "compact", "messages"]
+const CHAT_DISPLAY_MODES: readonly ChatDisplayMode[] = ["full", "compact", "messages", "ultra"]
 
 export interface ChatDisplayResolution {
   chatDisplayMode: ChatDisplayMode
