@@ -1,5 +1,6 @@
 import { View, Text, Image, TouchableOpacity, StyleSheet, ScrollView } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 export interface Attachment {
   uri: string
@@ -30,7 +31,7 @@ export function ImageAttachments({ attachments, isDark, onRemove }: Props) {
             </TouchableOpacity>
             {att.filename && (
               <Text style={[s.label, isDark && s.labelDark]} numberOfLines={1}>
-                {att.filename}
+                {boundForDisplay(att.filename, 500)}
               </Text>
             )}
           </View>

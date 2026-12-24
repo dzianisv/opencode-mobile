@@ -1,0 +1,8 @@
+v0.4.29 — Crash fix, landscape, Japanese
+
+• Fixed a crash that could hit long chats while a reply was streaming and you scrolled or jumped between messages.
+• Replies now stream in smoothly, word by word.
+• Landscape mode works across the app.
+• Japanese language added (Settings → Language).
+• Long chats load older messages on demand instead of all at once.
+• Sessions and messages deleted on the server now disappear right away.

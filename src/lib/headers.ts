@@ -1,6 +1,6 @@
 // Pure request-header construction for the opencode client.
 // Extracted from sdk.ts so the auth + directory-encoding rules are unit-testable
-// without pulling in expo/fetch (which has no resolver outside Metro).
+// without pulling in sdk.ts (which wires the RN transport).
 //
 // Relies only on `btoa`, which is available in both Hermes (RN) and Node >= 16.
 
@@ -16,13 +16,18 @@ export interface HeaderConfig {
 // credentials are UTF-8 before being base64-encoded). ASCII input is
 // byte-identical to plain `btoa` since encodeURIComponent/unescape
 // round-trip it unchanged.
-function toBase64Utf8(str: string): string {
+//
+// Exported so other auth-header builders reuse it instead of hand-rolling
+// `btoa` (see probeConnection in diagnostics.ts, issue #304).
+export function toBase64Utf8(str: string): string {
   return btoa(unescape(encodeURIComponent(str)))
 }
 
 export function buildRequestHeaders(config: HeaderConfig): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "Bypass-Tunnel-Reminder": "true",
+    "ngrok-skip-browser-warning": "true",
   }
 
   if (config.directory) {

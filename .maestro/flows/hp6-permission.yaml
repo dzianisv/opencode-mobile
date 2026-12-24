@@ -1,0 +1,40 @@
+appId: cc.agentlabs.opencode
+name: HP6 - oversize permission event + 5MiB permission list reconcile
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Perm Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Perm Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+# The permission.asked frame carries a 5 MiB metadata blob (oversize
+# drop); the prompt must still arrive via the resync permission list.
+- extendedWaitUntil:
+    visible:
+      text: "Permission Required"
+    timeout: 120000
+- takeScreenshot: hp6-permission-prompt
+- tapOn:
+    text: "Allow"
+- extendedWaitUntil:
+    notVisible:
+      text: "Permission Required"
+    timeout: 60000
+- assertVisible:
+    id: "chat-message-input"
+- back

@@ -1,0 +1,225 @@
+name: Math E2E + Bundle Gate (issue 361)
+
+# Acceptance 3 + 4 for LaTeX math (docs/latex-math.md):
+# - emulator job: Maestro math-361 flow against the --seed-math mock
+#   (display a11y labels, source fallback, currency literal, copy/paste,
+#   recycle scroll, fontScale 2.0 + dark second pass, screenshots).
+# - bundle job: same-run before/after AAB + Hermes JS bundle sizes
+#   (PR head vs base), gated at AAB delta <= 1.0 MB, JS delta <= 2.5 MB.
+#   The build also proves Metro resolution of the pinned @mathjax/src
+#   require paths (and whether a #default-font alias is needed).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/components/markdown/**"
+      - "src/lib/math-segments.ts"
+      - "src/lib/text-bounds.ts"
+      - ".maestro/flows/math-361.yaml"
+      - "tests/fixtures/mock-opencode-server.ts"
+      - "scripts/run-e2e-flows.sh"
+      - "package.json"
+      - "package-lock.json"
+      - "metro.config.js"
+      - ".github/workflows/math-361-e2e.yml"
+  workflow_dispatch: {}
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        side: [head, base]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.side == 'base' && github.event.pull_request.base.sha || github.sha }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Purge stale generated sources
+        run: rm -rf android/app/build/generated android/build/generated android/app/build/intermediates
+
+      - name: Install dependencies & build AAB
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          npm install --legacy-peer-deps
+          npx expo prebuild --platform android --no-install
+          keytool -genkey -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cd android && ./gradlew bundleRelease
+
+      - name: Measure AAB and JS bundle sizes
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          AAB_SIZE=$(stat -c%s "$AAB")
+          JS_SIZE=$(unzip -l "$AAB" base/assets/index.android.bundle | awk 'NR==4 {print $1}')
+          echo "side=${{ matrix.side }} aab=$AAB_SIZE js=$JS_SIZE"
+          mkdir -p bundle-sizes
+          printf '{"side":"%s","aab":%s,"js":%s}\n' "${{ matrix.side }}" "$AAB_SIZE" "$JS_SIZE" > bundle-sizes/${{ matrix.side }}.json
+          cat bundle-sizes/${{ matrix.side }}.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-sizes-${{ matrix.side }}
+          path: bundle-sizes/${{ matrix.side }}.json
+
+  bundle-gate:
+    runs-on: ubuntu-latest
+    needs: bundle
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bundle-sizes-*
+          merge-multiple: true
+          path: bundle-sizes
+      - name: Enforce bundle gates (AAB <= 1.0 MB, JS <= 2.5 MB delta)
+        run: |
+          cat bundle-sizes/head.json bundle-sizes/base.json
+          node -e '
+            const fs = require("fs");
+            const head = JSON.parse(fs.readFileSync("bundle-sizes/head.json", "utf8"));
+            const base = JSON.parse(fs.readFileSync("bundle-sizes/base.json", "utf8"));
+            const aabDelta = head.aab - base.aab;
+            const jsDelta = head.js - base.js;
+            console.log(`AAB: base=${base.aab} head=${head.aab} delta=${aabDelta} (gate <= 1000000)`);
+            console.log(`JS bundle: base=${base.js} head=${head.js} delta=${jsDelta} (gate <= 2500000)`);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              `## Math bundle measurement (#361)\n\n| artifact | base | head | delta | gate |\n|---|---|---|---|---|\n| AAB | ${base.aab} | ${head.aab} | ${aabDelta} | <= 1000000 |\n| JS (Hermes) | ${base.js} | ${head.js} | ${jsDelta} | <= 2500000 |\n`);
+            if (aabDelta > 1000000 || jsDelta > 2500000) {
+              console.error("Bundle gate exceeded: trim packages or stop and re-decide (docs/latex-math.md).");
+              process.exit(1);
+            }
+          '
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Add emulator to PATH
+        run: echo "$ANDROID_HOME/emulator" >> $GITHUB_PATH
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Purge stale generated sources
+        run: rm -rf android/app/build/generated android/build/generated android/app/build/intermediates
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies & build APK
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          npm install --legacy-peer-deps
+          npx expo prebuild --platform android --no-install
+          keytool -genkey -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cd android && ./gradlew assembleRelease
+
+      - name: Start mock opencode servers
+        run: |
+          set -x
+          mkdir -p artifacts/screenshots
+          nohup node tests/fixtures/mock-opencode-server.ts --port 4096 > /tmp/mock-4096.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf --connect-timeout 1 -m 3 "http://127.0.0.1:4096/global/health" > /dev/null 2>&1; then
+              echo "mock server on 4096 responded"
+              break
+            fi
+            if [ "$i" = "30" ]; then
+              echo "::error::mock server on port 4096 did not come up in 30s"
+              cat /tmp/mock-4096.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: Run math E2E flow on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: MATH_ONLY=1 bash scripts/run-e2e-flows.sh
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: math-361-screenshots-${{ github.run_number }}
+          path: artifacts/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Package maestro debug + logcat
+        if: always()
+        run: |
+          if [ -d artifacts/diag ]; then
+            tar -C artifacts -czf artifacts/math-361-debug.tar.gz diag
+          fi
+
+      - name: Upload maestro debug + logcat
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: math-361-debug-${{ github.run_number }}
+          path: artifacts/math-361-debug.tar.gz
+          if-no-files-found: warn

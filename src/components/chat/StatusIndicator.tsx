@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { useTranslation } from "react-i18next"
 import { useEvents } from "../../stores/events"
 import { useSessions } from "../../stores/sessions"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface Props {
   sessionID: string
@@ -27,7 +28,12 @@ export function StatusIndicator({ sessionID, isDark }: Props) {
   return (
     <View style={[s.bar, isDark && s.barDark]}>
       <ActivityIndicator size="small" color="#8b5cf6" />
-      <Text style={[s.text, isDark && s.textDark]}>{label}</Text>
+      {/* Bounded display input (issue #335): SSE status text is
+          server-controlled; the bar shows at most two lines of a capped
+          string so its measure stays bounded. */}
+      <Text style={[s.text, isDark && s.textDark]} numberOfLines={2}>
+        {boundForDisplay(label, 500)}
+      </Text>
     </View>
   )
 }
@@ -44,6 +50,6 @@ const s = StyleSheet.create({
     borderTopColor: "#e5e5e5",
   },
   barDark: { backgroundColor: "#1a1a2e", borderTopColor: "#2a2a2a" },
-  text: { fontSize: 13, color: "#6d28d9", fontWeight: "500" },
+  text: { fontSize: 13, color: "#6d28d9", fontWeight: "500", flex: 1 },
   textDark: { color: "#a78bfa" },
 })

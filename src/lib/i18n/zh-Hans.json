@@ -6,14 +6,42 @@
     "delete": "删除",
     "retry": "重试",
     "save": "保存",
+    "close": "关闭",
     "shareReport": "分享报告"
   },
   "settings": {
     "sections": {
+      "chat": "聊天",
       "security": "安全",
       "notifications": "通知",
+      "display": "显示",
       "privacy": "隐私",
       "about": "关于"
+    },
+    "chat": {
+      "display": {
+        "label": "聊天显示",
+        "description": "工具活动在会话中的显示方式",
+        "footer": "适用于所有会话。会话数据不会被修改——仅改变显示。",
+        "modes": {
+          "full": {
+            "label": "完整活动",
+            "description": "每个工具调用单独一张卡片，与现在相同"
+          },
+          "compact": {
+            "label": "紧凑",
+            "description": "工具调用折叠为一行，可展开"
+          },
+          "messages": {
+            "label": "仅消息",
+            "description": "只显示消息，活动收在一条小标签后"
+          },
+          "ultra": {
+            "label": "超紧凑",
+            "description": "你的消息和回答；空步骤合并为一行"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -32,6 +60,12 @@
     },
     "notifications": {
       "disabledNotice": "通知已在系统层面关闭。请在系统设置中启用通知以接收提醒。"
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "消息时间戳",
+        "description": "显示每条消息发送的日期和时间"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -59,7 +93,10 @@
       "title": "选择语言",
       "system": "跟随系统",
       "en": "English",
-      "zhHans": "简体中文"
+      "zhHans": "简体中文",
+      "ru": "俄语",
+      "ja": "日语",
+      "ar": "阿拉伯语"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -79,9 +116,35 @@
     },
     "banners": {
       "reconnecting": "正在重新连接…（第 {{attempt}} 次尝试）",
+      "lastError": "上次错误：{{error}}",
       "connected": "已连接 ✓",
       "reverted": "消息已撤回 — 重新发送以确认",
-      "undo": "撤销"
+      "undo": "撤销",
+      "dismiss": "忽略",
+      "errorNextAction": "请检查服务器连接，然后重新发送。"
+    },
+    "displayHint": {
+      "message": "新功能：聊天显示模式——工具活动现在可以折叠为一行，长任务更易读。在您切换之前，当前视图保持“完整”。",
+      "tryCompact": "试用紧凑模式",
+      "keepFull": "保持完整"
+    },
+    "nav": {
+      "previous": "上一条",
+      "next": "下一条",
+      "latest": "最新",
+      "previousLabel": "上一条消息",
+      "nextLabel": "下一条消息",
+      "latestLabel": "最新消息",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "第 {{current}} 条，共 {{total}} 条"
+    },
+    "sheet": {
+      "thinking": "思考过程",
+      "tool": "工具",
+      "input": "输入",
+      "result": "结果",
+      "error": "错误",
+      "file": "文件"
     },
     "empty": {
       "title": "开始一段对话",
@@ -95,7 +158,11 @@
     },
     "actions": {
       "editMessage": "编辑消息",
-      "replace": "替换"
+      "replace": "替换",
+      "selectText": "选择文本",
+      "copyAll": "复制全部",
+      "copy": "复制",
+      "copied": "已复制"
     },
     "alerts": {
       "messageActionsTitle": "消息操作",
@@ -123,7 +190,21 @@
       "imageFailedMessage": "一张或多张图片无法处理。请尝试其他照片。",
       "speechErrorTitle": "语音输入失败",
       "speechErrorMessage": "无法使用语音输入。请检查麦克风权限后重试。"
-    }
+    },
+    "partTruncated": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partTruncatedCopy": "已截断 — 原始大小 {{size}}。此内容中间部分未加载。",
+    "partStub": "未加载 — 原始大小 {{size}}。",
+    "loadFull": "加载全部",
+    "loadPart": "加载此部分",
+    "imageTooLarge": "图片太大，无法显示 ({{size}})",
+    "historyLimitServer": "无法加载更早的历史记录 — 服务器窗口太大。",
+    "historyLimitRows": "为保持应用响应流畅，更早的历史记录已被裁剪。",
+    "revertTooLarge": "此消息太大，无法编辑 — 它未完全加载。",
+    "showMore": "显示更多",
+    "toolOutputTruncated": "输出已截断 — 原始大小 {{size}}。",
+    "partsDropped": "此消息有 {{count}} 个部分未加载。",
+    "couldntLoadPart": "无法加载此部分。它可能已不可用。",
+    "sheetTruncated": "已截断 — 此消息的其余部分未加载。"
   },
   "connection": {
     "shared": {
@@ -251,7 +332,6 @@
       "hoursAgo": "{{count}} 小时前",
       "daysAgo": "{{count}} 天前"
     },
-    "filesCount": "{{count}} 个文件",
     "actions": {
       "rename": "重命名"
     },
@@ -285,7 +365,8 @@
       "browseFoldersHint": "浏览服务器的文件系统",
       "enterPathLabel": "手动输入路径",
       "createInButton": "在 {{dir}} 中创建",
-      "createSessionButton": "创建会话"
+      "createSessionButton": "创建会话",
+      "chooseDifferentDirectory": "选择其他目录"
     },
     "renameModal": {
       "title": "重命名会话"
@@ -408,11 +489,80 @@
       "patternOnly": "模式：{{pattern}}",
       "patternWithPath": "模式：{{pattern}}，路径：{{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 个操作",
+      "actions": "{{count}} 个操作",
+      "actionsSoFar": "已完成 {{count}} 个操作",
+      "editOne": "1 次编辑",
+      "edits": "{{count}} 次编辑",
+      "commandOne": "1 条命令",
+      "commands": "{{count}} 条命令",
+      "readOne": "1 次读取",
+      "reads": "{{count}} 次读取",
+      "thinking": "思考",
+      "failed": "{{count}} 个失败",
+      "moreFailures": "另有 {{count}} 个",
+      "failureExit": "{{title}} — 退出码 {{code}}",
+      "failedTitle": "{{title}} 失败",
+      "tapToExpand": "点按展开",
+      "working": "正在工作…",
+      "showMore": "显示更多",
+      "showMoreTools": "显示更多工具调用（还有 {{count}} 个）"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} 个步骤",
+      "steps_one": "{{formattedCount}} 个步骤",
+      "steps_two": "{{formattedCount}} 个步骤",
+      "steps_few": "{{formattedCount}} 个步骤",
+      "steps_many": "{{formattedCount}} 个步骤",
+      "steps_other": "{{formattedCount}} 个步骤",
+      "actions_zero": "{{formattedCount}} 个操作",
+      "actions_one": "{{formattedCount}} 个操作",
+      "actions_two": "{{formattedCount}} 个操作",
+      "actions_few": "{{formattedCount}} 个操作",
+      "actions_many": "{{formattedCount}} 个操作",
+      "actions_other": "{{formattedCount}} 个操作",
+      "actionsSoFar_zero": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_one": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_two": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_few": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_many": "已完成 {{formattedCount}} 个操作",
+      "actionsSoFar_other": "已完成 {{formattedCount}} 个操作",
+      "stepsSoFar_zero": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_one": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_two": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_few": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_many": "已完成 {{formattedCount}} 个步骤",
+      "stepsSoFar_other": "已完成 {{formattedCount}} 个步骤",
+      "showMoreSteps_zero": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_one": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_two": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_few": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_many": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "showMoreSteps_other": "显示更多步骤（还有 {{formattedCount}} 个）",
+      "a11yShowMore_zero": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_one": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_two": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_few": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_many": "显示更多步骤，还有 {{formattedCount}} 个",
+      "a11yShowMore_other": "显示更多步骤，还有 {{formattedCount}} 个",
+      "noActions": "无操作",
+      "a11yCollapsed": "已折叠",
+      "a11yExpanded": "已展开",
+      "a11yWorking": "正在工作",
+      "a11yJoin": "，",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
+    },
     "sessionInfo": {
       "noUsageData": "暂无使用数据",
       "loading": "加载中...",
-      "loadAllMessages": "加载全部消息",
-      "jumpToBeginning": "跳转到开头",
+      "loadOlderMessages": "加载更早的消息",
+      "jumpToBeginning": "跳转到最早加载的消息",
       "pills": {
         "in": "输入",
         "out": "输出",
@@ -434,6 +584,17 @@
         "hoursAgo": "{{count}} 小时前",
         "daysAgo": "{{count}} 天前"
       }
+    },
+    "subagents": {
+      "title": "子代理",
+      "running": "运行中",
+      "done": "已完成",
+      "idle": "空闲",
+      "failed": "失败",
+      "none": "暂无子代理",
+      "loadError": "无法加载子代理",
+      "retry": "重试",
+      "summary": "{{count}} 个子代理 · {{detail}}"
     }
   },
   "demo": {
@@ -450,6 +611,10 @@
     "body": "版本 {{version}} 已发布，你当前使用的是 {{current}}。",
     "action": "去获取",
     "dismiss": "暂不",
-    "upToDate": "已是最新"
+    "upToDate": "已是最新",
+    "playAvailable": "新版本正在分阶段推出",
+    "playBody": "版本 {{version}} 正在分阶段推出。当推送到达你的账号时，Play 会提供更新。你当前使用的是 {{current}}。",
+    "playAction": "查看 Play",
+    "playRollingOut": "分阶段推出中"
   }
 }

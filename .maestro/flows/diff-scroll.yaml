@@ -1,40 +1,61 @@
 appId: cc.agentlabs.opencode
-name: "DiffView + CodeBlock horizontal scroll - wide diff/code line reachable by swipe (closes #21)"
+name: "DiffView + CodeBlock wrap + bounded large content + mount-batch windows (issues #21, #335, #345)"
 ---
 # GitHub issue #21 ("QA: verify DiffView + CodeBlock horizontal-scroll
-# on-device with a populated diff"). Two rendering fixes shipped earlier were
-# code-audited but never verified with real, wide content on a real
-# (emulated) device:
-#   - src/components/chat/DiffView.tsx: diff lines render inside a horizontal
-#     ScrollView (previously truncated with numberOfLines={1}).
-#   - src/components/markdown/CodeBlock.tsx: code renders inside a horizontal
-#     ScrollView (previously long lines wrapped/mangled).
+# on-device with a populated diff") and issue #335 (ANR in ReactTextView
+# measure — unbounded text layout). The rendering design changed since this
+# flow was written, and the flow is re-baselined to it:
+#   - Wide lines WRAP inside their block (src/lib/scroll-config.ts); there
+#     is no horizontal ScrollView and no code-block-scroll / diff-view-scroll
+#     testID anymore. Current testIDs: code-block-body (CodeBlock),
+#     code-block-expand (CodeBlock, past the initial line window),
+#     diff-view (DiffView).
+#   - Per-Text measure is bounded (src/lib/text-bounds.ts, #335): long
+#     paragraphs/lines split into bounded Texts, and a code block mounts
+#     its first 100 lines plus a "Show more (N more)" expand
+#     affordance.
+#   - Mount-batch view count is bounded (#345): blocks window by a
+#     300-view budget, tables by a 160-cell budget, lists by 30 items, and
+#     every expand tap mounts ONE more bounded window — never the whole
+#     rest in one batch. Message 0 (oldest, the #345 fixture) carries 300
+#     paragraphs + a 100-row table + a 100-item list whose tail markers
+#     mount only after the expand taps; it is asserted last so the
+#     message-1/message-2 navigation above is unchanged.
 #
 # The CI job starts `node tests/fixtures/mock-opencode-server.ts --port 4100
 # --seed-diff` on the runner host BEFORE this flow runs. --seed-diff
 # pre-populates ONE session (id "seed-diff", directory /mock/project — the
-# default connection's directory) whose single assistant message already
-# contains:
-#   - a completed `edit` tool part with a wide "add" diff line (renders via
-#     ToolCallCard -> EditDetail -> DiffView once the card is expanded)
-#   - a text part with a wide fenced code block (renders via Markdown ->
-#     CodeBlock)
-# Both wide lines are ~220 filler characters (no spaces, so they can't
-# word-wrap) followed by a distinct marker token. This is loaded via GET
-# /session/seed-diff/message when the session is opened (selectSession),
-# NOT delivered over SSE — issue #90 (a separate SSE-render bug) is being
-# fixed independently, and this flow must not depend on it landing first.
+# default connection's directory) with two assistant messages, loaded via
+# GET /session/seed-diff/message when the session is opened (selectSession),
+# NOT delivered over SSE:
+#   - Message 1: a completed `edit` tool part with a wide "add" diff line
+#     (ToolCallCard -> EditDetail -> DiffView once expanded) and a text part
+#     with a wide fenced code block (Markdown -> CodeBlock). Both wide
+#     lines are ~220 filler characters followed by a marker token; wrapped
+#     rendering keeps the markers visible with no swipe.
+#   - Message 2 (the #335 fixture): a ~2,300-char paragraph ending in
+#     ZZZ_LARGE_PARA_END_ZZZ, then a fenced block of 2,000 lines: line 105
+#     carries ZZZ_LARGE_MID_ZZZ, line 120 is a single ~4,100-char line
+#     ending in ZZZ_LARGE_LONG_LINE_END_ZZZ, and line 2,000 carries
+#     ZZZ_LARGE_TAIL_ZZZ. All three markers are ABSENT before any expand
+#     tap (initial window mounts 100 lines); ONE tap mounts the next
+#     100-line window (mid + long-line PRESENT, tail still ABSENT — the
+#     #345 incremental contract); 18 more taps reach the tail.
+#     scripts/run-e2e-flows.sh greps logcat for ANR/crash strings after
+#     this flow — mounting the fixture must not block the main thread
+#     into an ANR.
 #
-# Caveat for whoever debugs a flake here: assertVisible/assertNotVisible on
-# a substring deep inside ONE very wide, unwrapped Text node is coarser than
-# it looks — Maestro (like most accessibility-tree-based mobile test
-# frameworks) determines visibility per ELEMENT, not per glyph, and there are
-# open Maestro issues about partially-visible elements being reported as
-# fully visible (mobile-dev-inc/maestro #1275, #2411). The filler is made
-# very wide (~220 chars, comfortably wider than any emulator screen at this
-# monospace font size) specifically to keep the marker's actual rendered
-# position off past the right edge at rest. Screenshots are taken at every
-# step so a flake here can be diagnosed visually, not just from the
+# Navigation: the message list is inverted and opens on the newest message
+# (message 2), and message 2's bounded window is many viewports tall on
+# this 320px-wide emulator, so the flow jumps between messages with the
+# session screen's own nav-previous / nav-latest buttons instead of
+# scrolling the whole distance, and scrolls only within a message.
+#
+# Selector semantics: Maestro text selectors are regexes that must match
+# the WHOLE element text, so every substring assertion below wraps its
+# marker in .*...*. Chunked Texts carry at most 2,000 chars, so a marker
+# pattern matches the chunk that contains it. Screenshots are taken at
+# every step so a flake here can be diagnosed visually, not just from the
 # assertion's pass/fail.
 
 - launchApp:
@@ -77,52 +98,300 @@ name: "DiffView + CodeBlock horizontal scroll - wide diff/code line reachable by
     timeout: 15000
 
 # History loaded via GET /session/seed-diff/message (not SSE) must already
-# render both the tool card and the markdown code block.
-- assertVisible:
-    text: "Edit wide_diff_target.ts"
-# Diagnostic screenshot (issue #104): the tool-card title above renders via
-# plain Text, while the paragraph below renders via react-native-marked's
-# nested FlatList inside this screen's own *inverted* FlatList. If this ever
-# regresses again, check whether this frame shows blank space between the
-# message header and the tool card (nested-FlatList-in-inverted-list content
-# not laying out) vs. genuinely missing/incorrect text.
-- takeScreenshot: diffscroll-S1b_before_markdown_text_check
+# render both the tool card and the markdown code block. The session opens
+# on message 2 (newest); jump to message 1 with the nav-previous button.
+# The nav strip only renders once the list is scrolled away from the
+# bottom (showScrollButton), so scroll up until it appears first.
+# Message 1 is asserted BEFORE the large block is expanded.
+- scrollUntilVisible:
+    element:
+      id: "nav-previous"
+    direction: UP
+    timeout: 60000
+    speed: 80
+- tapOn:
+    id: "nav-previous"
 - extendedWaitUntil:
     visible:
-      text: "Here is a wide code sample"
+      text: ".*Here is a wide code sample.*"
     timeout: 20000
+# Diagnostic screenshot (issue #104): the tool-card title renders via plain
+# Text, while the paragraph renders via react-native-marked inside this
+# screen's own *inverted* FlatList. If this ever regresses again, check
+# whether this frame shows blank space between the message header and the
+# tool card (nested-FlatList-in-inverted-list content not laying out) vs.
+# genuinely missing/incorrect text.
 - takeScreenshot: diffscroll-S2_history_loaded
 
-# --- CodeBlock: the wide fenced code block is already expanded (no tap
-# needed — Markdown renders it immediately, unlike the collapsible tool card).
+# --- CodeBlock (message 1): the wide line wraps inside the block, so its
+# marker is visible with no swipe and no horizontal container.
 - assertVisible:
-    id: "code-block-scroll"
-- assertNotVisible:
-    text: "ZZZ_CODE_SCROLL_TARGET_ZZZ"
-- takeScreenshot: diffscroll-S3_codeblock_marker_offscreen
-- swipe:
-    from:
-      id: "code-block-scroll"
-    direction: LEFT
-- assertVisible:
-    text: "ZZZ_CODE_SCROLL_TARGET_ZZZ"
-- takeScreenshot: diffscroll-S4_codeblock_marker_revealed
+    id: "code-block-body"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_CODE_SCROLL_TARGET_ZZZ.*"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: diffscroll-S3_codeblock_marker_wrapped
 
 # --- DiffView: lives inside the collapsible tool card's detail section, so
-# expand it first.
+# expand it first. The wide diff line wraps inside its row; its marker is
+# visible with no swipe.
+# centerElement matters here: without it the title can stop at the bottom
+# edge, underneath the nav strip / composer overlay, where Maestro still
+# reports it visible (its bounds are on-screen) but a tap lands on the
+# overlay instead of the card and nothing expands.
+- scrollUntilVisible:
+    element:
+      text: "Edit wide_diff_target.ts"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
 - tapOn:
     text: "Edit wide_diff_target.ts"
+    retryTapIfNoChange: true
+- takeScreenshot: diffscroll-S4a_after_tool_tap
+# Expanding the card grows the row and shifts the inverted list, so the
+# detail (file path + DiffView) lands below the fold: scroll to it instead
+# of asserting in place. The file-path pattern is anchored to the full
+# path so it cannot match the card title ("Edit wide_diff_target.ts").
+- scrollUntilVisible:
+    element:
+      id: "diff-view"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      text: "src/wide_diff_target\\.ts"
+    direction: UP
+    timeout: 30000
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_DIFF_SCROLL_TARGET_ZZZ.*"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- takeScreenshot: diffscroll-S4_diffview_marker_wrapped
+
+# --- Large content (message 2, issue #335): bounded initial render, then
+# expand mounts the rest. Jump back to message 2 with nav-latest, which
+# lands at the END of the message (the expand affordance is already on
+# screen there); the paragraph sits above the code block, so it is
+# asserted scrolling UP, then the flow returns DOWN to expand.
+- extendedWaitUntil:
+    visible:
+      id: "nav-latest"
+    timeout: 15000
+- tapOn:
+    id: "nav-latest"
+# centerElement: the expand button must not stop underneath the composer
+# overlay, or the tap below lands on the composer.
+- scrollUntilVisible:
+    element:
+      id: "code-block-expand"
+    direction: DOWN
+    timeout: 60000
+    speed: 80
+    centerElement: true
 - assertVisible:
-    text: "src/wide_diff_target.ts"
-- assertVisible:
-    id: "diff-view-scroll"
+    text: "Show more .*"
 - assertNotVisible:
-    text: "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
-- takeScreenshot: diffscroll-S5_diffview_marker_offscreen
-- swipe:
-    from:
-      id: "diff-view-scroll"
-    direction: LEFT
+    text: ".*ZZZ_LARGE_MID_ZZZ.*"
+- assertNotVisible:
+    text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
+- takeScreenshot: diffscroll-S5_large_bounded_initial
+
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_PARA_END_ZZZ.*"
+    direction: UP
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S6_large_paragraph_chunked
+
+# Incremental expand (#345): ONE tap mounts ONE more 100-line window
+# (lines 101-200), so the mid (105) and long-line (120) markers mount
+# while the tail (2,000) stays unmounted and the expand affordance
+# remains. The pre-#345 behavior mounted all 1,900 remaining lines in
+# this single batch.
+- scrollUntilVisible:
+    element:
+      id: "code-block-expand"
+    direction: DOWN
+    timeout: 120000
+    speed: 80
+    centerElement: true
+- tapOn:
+    id: "code-block-expand"
+    retryTapIfNoChange: true
 - assertVisible:
-    text: "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
-- takeScreenshot: diffscroll-S6_diffview_marker_revealed
+    id: "code-block-expand"
+- assertNotVisible:
+    text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_MID_ZZZ.*"
+    direction: UP
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S7_large_mid_after_one_expand
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+    direction: DOWN
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- assertVisible:
+    text: ".*ZZZ_LARGE_LONG_LINE_END_ZZZ.*"
+- takeScreenshot: diffscroll-S8_large_long_line_chunked
+
+# 19 more taps mount windows 3-21 (rows 201-2,002; line 120 is 3 chunk-rows); the affordance then
+# disappears and the tail marker is present — every line reachable (#21),
+# no single batch larger than one window (#345).
+- repeat:
+    times: 19
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "code-block-expand"
+          direction: DOWN
+          timeout: 120000
+          speed: 80
+          centerElement: true
+      - tapOn:
+          id: "code-block-expand"
+          retryTapIfNoChange: true
+- assertNotVisible:
+    id: "code-block-expand"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LARGE_TAIL_ZZZ.*"
+    direction: DOWN
+    timeout: 180000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S9_large_tail_after_all_windows
+
+# --- Many-block message (message 0, oldest, issue #345): 300 paragraphs +
+# 100-row table + 100-item list. The initial mount is the first
+# 300-view window (~100 paragraphs); tail markers mount only after the
+# expand taps. Jump there with two nav-previous taps (message 2 -> 1 -> 0).
+- scrollUntilVisible:
+    element:
+      id: "nav-previous"
+    direction: UP
+    timeout: 60000
+    speed: 60
+- tapOn:
+    id: "nav-previous"
+- extendedWaitUntil:
+    visible:
+      text: ".*Here is a wide code sample.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "nav-previous"
+    direction: UP
+    timeout: 60000
+    speed: 60
+- tapOn:
+    id: "nav-previous"
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_BLOCKS_HEAD_ZZZ.*"
+    direction: DOWN
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- assertNotVisible:
+    text: ".*ZZZ_BLOCKS_TAIL_ZZZ.*"
+- assertNotVisible:
+    text: ".*ZZZ_TABLE_TAIL_ZZZ.*"
+- assertNotVisible:
+    text: ".*ZZZ_LIST_TAIL_ZZZ.*"
+- takeScreenshot: diffscroll-S10_blocks_bounded_initial
+
+# Four markdown windows (300 views each) reach the table and list blocks:
+# 300 paragraphs (~900 views) + table initial window + list initial
+# window fit inside 5 windows total.
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "markdown-show-more"
+          direction: DOWN
+          timeout: 120000
+          speed: 80
+          centerElement: true
+      - tapOn:
+          id: "markdown-show-more"
+          retryTapIfNoChange: true
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_BLOCKS_TAIL_ZZZ.*"
+    direction: DOWN
+    timeout: 180000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S11_blocks_tail_after_windows
+
+# Table: initial window is 80 rows (160-cell budget / 2 columns), so the
+# row-100 marker mounts after one table expand tap.
+- scrollUntilVisible:
+    element:
+      id: "table-show-more"
+    direction: DOWN
+    timeout: 120000
+    speed: 80
+    centerElement: true
+- assertNotVisible:
+    text: ".*ZZZ_TABLE_TAIL_ZZZ.*"
+- tapOn:
+    id: "table-show-more"
+    retryTapIfNoChange: true
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_TABLE_TAIL_ZZZ.*"
+    direction: DOWN
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S12_table_tail_after_expand
+
+# List: initial window is 30 items; three taps reach item 100.
+- scrollUntilVisible:
+    element:
+      id: "list-show-more"
+    direction: DOWN
+    timeout: 120000
+    speed: 80
+    centerElement: true
+- assertNotVisible:
+    text: ".*ZZZ_LIST_TAIL_ZZZ.*"
+- repeat:
+    times: 3
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "list-show-more"
+          direction: DOWN
+          timeout: 120000
+          speed: 80
+          centerElement: true
+      - tapOn:
+          id: "list-show-more"
+          retryTapIfNoChange: true
+- scrollUntilVisible:
+    element:
+      text: ".*ZZZ_LIST_TAIL_ZZZ.*"
+    direction: DOWN
+    timeout: 120000
+    speed: 60
+    centerElement: true
+- takeScreenshot: diffscroll-S13_list_tail_after_windows

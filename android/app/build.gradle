@@ -83,6 +83,24 @@ def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 apply from: new File(["node", "--print", "require('path').dirname(require.resolve('@sentry/react-native/package.json'))"].execute().text.trim(), "sentry.gradle")
 
+// #330 sentry-gradle-plugin start (docs/android-release-optimization.md)
+apply plugin: "io.sentry.android.gradle"
+
+sentry {
+    autoInstallation { enabled = false }
+    includeProguardMapping = true
+    autoUploadProguardMapping = shouldSentryAutoUpload()
+    tracingInstrumentation { enabled = false }
+    uploadNativeSymbols = false
+    autoUploadNativeSymbols = false
+    includeNativeSources = false
+    includeSourceContext = false
+    dexguardEnabled = false
+    includeDependenciesReport = false
+    telemetry = false
+}
+// #330 sentry-gradle-plugin end
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -94,10 +112,33 @@ android {
         applicationId 'cc.agentlabs.opencode'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 42
-        versionName "0.4.15"
+        versionCode 63
+        versionName "0.4.36"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
+
+        // F-Droid reproducible builds (#95): remap absolute build-machine
+        // paths out of __FILE__ strings and DWARF debug info in the locally
+        // compiled native libs, so builds from different directories produce
+        // identical .so bytes. The remapped values are computed from the
+        // build environment, so they are the same on every machine (CI,
+        // F-Droid buildserver, local). -fdebug-compilation-dir pins
+        // DW_AT_comp_dir, removing the AGP .cxx config-hash dir from the
+        // debug info — the BuildID is computed pre-strip, so an unmapped
+        // debug path still makes the packaged .so differ. The matching
+        // subprojects hook in android/build.gradle covers library modules.
+        externalNativeBuild {
+            cmake {
+                cppFlags "-ffile-prefix-map=${rootProject.projectDir.parent}=/src",
+                         "-ffile-prefix-map=${gradle.gradleUserHomeDir}=/gradle",
+                         "-ffile-prefix-map=${System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')}=/sdk",
+                         "-fdebug-prefix-map=${rootProject.projectDir.parent}=/src",
+                         "-fdebug-prefix-map=${gradle.gradleUserHomeDir}=/gradle",
+                         "-fdebug-prefix-map=${System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')}=/sdk",
+                         "-fdebug-compilation-dir=/build"
+                arguments "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g -DNDEBUG"
+            }
+        }
     }
     signingConfigs {
         debug {
@@ -134,7 +175,7 @@ android {
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
         }

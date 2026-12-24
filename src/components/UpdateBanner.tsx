@@ -47,17 +47,30 @@ export function UpdateBanner({ isDark }: { isDark: boolean }) {
 
   if (!update) return null
 
+  // Play releases roll out in stages, so a Play install may know a version
+  // exists before Play offers it to this account (#276). Play copy says the
+  // version is rolling out and never promises it is ready now; the GitHub
+  // channel keeps today's wording. The staged body needs up to 3 lines at
+  // phone widths, where the one-line GitHub body would truncate it.
+  const play = update.channel === "play"
+
   return (
     <View style={[styles.banner, isDark && styles.bannerDark]} testID="update-banner">
       <Ionicons name="arrow-up-circle" size={20} color={isDark ? "#7dd3fc" : "#0369a1"} />
       <View style={styles.text}>
-        <Text style={[styles.title, isDark && styles.titleDark]}>{t("update.available")}</Text>
-        <Text style={[styles.body, isDark && styles.bodyDark]} numberOfLines={1}>
-          {t("update.body", { version: update.version, current: CURRENT_VERSION })}
+        <Text style={[styles.title, isDark && styles.titleDark]}>
+          {play ? t("update.playAvailable") : t("update.available")}
+        </Text>
+        <Text style={[styles.body, isDark && styles.bodyDark]} numberOfLines={play ? 3 : 1}>
+          {play
+            ? t("update.playBody", { version: update.version, current: CURRENT_VERSION })
+            : t("update.body", { version: update.version, current: CURRENT_VERSION })}
         </Text>
       </View>
       <TouchableOpacity onPress={onOpen} testID="update-banner-open" hitSlop={8}>
-        <Text style={[styles.action, isDark && styles.actionDark]}>{t("update.action")}</Text>
+        <Text style={[styles.action, isDark && styles.actionDark]}>
+          {play ? t("update.playAction") : t("update.action")}
+        </Text>
       </TouchableOpacity>
       <TouchableOpacity onPress={onDismiss} testID="update-banner-dismiss" hitSlop={8}>
         <Ionicons name="close" size={18} color={isDark ? "#94a3b8" : "#64748b"} />

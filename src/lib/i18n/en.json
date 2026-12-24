@@ -6,14 +6,42 @@
     "delete": "Delete",
     "retry": "Retry",
     "save": "Save",
+    "close": "Close",
     "shareReport": "Share report"
   },
   "settings": {
     "sections": {
+      "chat": "Chat",
       "security": "Security",
       "notifications": "Notifications",
+      "display": "Display",
       "privacy": "Privacy",
       "about": "About"
+    },
+    "chat": {
+      "display": {
+        "label": "Chat display",
+        "description": "How tool activity appears in sessions",
+        "footer": "Applies to all sessions. Session data is never changed — display only.",
+        "modes": {
+          "full": {
+            "label": "Full Activity",
+            "description": "Every tool call as its own card, as today"
+          },
+          "compact": {
+            "label": "Compact",
+            "description": "Tool calls grouped into one collapsible row"
+          },
+          "messages": {
+            "label": "Messages Only",
+            "description": "Only messages; activity behind one chip"
+          },
+          "ultra": {
+            "label": "Ultra Compact",
+            "description": "Your messages and answers; empty steps in one row"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -32,6 +60,12 @@
     },
     "notifications": {
       "disabledNotice": "Notifications are disabled at the system level. Enable them in Settings to receive alerts."
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "Message timestamps",
+        "description": "Show the date and time each message was sent"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -59,7 +93,10 @@
       "title": "Choose Language",
       "system": "System Default",
       "en": "English",
-      "zhHans": "Simplified Chinese"
+      "zhHans": "Simplified Chinese",
+      "ru": "Russian",
+      "ja": "Japanese",
+      "ar": "Arabic"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -79,9 +116,35 @@
     },
     "banners": {
       "reconnecting": "Reconnecting… (attempt {{attempt}})",
+      "lastError": "Last error: {{error}}",
       "connected": "Connected ✓",
       "reverted": "Message reverted — resend to confirm",
-      "undo": "Undo"
+      "undo": "Undo",
+      "dismiss": "Dismiss",
+      "errorNextAction": "Check the server connection, then resend."
+    },
+    "displayHint": {
+      "message": "New: chat display modes — Tool activity can now fold into one row, so long tasks stay readable. Your current view stays Full until you switch.",
+      "tryCompact": "Try Compact",
+      "keepFull": "Keep Full"
+    },
+    "nav": {
+      "previous": "Previous",
+      "next": "Next",
+      "latest": "Latest",
+      "previousLabel": "Previous message",
+      "nextLabel": "Next message",
+      "latestLabel": "Latest message",
+      "counter": "{{current}} / {{total}}",
+      "counterLabel": "Message {{current}} of {{total}}"
+    },
+    "sheet": {
+      "thinking": "Thinking",
+      "tool": "Tool",
+      "input": "Input",
+      "result": "Result",
+      "error": "Error",
+      "file": "File"
     },
     "empty": {
       "title": "Start a conversation",
@@ -95,7 +158,11 @@
     },
     "actions": {
       "editMessage": "Edit message",
-      "replace": "Replace"
+      "replace": "Replace",
+      "selectText": "Select text",
+      "copyAll": "Copy all",
+      "copy": "Copy",
+      "copied": "Copied"
     },
     "alerts": {
       "messageActionsTitle": "Message actions",
@@ -123,7 +190,21 @@
       "imageFailedMessage": "One or more images could not be processed. Please try a different photo.",
       "speechErrorTitle": "Voice input failed",
       "speechErrorMessage": "Could not use voice input. Check your microphone permission and try again."
-    }
+    },
+    "partTruncated": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partTruncatedCopy": "Truncated — original {{size}}. The middle of this content was not loaded.",
+    "partStub": "Not loaded — original {{size}}.",
+    "loadFull": "Load full",
+    "loadPart": "Load part",
+    "imageTooLarge": "Image too large to show ({{size}})",
+    "historyLimitServer": "Older history can't be loaded — the server window is too large.",
+    "historyLimitRows": "Older history was trimmed to keep the app responsive.",
+    "revertTooLarge": "This message is too large to edit — it was not fully loaded.",
+    "showMore": "Show more",
+    "toolOutputTruncated": "Output truncated — original {{size}}.",
+    "partsDropped": "{{count}} parts of this message were not loaded.",
+    "couldntLoadPart": "Couldn't load this part. It may no longer be available.",
+    "sheetTruncated": "Truncated — the rest of this message was not loaded."
   },
   "connection": {
     "shared": {
@@ -251,7 +332,6 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "filesCount": "{{count}} files",
     "actions": {
       "rename": "Rename"
     },
@@ -285,7 +365,8 @@
       "browseFoldersHint": "Explore the server's filesystem",
       "enterPathLabel": "Enter Path Manually",
       "createInButton": "Create in {{dir}}",
-      "createSessionButton": "Create Session"
+      "createSessionButton": "Create Session",
+      "chooseDifferentDirectory": "Choose a different directory"
     },
     "renameModal": {
       "title": "Rename Session"
@@ -408,11 +489,80 @@
       "patternOnly": "Pattern: {{pattern}}",
       "patternWithPath": "Pattern: {{pattern}} in {{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 action",
+      "actions": "{{count}} actions",
+      "actionsSoFar": "{{count}} actions so far",
+      "editOne": "1 edit",
+      "edits": "{{count}} edits",
+      "commandOne": "1 command",
+      "commands": "{{count}} commands",
+      "readOne": "1 read",
+      "reads": "{{count}} reads",
+      "thinking": "thinking",
+      "failed": "{{count}} failed",
+      "moreFailures": "+{{count}} more",
+      "failureExit": "{{title}} — exit code {{code}}",
+      "failedTitle": "{{title}} failed",
+      "tapToExpand": "Tap to expand",
+      "working": "Working…",
+      "showMore": "Show more",
+      "showMoreTools": "Show more tool calls ({{count}} more)"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} steps",
+      "steps_one": "{{formattedCount}} step",
+      "steps_two": "{{formattedCount}} steps",
+      "steps_few": "{{formattedCount}} steps",
+      "steps_many": "{{formattedCount}} steps",
+      "steps_other": "{{formattedCount}} steps",
+      "actions_zero": "{{formattedCount}} actions",
+      "actions_one": "{{formattedCount}} action",
+      "actions_two": "{{formattedCount}} actions",
+      "actions_few": "{{formattedCount}} actions",
+      "actions_many": "{{formattedCount}} actions",
+      "actions_other": "{{formattedCount}} actions",
+      "actionsSoFar_zero": "{{formattedCount}} actions so far",
+      "actionsSoFar_one": "{{formattedCount}} action so far",
+      "actionsSoFar_two": "{{formattedCount}} actions so far",
+      "actionsSoFar_few": "{{formattedCount}} actions so far",
+      "actionsSoFar_many": "{{formattedCount}} actions so far",
+      "actionsSoFar_other": "{{formattedCount}} actions so far",
+      "stepsSoFar_zero": "{{formattedCount}} steps so far",
+      "stepsSoFar_one": "{{formattedCount}} step so far",
+      "stepsSoFar_two": "{{formattedCount}} steps so far",
+      "stepsSoFar_few": "{{formattedCount}} steps so far",
+      "stepsSoFar_many": "{{formattedCount}} steps so far",
+      "stepsSoFar_other": "{{formattedCount}} steps so far",
+      "showMoreSteps_zero": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_one": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_two": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_few": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_many": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_other": "Show more steps ({{formattedCount}} more)",
+      "a11yShowMore_zero": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_one": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_two": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_few": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_many": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_other": "Show more steps, {{formattedCount}} more",
+      "noActions": "no actions",
+      "a11yCollapsed": "collapsed",
+      "a11yExpanded": "expanded",
+      "a11yWorking": "Working",
+      "a11yJoin": ", ",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
+    },
     "sessionInfo": {
       "noUsageData": "No usage data yet",
       "loading": "Loading...",
-      "loadAllMessages": "Load all messages",
-      "jumpToBeginning": "Jump to beginning",
+      "loadOlderMessages": "Load older messages",
+      "jumpToBeginning": "Jump to oldest loaded",
       "pills": {
         "in": "In",
         "out": "Out",
@@ -434,6 +584,17 @@
         "hoursAgo": "{{count}}h ago",
         "daysAgo": "{{count}}d ago"
       }
+    },
+    "subagents": {
+      "title": "Subagents",
+      "running": "Running",
+      "done": "Done",
+      "idle": "Idle",
+      "failed": "Failed",
+      "none": "No subagents yet",
+      "loadError": "Couldn't load subagents",
+      "retry": "Retry",
+      "summary": "{{count}} subagents · {{detail}}"
     }
   },
   "demo": {
@@ -450,6 +611,10 @@
     "body": "Version {{version}} is out. You're on {{current}}.",
     "action": "Get it",
     "dismiss": "Not now",
-    "upToDate": "Up to date"
+    "upToDate": "Up to date",
+    "playAvailable": "New version rolling out",
+    "playBody": "Version {{version}} is rolling out in stages. Play will offer it when it reaches your account. You're on {{current}}.",
+    "playAction": "Check Play",
+    "playRollingOut": "rolling out in stages"
   }
 }

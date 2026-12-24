@@ -169,7 +169,7 @@ Submission packets (ready to file after the first Play release is live):
   - `INCLUSION-REQUEST.md` — ready-to-paste Codeberg issue body
   - `SUBMISSION-CHECKLIST.md` — step-by-step filing guide
 - `distribution/SIGNING-KEY-FINGERPRINTS.md` — signing key SHA-256 fingerprints
-- `docs/fdroid.md` — operational doc for F-Droid / IzzyOnDroid (mirrors this doc)
+- The F-Droid doc (https://app.notion.com/p/40bac25eb49f81ab9e9eeaf4dcc0481e) — operational doc for F-Droid / IzzyOnDroid (mirrors this doc)
 
 Timeline: IzzyOnDroid 1–3 days after first APK on GitHub releases.
 F-Droid mainline 4–12 weeks after MR filed.
@@ -183,3 +183,13 @@ F-Droid mainline 4–12 weeks after MR filed.
 - Identity verification: https://play.google.com/console/u/2/developers/8842655543970815326/app-list (Home → Verify your identity)
 - Original handoff doc: `opencode-mobile.playstore.md` (root, mostly historical)
 - Setup notes: `distribution/PLAY_CONSOLE_SETUP.md` (historical)
+
+
+## Release optimization / Play compliance (#330)
+
+Release builds run R8 minify + resource shrinking + optimization
+(DEX-obfuscation compliance, deadline 2027-02-01) and ship 16 KB-aligned
+native libraries. Design, CI guards (mapping file, DEX size, ELF
+alignment on APK/AAB/F-Droid APK) and Sentry ProGuard-mapping UUID
+verification: `docs/android-release-optimization.md`. Package
+`cc.agentlabs.opencode` is unchanged by this work.
