@@ -1,0 +1,80 @@
+appId: cc.agentlabs.opencode
+name: HP6s - select-text sheet on 100MiB-part message (opens <=5s, marker visible)
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Huge Part Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Huge Part Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      id: "message-select-text-hp-hugepart-mHUGE"
+    direction: UP
+    speed: 40
+    timeout: 120000
+- tapOn:
+    id: "message-select-text-hp-hugepart-mHUGE"
+# Sheet must open within 5 s (design A12).
+- extendedWaitUntil:
+    visible:
+      id: "text-sheet-copy"
+    timeout: 5000
+# The sheet mounts a bounded initial window (5 chunks) with a
+# Show-more affordance; the truncation marker sits at the 256 Ki
+# sheet cap, past the initial window, so it is not in the hierarchy
+# until Show more mounts the rest (run 47888885355: the marker search
+# scrolled for 300 s against an unmounted element, and its regex
+# "Truncated — original" never matched the sheet marker text
+# "Truncated — the rest of this message was not loaded.").
+- scrollUntilVisible:
+    element:
+      id: "text-sheet-show-more"
+    direction: DOWN
+    timeout: 120000
+- tapOn:
+    id: "text-sheet-show-more"
+# Raw coordinate swipes inside the sheet: scrollUntilVisible's
+# scrollable-container detection can pick the underlying list
+# behind the modal sheet, leaving the sheet unmoved (runs
+# 47934540362/47966596556/47991072663: sheet frozen mid-filler).
+- repeat:
+    times: 30
+    commands:
+      - repeat:
+          times: 20
+          commands:
+            - swipe:
+                direction: UP
+                duration: 200
+      - waitForAnimationToEnd:
+          timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*Truncated — the rest.*"
+    direction: DOWN
+    speed: 40
+    visibilityPercentage: 50
+    centerElement: false
+    timeout: 900000
+- takeScreenshot: hp6-sheet-marker
+- tapOn:
+    id: "text-sheet-close"
+- assertVisible:
+    id: "chat-message-input"
+- back

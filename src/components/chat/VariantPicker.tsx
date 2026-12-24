@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetFlatList } from "@gorhom/bottom-sheet"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface VariantOption {
   id: string | null
@@ -63,9 +64,13 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       <View style={s.header}>
         <Text style={[s.title, isDark && s.textWhite]}>{t("chat.variantPicker.title")}</Text>
       </View>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={options}
-        keyExtractor={(item: VariantOption) => item.id ?? "auto"}
+        // Index suffix for null-id options (#357 sibling sweep): two
+        // null-id variants would otherwise share the "auto" cell key.
+        keyExtractor={(item: VariantOption, i: number) => item.id ?? `auto-${i}`}
         renderItem={({ item }: { item: VariantOption }) => {
           const active = item.id === selected
           return (
@@ -75,8 +80,12 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
               testID={`variant-option-${item.id ?? "auto"}`}
             >
               <View style={s.rowText}>
-                <Text style={[s.rowName, isDark && s.textWhite]}>{item.label}</Text>
-                <Text style={[s.rowDesc, isDark && s.metaDark]}>{item.description}</Text>
+                <Text style={[s.rowName, isDark && s.textWhite]} numberOfLines={1}>
+                  {boundForDisplay(item.label, 200)}
+                </Text>
+                <Text style={[s.rowDesc, isDark && s.metaDark]} numberOfLines={2}>
+                  {boundForDisplay(item.description, 500)}
+                </Text>
               </View>
               {active && <Ionicons name="checkmark-circle" size={20} color="#8b5cf6" />}
             </TouchableOpacity>

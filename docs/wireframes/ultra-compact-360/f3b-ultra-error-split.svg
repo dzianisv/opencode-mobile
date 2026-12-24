@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<rect width="360" height="640" fill="#ffffff"/>
+<text x="16" y="28" font-family="sans-serif" font-size="15" font-weight="bold" fill="#111">Ultra Compact — error splits sequence</text>
+<rect x="16" y="48" width="328" height="64" rx="12" fill="#f5f5f5"/>
+<text x="28" y="70" font-family="sans-serif" font-size="12" font-weight="bold" fill="#666">You</text>
+<text x="28" y="92" font-family="sans-serif" font-size="13" fill="#111">Run the full test suite</text>
+<rect x="16" y="128" width="328" height="52" rx="12" fill="#eef2ff"/>
+<text x="28" y="150" font-family="sans-serif" font-size="13" fill="#111">✓ 6 steps · 31 actions · 1m 40s  ›</text>
+<text x="28" y="168" font-family="sans-serif" font-size="11" fill="#666">4 commands · 21 reads · thinking</text>
+<rect x="16" y="196" width="328" height="150" rx="12" fill="#fff1f2"/>
+<text x="28" y="218" font-family="sans-serif" font-size="12" font-weight="bold" fill="#666">Assistant · model-x        Select text</text>
+<text x="28" y="240" font-family="sans-serif" font-size="13" fill="#111">✗ 1 failed · 3 actions · 52s  ›</text>
+<text x="28" y="258" font-family="sans-serif" font-size="13" fill="#111">Run npm test failed</text>
+<text x="28" y="276" font-family="sans-serif" font-size="13" fill="#111">exit code 1 — 2 tests failed in</text>
+<text x="28" y="294" font-family="sans-serif" font-size="13" fill="#111">session-store.test.ts</text>
+<text x="28" y="312" font-family="sans-serif" font-size="13" fill="#111">Tap to expand · Copy</text>
+<rect x="16" y="362" width="328" height="52" rx="12" fill="#eef2ff"/>
+<text x="28" y="384" font-family="sans-serif" font-size="13" fill="#111">✓ 4 steps · 18 actions · 48s  ›</text>
+<text x="28" y="402" font-family="sans-serif" font-size="11" fill="#666">2 edits · 5 commands · 7 reads · thinking</text>
+</svg>

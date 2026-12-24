@@ -31,6 +31,45 @@
  *      never prompt for a version that is not strictly newer. A false "update
  *      available" is worse than silence.
  *
+ * INSTALL SOURCE (#276) — where the user is sent depends on who installed the app
+ * ------------------------------------------------------------------------------
+ * AGE-110 assumed one GitHub APK installs over any install. The #268
+ * versionCode split broke that: the F-Droid APK (versionCode 51) sits below
+ * every Play build (Play v0.4.24 = 164), so Android refuses it as a
+ * downgrade; and Play App Signing may make the Play build carry a different
+ * cert than the GitHub APK, so even the main APK may fail over a Play
+ * install. A Play-installed user sent to GitHub (#276) gets "The update
+ * could not be completed" with no working path.
+ *
+ *   Play (com.android.vending)  -> Play Store listing. Play owns updates for
+ *                                  its installs; the listing is the only path
+ *                                  that can install over a Play build.
+ *   F-Droid (org.fdroid.fdroid, org.fdroid.basic) -> no prompt at all.
+ *                                  F-Droid manages its own updates, and a
+ *                                  GitHub APK cannot install over an
+ *                                  F-Droid-signed build anyway.
+ *   anything else / unknown     -> GitHub releases page, exactly as before.
+ *
+ * Routing is applied at return time, never at fetch/cache time, so a cached
+ * GitHub URL is re-routed per install source on every read. The installer
+ * package name comes from the local InstallSource module
+ * (modules/install-source, PackageManager.getInstallSourceInfo); when it
+ * cannot be determined the install is treated as sideload.
+ *
+ * CHANNEL COPY (#276, banner wording) — routing fixed WHERE each channel
+ * goes, but the copy stayed channel-blind: every install read "Update
+ * available / Get it". Discovery is the GitHub releases API, so the app
+ * knows a version exists the moment the GitHub release publishes — but Play
+ * releases go out in stages, and a Play account outside the current rollout
+ * cohort is offered nothing when it taps through (@333hronos, 2026-12-06).
+ * "A newer version exists" and "Play will offer it to this account now" are
+ * different facts. So the policy also carries the channel (play vs github)
+ * through to the UI, derived at return time from the installer package name
+ * exactly like the URL — the cache still holds only version + URL. Play copy
+ * says the version is rolling out in stages and Play will offer it when the
+ * rollout reaches the account; it never promises the update is ready now.
+ * GitHub-channel copy is unchanged.
+ *
  * Everything here is pure so it runs under `node --test` with no React Native,
  * no network and no clock. The effectful half lives in update-check.ts.
  */
@@ -99,7 +138,61 @@ export const LAST_CHECK_KEY = "opencode_update_last_check"
 export const DISMISSED_KEY = "opencode_update_dismissed_version"
 export const LATEST_KEY = "opencode_update_latest"
 
-export type AvailableUpdate = { version: string; url: string }
+/**
+ * Which update channel this install belongs to — what the UI may promise.
+ * Play installs get staged-rollout copy; GitHub installs keep today's copy.
+ * F-Droid has no channel value: it gets no prompt at all.
+ */
+export type UpdateChannel = "play" | "github"
+
+/** What resolveUpdate hands the UI: version, routed destination, channel. */
+export type AvailableUpdate = { version: string; url: string; channel: UpdateChannel }
+
+/**
+ * What discovery (the GitHub releases API) and the on-device cache hold:
+ * version + GitHub URL only. The channel is never fetched or cached — it is
+ * derived from the installer package name at return time, like the URL.
+ */
+export type FetchedUpdate = { version: string; url: string }
+
+/** The package that installed this app, as reported by the InstallSource module. */
+export type InstallerPackageName = string | null | undefined
+
+/** Play Store installer package. */
+export const PLAY_INSTALLER_PACKAGE = "com.android.vending"
+/** F-Droid installer packages: the official client and F-Droid Basic. */
+export const FDROID_INSTALLER_PACKAGES: ReadonlySet<string> = new Set([
+  "org.fdroid.fdroid",
+  "org.fdroid.basic",
+])
+/** Play Store listing for this app (package cc.agentlabs.opencode, unchanged). */
+export const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=cc.agentlabs.opencode"
+
+/**
+ * Which channel does this install belong to? Returns null when no prompt
+ * should be shown at all (F-Droid manages its own updates). The single
+ * source of truth for both the destination URL and the copy the UI may use,
+ * so the two can never diverge.
+ */
+export function updateChannel(installerPackageName: InstallerPackageName): UpdateChannel | null {
+  if (installerPackageName === PLAY_INSTALLER_PACKAGE) return "play"
+  if (installerPackageName && FDROID_INSTALLER_PACKAGES.has(installerPackageName)) return null
+  return "github"
+}
+
+/**
+ * Where should this install be sent for the update? Returns null when no
+ * prompt should be shown at all (F-Droid manages its own updates).
+ *
+ * The https Play URL — not a market:// URI — because both callers open it
+ * with Linking.openURL, which is how the app already opens https links.
+ */
+export function routeUpdateUrl(installerPackageName: InstallerPackageName, githubUrl: string): string | null {
+  const channel = updateChannel(installerPackageName)
+  if (channel === null) return null
+  if (channel === "play") return PLAY_STORE_URL
+  return githubUrl
+}
 
 /** The two storage calls this needs, injected so the logic stays testable. */
 export type UpdateStorage = {
@@ -120,7 +213,7 @@ export type UpdateStorage = {
  */
 export async function resolveUpdate(deps: {
   storage: UpdateStorage
-  fetchLatest: () => Promise<AvailableUpdate | null>
+  fetchLatest: () => Promise<FetchedUpdate | null>
   currentVersion: string
   now?: number
   force?: boolean
@@ -130,6 +223,12 @@ export async function resolveUpdate(deps: {
    * "not now" means stop interrupting me, not lie to me when I go looking.
    */
   ignoreDismissed?: boolean
+  /**
+   * Installer package name from the InstallSource module, or null/undefined
+   * when unknown. Routes the update destination (see routeUpdateUrl);
+   * unknown behaves exactly as before (GitHub).
+   */
+  installerPackageName?: InstallerPackageName
 }): Promise<AvailableUpdate | null> {
   const now = deps.now ?? Date.now()
   try {
@@ -163,16 +262,24 @@ export async function resolveUpdate(deps: {
       })
     )
       return null
-    return latest
+    // Route the destination and the copy channel by install source (#276).
+    // F-Droid installs get no prompt at all; Play installs go to the Play
+    // listing with staged-rollout copy. Both derive from the installer at
+    // return time, so a cached update carries the right channel too.
+    const channel = updateChannel(deps.installerPackageName)
+    if (channel === null) return null
+    const url = routeUpdateUrl(deps.installerPackageName, latest.url)
+    if (url === null) return null
+    return { version: latest.version, url, channel }
   } catch {
     return null
   }
 }
 
-function parseCachedUpdate(raw: string | null): AvailableUpdate | null {
+function parseCachedUpdate(raw: string | null): FetchedUpdate | null {
   if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as Partial<AvailableUpdate>
+    const parsed = JSON.parse(raw) as Partial<FetchedUpdate>
     if (typeof parsed?.version !== "string" || typeof parsed?.url !== "string") return null
     if (!parseVersion(parsed.version)) return null
     return { version: parsed.version, url: parsed.url }

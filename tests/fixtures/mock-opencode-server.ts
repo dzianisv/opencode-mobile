@@ -16,6 +16,14 @@
 //     returns immediately; the actual reply is delivered as
 //     `message.updated` + `message.part.updated` + `session.status` (idle)
 //     events on the SSE stream (src/stores/events.ts).
+//   - GET /api/event is the v2 SSE stream: same framing as /global/event
+//     (heartbeat comment frames every 2s, `data:` frames) but v2-shaped raw
+//     events (`{type, data}` — see src/lib/v2-shape.ts V2EventTranslator):
+//     a `server.connected` frame on subscribe, plus
+//     `session.execution.started`/`succeeded` lifecycle frames when a prompt
+//     runs. Transport-level coverage for the SSE liveness work (#189/#186),
+//     not a full v2 content stream — message content still flows over the
+//     v1 endpoint only.
 //   - The real server ALSO persists and broadcasts the USER's message. The
 //     app relies on this: any `message.updated` event strips optimistic
 //     `temp-` messages (src/stores/sessions.ts handleEvent), so if the mock
@@ -91,11 +99,13 @@ export interface MockServerOptions {
   seedSessions?: boolean
   /**
    * Pre-populate a session (id "seed-diff", in DEFAULT_DIRECTORY so it shows
-   * up on the normal home-tab session list) with ONE assistant message that
-   * already contains a wide `edit` tool part (renders via DiffView) and a
+   * up on the normal home-tab session list) with TWO assistant messages:
+   * the first contains a wide `edit` tool part (renders via DiffView) and a
    * wide fenced code block in its text (renders via CodeBlock) — used by
-   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove both
-   * components' horizontal ScrollView actually scrolls on-device.
+   * .maestro/flows/diff-scroll.yaml (GitHub issue #21) to prove wide lines
+   * wrap on-device instead of truncating; the second is the issue #335
+   * large-content fixture (long paragraph + 5,000-char line + 2,000-line
+   * code block) proving bounded per-Text measure with expand.
    *
    * Deliberately seeded as pre-existing history, fetched via GET
    * /session/:id/message, NOT delivered over SSE — the positive-flow SSE
@@ -103,6 +113,49 @@ export interface MockServerOptions {
    * depend on it landing first.
    */
   seedDiff?: boolean
+  /**
+   * Pre-populate a parent session (id "seed-parent", in DEFAULT_DIRECTORY)
+   * with two children (parentID "seed-parent") — used by
+   * .maestro/flows/subagents.yaml and the subagents block of
+   * src/lib/session-list.integration.test.ts (#187) to prove the global pool
+   * carries children with parentID, selectChildren isolates one parent's
+   * children, and the root list stays roots-only. The done child carries
+   * agent/model + time.idle (renders Done with an agent · model line); the
+   * idle child carries neither (renders Idle with no agent line).
+   */
+  seedSubagents?: boolean
+  /**
+   * Pre-populate sessions for the #325 header-race investigation
+   * (plus race-long, the #357 long-transcript clipping-churn leg)
+   * (.maestro/flows/header-race-325.yaml): race-a and race-c in
+   * /mock/project, race-b in /mock/project/other-dir. Each carries priced
+   * assistant messages so the session header's costText (#293) is non-null
+   * and flips null -> "$x" as messages resolve on entry; titles are long
+   * so the native header re-measures on every title change. Session GET
+   * and message GET responses are delayed ~400ms in this mode so the
+   * title/badge/cost header steps land inside the native push transition
+   * instead of completing before it (real servers resolve in the same
+   * window; an instant localhost reply would hide the race).
+   */
+  seedHeaderRace?: boolean
+  /**
+   * Pre-populate a session (id "seed-long-history", in DEFAULT_DIRECTORY)
+   * with 120 alternating user/assistant messages (#331 bounded-fetch
+   * repro): enough history that one 25-message page never covers it, so
+   * open / idle-refresh / scroll-top / resync each exercise paging. The
+   * v2 timeline interleaves an "idle" marker row after every message so
+   * raw pages yield fewer chat messages than rows (design B4).
+   */
+  seedLongHistory?: boolean
+  /**
+   * Pre-populate a session (id "seed-math") with one assistant message
+   * exercising LaTeX math rendering (issue #361, docs/latex-math.md
+   * Acceptance 3): display \\[ \\] and $$ $$, inline \\( \\) and $ $,
+   * table/list math, a 20-fraction paragraph, a wide matrix, an invalid
+   * formula (source fallback), a math fence, and prices/shell vars that
+   * must stay literal. Driven by .maestro/flows/math-361.yaml.
+   */
+  seedMath?: boolean
 }
 
 interface StoredSession {
@@ -110,9 +163,12 @@ interface StoredSession {
   slug: string
   projectID: string
   directory: string
+  parentID?: string
   title: string
   version: string
-  time: { created: number; updated: number }
+  agent?: string
+  model?: { providerID: string; modelID: string }
+  time: { created: number; updated: number; idle?: number }
 }
 
 interface StoredPart {
@@ -140,6 +196,9 @@ interface StoredMessageInfo {
   time: { created: number; completed?: number }
   modelID?: string
   providerID?: string
+  // Per-assistant-message spend in $ — the real server reports it, and the
+  // session header (#293) sums it. Same value as src/lib/demo-script.ts.
+  cost?: number
 }
 
 interface StoredMessage {
@@ -199,6 +258,39 @@ export const SEED_DIFF_TITLE = "Wide Diff Session"
 export const SEED_DIFF_TOOL_TITLE = "Edit wide_diff_target.ts"
 export const SEED_DIFF_LINE_MARKER = "ZZZ_DIFF_SCROLL_TARGET_ZZZ"
 export const SEED_CODE_LINE_MARKER = "ZZZ_CODE_SCROLL_TARGET_ZZZ"
+// Large-content fixture markers (issue #335): the second seeded message in
+// the seed-diff session carries a long paragraph, a single very long code
+// line, and a multi-thousand-line code block whose tail line only mounts
+// after the CodeBlock expand tap. .maestro/flows/diff-scroll.yaml asserts
+// on these markers (Maestro text selectors are full-match regexes, so the
+// flow wraps each marker in .*...*).
+export const SEED_LARGE_PARA_MARKER = "ZZZ_LARGE_PARA_END_ZZZ"
+export const SEED_LARGE_MID_MARKER = "ZZZ_LARGE_MID_ZZZ"
+export const SEED_LARGE_LONG_LINE_MARKER = "ZZZ_LARGE_LONG_LINE_END_ZZZ"
+export const SEED_LARGE_TAIL_MARKER = "ZZZ_LARGE_TAIL_ZZZ"
+export const SEED_LARGE_CODE_LINES = 2000
+// Many-block fixture markers (issue #345): the OLDEST seeded message in the
+// seed-diff session carries 300 paragraphs, a 100-row table, and a 100-item
+// list — each individually past its mount-batch window (300-view block
+// budget, 160-cell table budget, 30-item list window), so the tail markers
+// mount only after the expand taps. .maestro/flows/diff-scroll.yaml asserts
+// the absent→present transitions; the run's logcat verdict asserts no ANR
+// fired while mounting/expanding. Oldest position keeps the flow's
+// existing message-1/message-2 navigation unchanged.
+export const SEED_BLOCKS_HEAD_MARKER = "ZZZ_BLOCKS_HEAD_ZZZ"
+export const SEED_BLOCKS_TAIL_MARKER = "ZZZ_BLOCKS_TAIL_ZZZ"
+export const SEED_TABLE_TAIL_MARKER = "ZZZ_TABLE_TAIL_ZZZ"
+export const SEED_LIST_TAIL_MARKER = "ZZZ_LIST_TAIL_ZZZ"
+
+// Exported so .maestro/flows/subagents.yaml's assertions, the subagents block
+// of src/lib/session-list.integration.test.ts, and this file's own seeding
+// logic share one source of truth for the seeded parent/child pair (#187).
+export const SEED_PARENT_SESSION_ID = "seed-parent"
+export const SEED_PARENT_TITLE = "Parent Session"
+export const SEED_CHILD_DONE_ID = "seed-child-done"
+export const SEED_CHILD_DONE_TITLE = "Done Subagent"
+export const SEED_CHILD_IDLE_ID = "seed-child-idle"
+export const SEED_CHILD_IDLE_TITLE = "Idle Subagent"
 
 // Long, space-free filler so the RN <Text> can't word-wrap it — it just
 // overflows its parent, which is exactly what the horizontal ScrollView (the
@@ -213,11 +305,16 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     replyDelayMs = 300,
     seedSessions = false,
     seedDiff = false,
+    seedSubagents = false,
+    seedHeaderRace = false,
+    seedLongHistory = false,
+    seedMath = false,
   } = opts
 
   const sessions = new Map<string, StoredSession>()
   const messagesBySession = new Map<string, StoredMessage[]>()
   const sseClients = new Set<http.ServerResponse>()
+  const sseV2Clients = new Set<http.ServerResponse>()
 
   if (seedDiff) {
     const now = Date.now()
@@ -279,7 +376,162 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         "```\n",
     }
 
-    messagesBySession.set(session.id, [{ info, parts: [toolPart, textPart] }])
+    // Large-content message (issue #335): a long paragraph (bounded split
+    // rendering), then a fenced code block of 2,000 lines (initial line
+    // window + expand). Line 105 carries the mid marker and line 120 is a
+    // single ~4,100-char line (per-line chunking); both sit just past the
+    // 100-line initial window so the flow can reach them with a short
+    // scroll after expanding, while the tail marker on line 2,000 proves
+    // the full block mounted. All three markers are absent from the
+    // accessibility tree until the expand tap mounts them — the flow
+    // asserts exactly that transition, and the run's logcat verdict
+    // asserts no ANR fired while mounting the expanded block.
+    // The paragraph and long-line lengths are chosen so the chunk that
+    // carries each end marker is short (a few wrapped lines): Maestro's
+    // 100%-visibility scroll can never be satisfied by a chunk taller
+    // than the emulator viewport, so a marker buried in a tall final
+    // chunk would be unreachable even though it rendered.
+    const largeMessageID = "seed-diff-large-msg"
+    const largeInfo: StoredMessageInfo = {
+      id: largeMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 15_000, completed: now - 10_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const largeParagraph =
+      "Large paragraph sentence for bounded measure proof. ".repeat(45) + SEED_LARGE_PARA_MARKER
+    const largeCodeLines: string[] = []
+    for (let i = 1; i <= SEED_LARGE_CODE_LINES; i++) {
+      if (i === 105) largeCodeLines.push(`const mid = "${SEED_LARGE_MID_MARKER}"`)
+      else if (i === 120) largeCodeLines.push(`const longLine = "${"x".repeat(4050)}${SEED_LARGE_LONG_LINE_MARKER}"`)
+      else if (i === SEED_LARGE_CODE_LINES) largeCodeLines.push(`const tail = "${SEED_LARGE_TAIL_MARKER}"`)
+      else largeCodeLines.push(`const largeLine${i} = ${i}`)
+    }
+    const largeTextPart: StoredPart = {
+      id: "seed-diff-large-text",
+      sessionID: session.id,
+      messageID: largeMessageID,
+      type: "text",
+      text: `${largeParagraph}\n\n\`\`\`typescript\n${largeCodeLines.join("\n")}\n\`\`\`\n`,
+    }
+
+    // Many-block message (issue #345): 300 paragraphs + 100-row table +
+    // 100-item list. Unbounded, this message mounts ~1,300 views in one
+    // commit; windowed, the initial mount is the first ~100 paragraphs
+    // and each expand tap mounts one bounded window more.
+    const blocksMessageID = "seed-diff-blocks-msg"
+    const blocksInfo: StoredMessageInfo = {
+      id: blocksMessageID,
+      sessionID: session.id,
+      role: "assistant",
+      time: { created: now - 28_000, completed: now - 27_000 },
+      modelID: "mock-model",
+      providerID: "mock",
+    }
+    const blockParagraphs: string[] = []
+    for (let i = 1; i <= 300; i++) {
+      if (i === 1) blockParagraphs.push(`Block paragraph 1 ${SEED_BLOCKS_HEAD_MARKER}`)
+      else if (i === 300) blockParagraphs.push(`Block paragraph 300 ${SEED_BLOCKS_TAIL_MARKER}`)
+      else blockParagraphs.push(`Block paragraph ${i} with some text.`)
+    }
+    const tableRows: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      tableRows.push(i === 100 ? `| row100 | ${SEED_TABLE_TAIL_MARKER} |` : `| row${i} | value${i} |`)
+    }
+    const listItems: string[] = []
+    for (let i = 1; i <= 100; i++) {
+      listItems.push(i === 100 ? `- list item 100 ${SEED_LIST_TAIL_MARKER}` : `- list item ${i}`)
+    }
+    const blocksTextPart: StoredPart = {
+      id: "seed-diff-blocks-text",
+      sessionID: session.id,
+      messageID: blocksMessageID,
+      type: "text",
+      text:
+        blockParagraphs.join("\n\n") +
+        "\n\n| name | value |\n|---|---|\n" +
+        tableRows.join("\n") +
+        "\n\n" +
+        listItems.join("\n") +
+        "\n",
+    }
+
+    messagesBySession.set(session.id, [
+      { info: blocksInfo, parts: [blocksTextPart] },
+      { info, parts: [toolPart, textPart] },
+      { info: largeInfo, parts: [largeTextPart] },
+    ])
+  }
+
+  if (seedMath) {
+    const now = Date.now()
+    const session: StoredSession = {
+      id: "seed-math",
+      slug: "seed-math",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: "Math Rendering Session",
+      version: "0.0.0-mock",
+      time: { created: now - 30_000, updated: now - 20_000 },
+    }
+    sessions.set(session.id, session)
+    const fractions = Array.from({ length: 20 }, (_, i) => `$\\frac{a_{${i}}}{b_{${i}}}$`).join(" ")
+    const text = [
+      "MATH361_START Bayes rule in display form:",
+      "",
+      "\\[",
+      "P(A|B) = \\frac{P(B|A) P(A)}{P(B)}",
+      "\\]",
+      "",
+      "An integral between dollar pairs:",
+      "",
+      "$$\\int_0^\\infty e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}$$",
+      "",
+      "Inline math \\(x^2 + y^2 = z^2\\) and $E = mc^2$ sit inside this sentence so wrapping and baseline alignment are visible on a narrow screen with enough words to wrap across several lines of the bubble.",
+      "",
+      "| quantity | value |",
+      "|---|---|",
+      "| energy | $E = mc^2$ |",
+      "| area | $\\pi r^2$ |",
+      "",
+      "- list item with $\\alpha + \\beta$ inside",
+      "- display alone in an item:",
+      "",
+      "  $$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$$",
+      "",
+      "Twenty fractions in one paragraph: " + fractions,
+      "",
+      "A wide matrix that must scroll horizontally:",
+      "",
+      "$$\\begin{pmatrix} a_{11} & a_{12} & a_{13} & a_{14} & a_{15} & a_{16} \\\\ a_{21} & a_{22} & a_{23} & a_{24} & a_{25} & a_{26} \\end{pmatrix}$$",
+      "",
+      "An invalid formula falls back to source:",
+      "",
+      "$$\\frac{1}{$$",
+      "",
+      "Prices stay literal: it costs $5 and $10, and $HOME is a shell variable.",
+      "",
+      "```math",
+      "\\sqrt{a^2 + b^2}",
+      "```",
+      "",
+      "MATH361_END",
+    ].join("\n")
+    messagesBySession.set(session.id, [
+      {
+        info: {
+          id: "seed-math-msg",
+          sessionID: session.id,
+          role: "assistant",
+          time: { created: now - 25_000, completed: now - 20_000 },
+          modelID: "mock-model",
+          providerID: "mock",
+        },
+        parts: [{ id: "seed-math-text", sessionID: session.id, messageID: "seed-math-msg", type: "text", text }],
+      },
+    ])
   }
 
   if (seedSessions) {
@@ -308,6 +560,190 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     messagesBySession.set(seedOther.id, [])
   }
 
+  if (seedSubagents) {
+    const now = Date.now()
+    const seedParent: StoredSession = {
+      id: SEED_PARENT_SESSION_ID,
+      slug: "seed-parent",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: SEED_PARENT_TITLE,
+      version: "0.0.0-mock",
+      time: { created: now - 120_000, updated: now - 60_000 },
+    }
+    const seedChildDone: StoredSession = {
+      id: SEED_CHILD_DONE_ID,
+      slug: "seed-child-done",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      parentID: SEED_PARENT_SESSION_ID,
+      title: SEED_CHILD_DONE_TITLE,
+      version: "0.0.0-mock",
+      agent: "explore",
+      model: { providerID: "opencode", modelID: "deepseek-v4-flash-free" },
+      time: { created: now - 60_000, updated: now - 30_000, idle: now - 30_000 },
+    }
+    const seedChildIdle: StoredSession = {
+      id: SEED_CHILD_IDLE_ID,
+      slug: "seed-child-idle",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      parentID: SEED_PARENT_SESSION_ID,
+      title: SEED_CHILD_IDLE_TITLE,
+      version: "0.0.0-mock",
+      time: { created: now - 60_000, updated: now - 45_000 },
+    }
+    sessions.set(seedParent.id, seedParent)
+    messagesBySession.set(seedParent.id, [])
+    sessions.set(seedChildDone.id, seedChildDone)
+    messagesBySession.set(seedChildDone.id, [])
+    sessions.set(seedChildIdle.id, seedChildIdle)
+    messagesBySession.set(seedChildIdle.id, [])
+  }
+
+  if (seedHeaderRace) {
+    const now = Date.now()
+    const raceSeed = (
+      id: string,
+      directory: string,
+      title: string,
+      costs: number[],
+      updatedAgoMs: number,
+    ) => {
+      sessions.set(id, {
+        id,
+        slug: id,
+        projectID: "mock-project",
+        directory,
+        title,
+        version: "0.0.0-mock",
+        time: { created: now - 300_000, updated: now - updatedAgoMs },
+      })
+      messagesBySession.set(
+        id,
+        costs.map((cost, i) => ({
+          info: {
+            id: `${id}-msg-${i}`,
+            sessionID: id,
+            role: "assistant" as const,
+            time: { created: now - 200_000 + i * 10_000, completed: now - 190_000 + i * 10_000 },
+            modelID: "mock-model",
+            providerID: "mock",
+            cost,
+          },
+          parts: [
+            {
+              id: `${id}-part-${i}`,
+              sessionID: id,
+              messageID: `${id}-msg-${i}`,
+              type: "text" as const,
+              text: `Seeded priced reply ${i} for ${id}.`,
+            },
+          ],
+        })),
+      )
+    }
+    raceSeed(
+      "race-a",
+      "/mock/project",
+      "Race Alpha — a deliberately long session title for header pressure",
+      [0.0143, 0.02],
+      30_000,
+    )
+    raceSeed(
+      "race-b",
+      "/mock/project/other-dir",
+      "Race Bravo — another long cross-directory title for the header",
+      [0.5, 0.25, 0.1],
+      20_000,
+    )
+    raceSeed(
+      "race-c",
+      "/mock/project",
+      "Race Charlie — streaming target with a long title as well",
+      [0.0143],
+      10_000,
+    )
+    // Long-transcript session for the #357 clipping-reparent leg
+    // (OPENCODE-MOBILE-7): 240 tall messages, so the newest 25-message
+    // page already exceeds the transcript window (windowSize 7) and
+    // flinging pages older history in during entry/back cycles — the
+    // cell churn + transition-retention window the crash fired in.
+    sessions.set("race-long", {
+      id: "race-long",
+      slug: "race-long",
+      projectID: "mock-project",
+      directory: "/mock/project",
+      title: "Race Long — long transcript for clipping churn",
+      version: "0.0.0-mock",
+      time: { created: now - 300_000, updated: now - 40_000 },
+    })
+    messagesBySession.set(
+      "race-long",
+      Array.from({ length: 240 }, (_, i) => ({
+        info: {
+          id: `race-long-msg-${i}`,
+          sessionID: "race-long",
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          time: { created: now - 240_000 + i * 1_000, ...(i % 2 === 1 ? { completed: now - 239_500 + i * 1_000 } : {}) },
+          ...(i % 2 === 1 ? { modelID: "mock-model", providerID: "mock", cost: 0.001 } : {}),
+        },
+        parts: [
+          {
+            id: `race-long-part-${i}`,
+            sessionID: "race-long",
+            messageID: `race-long-msg-${i}`,
+            type: "text" as const,
+            text: `Race long message ${i}. ${"Filler line to make this cell tall enough to churn the mounted window. ".repeat(6)}`,
+          },
+        ],
+      })),
+    )
+  }
+
+  if (seedLongHistory) {
+    const now = Date.now()
+    const session: StoredSession = {
+      id: "seed-long-history",
+      slug: "seed-long-history",
+      projectID: "mock-project",
+      directory: DEFAULT_DIRECTORY,
+      title: "Long History Session",
+      version: "0.0.0-mock",
+      time: { created: now - 1_200_000, updated: now - 10_000 },
+    }
+    sessions.set(session.id, session)
+    messagesBySession.set(
+      session.id,
+      Array.from({ length: 120 }, (_, i) => ({
+        info: {
+          id: `seed-long-msg-${i}`,
+          sessionID: session.id,
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          time: { created: now - 1_200_000 + i * 10_000, ...(i % 2 === 1 ? { completed: now - 1_200_000 + i * 10_000 + 5_000 } : {}) },
+          ...(i % 2 === 1 ? { modelID: "mock-model", providerID: "mock", cost: 0.001 } : {}),
+        },
+        parts: [
+          {
+            id: `seed-long-part-${i}`,
+            sessionID: session.id,
+            messageID: `seed-long-msg-${i}`,
+            type: "text" as const,
+            text: `Seeded long-history message ${i}.`,
+          },
+        ],
+      })),
+    )
+  }
+
+  // #325 header-race mode only: stretch session/message fetches so header
+  // dep steps (title, directory badge, cost) resolve during the native
+  // push transition. All other modes keep instant replies.
+  const raceDelay = (fn: () => void) => {
+    if (seedHeaderRace) setTimeout(fn, 400)
+    else fn()
+  }
+
   function broadcast(type: string, properties: Record<string, unknown>) {
     const line = `data: ${JSON.stringify({ type, properties })}\n\n`
     console.log(`[mock-opencode-server] broadcast type=${type} clients=${sseClients.size}`)
@@ -320,13 +756,124 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
     }
   }
 
-  function json(res: http.ServerResponse, status: number, body: unknown) {
+  // v2-shaped broadcast ({type, data}) for /api/event subscribers.
+  function broadcastV2(type: string, data: Record<string, unknown>) {
+    const line = `data: ${JSON.stringify({ type, data })}\n\n`
+    console.log(`[mock-opencode-server] broadcast v2 type=${type} clients=${sseV2Clients.size}`)
+    for (const res of sseV2Clients) {
+      try {
+        res.write(line)
+      } catch {
+        sseV2Clients.delete(res)
+      }
+    }
+  }
+
+  // Shared SSE subscribe plumbing for the v1 (/global/event) and v2
+  // (/api/event) streams: same headers, same 2s heartbeat comment frames,
+  // different first frame and client set.
+  function openSse(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    clients: Set<http.ServerResponse>,
+    firstFrame: string,
+    label: string,
+  ) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    })
+    res.write(firstFrame)
+    clients.add(res)
+    console.log(`[mock-opencode-server] SSE connect (${label}), clients=${clients.size}`)
+
+    // Periodic heartbeat comment. If the client never sees even this, the
+    // silence is a transport problem (expo/fetch not streaming), not a
+    // broadcast bug — attributes issue #90 mode B.
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(": ping\n\n")
+      } catch {
+        clearInterval(heartbeat)
+      }
+    }, 2000)
+
+    req.on("close", () => {
+      clearInterval(heartbeat)
+      clients.delete(res)
+      console.log(`[mock-opencode-server] SSE disconnect (${label}), clients=${clients.size}`)
+    })
+  }
+
+  function json(res: http.ServerResponse, status: number, body: unknown, headers?: Record<string, string>) {
     const data = JSON.stringify(body)
     res.writeHead(status, {
       "Content-Type": "application/json",
       "Content-Length": Buffer.byteLength(data),
+      ...(headers || {}),
     })
     res.end(data)
+  }
+
+  // Bounded message paging (#331): position cursors on (time.created, id),
+  // strictly-older, matching upstream opencode >= 1.2.27 semantics.
+  type MessageKey = [number, string]
+  const keyOf = (m: StoredMessage): MessageKey => [m.info.time.created, m.info.id]
+  const keyLess = (a: MessageKey, b: MessageKey) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+  const encodeCursor = (key: MessageKey) => Buffer.from(JSON.stringify(key), "utf8").toString("base64url")
+  const decodeCursor = (raw: string): MessageKey | null => {
+    try {
+      const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown
+      if (Array.isArray(parsed) && typeof parsed[0] === "number" && typeof parsed[1] === "string") {
+        return [parsed[0], parsed[1]]
+      }
+    } catch {
+      // malformed cursor — treated as no cursor by callers
+    }
+    return null
+  }
+  const sortedMessages = (sid: string): StoredMessage[] =>
+    (messagesBySession.get(sid) || []).slice().sort((a, b) => {
+      const ka = keyOf(a)
+      const kb = keyOf(b)
+      return keyLess(ka, kb) ? -1 : keyLess(kb, ka) ? 1 : 0
+    })
+
+  // v2 timeline rows derived from the stored v1-shaped messages. Marker
+  // rows pass through unfiltered (the client drops them after paging);
+  // the long-history seed interleaves one "idle" marker per message so
+  // raw pages yield fewer chat messages than rows (design B4).
+  interface V2Row {
+    id: string
+    sessionID: string
+    type: string
+    time: { created: number; completed?: number }
+    text?: string
+    content?: Array<{ type: string; text?: string }>
+    cost?: number
+  }
+  const v2Timeline = (sid: string): V2Row[] => {
+    const rows: V2Row[] = []
+    for (const m of sortedMessages(sid)) {
+      const text = m.parts.filter((part) => part.type === "text").map((part) => part.text || "").join("\n")
+      if (m.info.role === "user") {
+        rows.push({ id: m.info.id, sessionID: sid, type: "user", time: { created: m.info.time.created }, text })
+      } else {
+        rows.push({
+          id: m.info.id,
+          sessionID: sid,
+          type: "assistant",
+          time: { created: m.info.time.created, completed: m.info.time.completed },
+          content: text ? [{ type: "text", text }] : [],
+          cost: m.info.cost,
+        })
+      }
+      if (seedLongHistory && sid === "seed-long-history") {
+        rows.push({ id: `seed-long-marker-${m.info.id}`, sessionID: sid, type: "idle", time: { created: m.info.time.created } })
+      }
+    }
+    return rows
   }
 
   function unauthorized(res: http.ServerResponse) {
@@ -375,6 +922,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
 
     setTimeout(() => {
       broadcast("session.status", { sessionID, status: { type: "busy" } })
+      broadcastV2("session.execution.started", { sessionID })
 
       const now = Date.now()
       const messageID = randomUUID()
@@ -385,6 +933,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         time: { created: now },
         modelID: "mock-model",
         providerID: "mock",
+        cost: 0.0143,
       }
       broadcast("message.updated", { info })
 
@@ -400,6 +949,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       list.push({ info: { ...info, time: { created: now, completed: Date.now() } }, parts: [part] })
 
       broadcast("session.status", { sessionID, status: { type: "idle" } })
+      broadcastV2("session.execution.succeeded", { sessionID })
     }, replyDelayMs)
   }
 
@@ -496,31 +1046,15 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
 
     // SSE event stream — kept open for the lifetime of the connection.
     if (method === "GET" && path === "/global/event") {
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      })
-      res.write(": connected\n\n")
-      sseClients.add(res)
-      console.log(`[mock-opencode-server] SSE connect, clients=${sseClients.size}`)
+      openSse(req, res, sseClients, ": connected\n\n", "v1")
+      return
+    }
 
-      // Periodic heartbeat comment. If the client never sees even this, the
-      // silence is a transport problem (expo/fetch not streaming), not a
-      // broadcast bug — attributes issue #90 mode B.
-      const heartbeat = setInterval(() => {
-        try {
-          res.write(": ping\n\n")
-        } catch {
-          clearInterval(heartbeat)
-        }
-      }, 2000)
-
-      req.on("close", () => {
-        clearInterval(heartbeat)
-        sseClients.delete(res)
-        console.log(`[mock-opencode-server] SSE disconnect, clients=${sseClients.size}`)
-      })
+    // v2 SSE event stream (src/lib/sdk.ts createV2Client global.events).
+    // Same transport, v2-shaped frames: server.connected on subscribe, then
+    // session.execution.* lifecycle frames (see broadcastV2).
+    if (method === "GET" && path === "/api/event") {
+      openSse(req, res, sseV2Clients, `data: ${JSON.stringify({ type: "server.connected", data: {} })}\n\n`, "v2")
       return
     }
 
@@ -593,7 +1127,35 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, session)
+      return raceDelay(() => json(res, 200, session))
+    }
+
+    // Rename a session (src/lib/sdk-v1.ts session.update -> PATCH
+    // /session/:id { title }, the call the sessions list's long-press
+    // Rename menu makes — see app/(tabs)/index.tsx submitRename, #295).
+    // Same per-directory enforcement as GET /session/:id above. The title
+    // is the only field the client sends; time.updated is left alone so
+    // the seeded list order (most-recent-first) is unaffected.
+    const sessionPatchMatch = path.match(/^\/session\/([^/]+)$/)
+    if (method === "PATCH" && sessionPatchMatch) {
+      const sid = sessionPatchMatch[1]
+      let body = ""
+      req.on("data", (chunk) => (body += chunk))
+      req.on("end", () => {
+        const session = sessions.get(sid)
+        if (!session || session.directory !== requestDirectory(req)) {
+          return json(res, 404, { error: `unknown session ${sid}` })
+        }
+        let title: unknown
+        try {
+          title = (JSON.parse(body || "{}") as { title?: unknown }).title
+        } catch {
+          // malformed body — fall through with no title change
+        }
+        if (typeof title === "string" && title.trim()) session.title = title.trim()
+        return json(res, 200, session)
+      })
+      return
     }
 
     const sessionMessageMatch = path.match(/^\/session\/([^/]+)\/message$/)
@@ -604,7 +1166,58 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       if (!session || session.directory !== requestDirectory(req)) {
         return json(res, 404, { error: `unknown session ${sid}` })
       }
-      return json(res, 200, messagesBySession.get(sid) || [])
+      return raceDelay(() => {
+        const all = sortedMessages(sid)
+        const limitParam = url.searchParams.get("limit")
+        const beforeParam = url.searchParams.get("before")
+        // Mock-only default: no limit = whole history, preserving the
+        // behavior other flows/tests were written against. The app
+        // itself always sends a bounded limit (#331).
+        if (limitParam === null && beforeParam === null) return json(res, 200, all)
+        const limit = limitParam === null ? all.length : Number.parseInt(limitParam, 10)
+        if (!Number.isFinite(limit) || limit <= 0) return json(res, 200, all)
+        const beforeKey = beforeParam ? decodeCursor(beforeParam) : null
+        const candidates = beforeKey ? all.filter((m) => keyLess(keyOf(m), beforeKey)) : all
+        // limit+1 exhaustion probe: one extra candidate proves a next page.
+        const hasMore = candidates.length > limit
+        const page = candidates.slice(-limit)
+        const headers: Record<string, string> = {}
+        if (hasMore && page.length > 0) headers["X-Next-Cursor"] = encodeCursor(keyOf(page[0]))
+        return json(res, 200, page, headers)
+      })
+    }
+
+    // v2 message route (#331): {data, cursor:{next}} envelope, newest
+    // first. order+cursor together is a 400 (upstream rejects it). A
+    // non-empty page always carries a next cursor; exhaustion is an
+    // empty page with next=null. The cursor encodes the last raw row id.
+    const v2MessageMatch = path.match(/^\/api\/session\/([^/]+)\/message$/)
+    if (method === "GET" && v2MessageMatch) {
+      const sid = v2MessageMatch[1]
+      const session = sessions.get(sid)
+      if (!session || session.directory !== requestDirectory(req)) {
+        return json(res, 404, { error: `unknown session ${sid}` })
+      }
+      const order = url.searchParams.get("order")
+      const cursorParam = url.searchParams.get("cursor")
+      if (order && cursorParam) {
+        return json(res, 400, { error: "order and cursor cannot be combined" })
+      }
+      const limitParam = url.searchParams.get("limit")
+      const parsedLimit = limitParam === null ? 50 : Number.parseInt(limitParam, 10)
+      const rawLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50
+      const timeline = v2Timeline(sid) // oldest-first
+      let end = timeline.length
+      if (cursorParam) {
+        const idx = timeline.findIndex((row) => row.id === cursorParam)
+        // Deleted/unknown anchor: upstream answers an empty page.
+        if (idx === -1) return json(res, 200, { data: [], cursor: { next: null } })
+        end = idx
+      }
+      const start = Math.max(0, end - rawLimit)
+      const pageRows = timeline.slice(start, end).reverse() // newest-first
+      if (pageRows.length === 0) return json(res, 200, { data: [], cursor: { next: null } })
+      return json(res, 200, { data: pageRows, cursor: { next: pageRows[pageRows.length - 1].id } })
     }
 
     const promptMatch = path.match(/^\/session\/([^/]+)\/prompt_async$/)
@@ -645,7 +1258,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
       return new Promise((resolve) => server.listen(port, "0.0.0.0", () => resolve()))
     },
     close(): Promise<void> {
-      for (const res of sseClients) {
+      for (const res of [...sseClients, ...sseV2Clients]) {
         try {
           res.end()
         } catch {
@@ -653,6 +1266,7 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
         }
       }
       sseClients.clear()
+      sseV2Clients.clear()
       return new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()))
       })
@@ -660,13 +1274,17 @@ export function createMockOpencodeServer(opts: MockServerOptions) {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean } {
-  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false }
+function parseArgs(argv: string[]): { port: number; failAuth: boolean; seedSessions: boolean; seedDiff: boolean; seedSubagents: boolean; seedHeaderRace: boolean; seedLongHistory: boolean; seedMath: boolean } {
+  const opts = { port: 4096, failAuth: false, seedSessions: false, seedDiff: false, seedSubagents: false, seedHeaderRace: false, seedLongHistory: false, seedMath: false }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--port") opts.port = Number(argv[++i])
     else if (argv[i] === "--fail-auth") opts.failAuth = true
     else if (argv[i] === "--seed-sessions") opts.seedSessions = true
     else if (argv[i] === "--seed-diff") opts.seedDiff = true
+    else if (argv[i] === "--seed-subagents") opts.seedSubagents = true
+    else if (argv[i] === "--seed-header-race") opts.seedHeaderRace = true
+    else if (argv[i] === "--seed-long-history") opts.seedLongHistory = true
+    else if (argv[i] === "--seed-math") opts.seedMath = true
   }
   return opts
 }
@@ -679,7 +1297,7 @@ if (invokedDirectly) {
   const mock = createMockOpencodeServer(opts)
   mock.listen().then(() => {
     console.log(
-      `[mock-opencode-server] listening on ${mock.url} (failAuth=${opts.failAuth}, seedSessions=${opts.seedSessions}, seedDiff=${opts.seedDiff})`,
+      `[mock-opencode-server] listening on ${mock.url} (failAuth=${opts.failAuth}, seedSessions=${opts.seedSessions}, seedDiff=${opts.seedDiff}, seedSubagents=${opts.seedSubagents})`,
     )
   })
   const shutdown = () => {

@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "rea
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Message, Session } from "../../lib/sdk"
+import { formatSessionCost, sessionCost } from "../../lib/session-cost"
+import type { HistoryLimited } from "../../lib/message-merge"
 import type { Provider } from "../../stores/catalog"
 
 interface Props {
@@ -16,16 +18,15 @@ interface Props {
   onLoadAll: () => void
   onScrollToTop: () => void
   onClose: () => void
+  // History-truncation surface (#331 §4): replaces the Load-older action
+  // when retention dropped older rows or the fallback refused.
+  historyLimited?: HistoryLimited
 }
 
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
   return String(n)
-}
-
-function formatCost(cost: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cost)
 }
 
 function formatTime(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -51,16 +52,17 @@ export function SessionInfo({
   onLoadAll,
   onScrollToTop,
   onClose,
+  historyLimited,
 }: Props) {
   const { t } = useTranslation()
-  // Match TUI: last assistant message tokens (context window), cumulative cost
+  // Match TUI: last assistant message tokens (latest step = context
+  // window), cumulative cost (server session total when sent, #343)
   const stats = useMemo(() => {
-    let cost = 0
+    const cost = sessionCost(messages, session?.cost)
     let last: Message | null = null
 
     for (const msg of messages) {
       if (msg.role !== "assistant") continue
-      if (msg.cost) cost += msg.cost
       if (msg.tokens && msg.tokens.output > 0) last = msg
     }
 
@@ -83,7 +85,7 @@ export function SessionInfo({
     const percent = context > 0 ? Math.round((total / context) * 100) : 0
 
     return { cost, input, output, reasoning, cacheRead, cacheWrite, total, percent, context }
-  }, [messages, providers])
+  }, [messages, providers, session?.cost])
 
   if (!visible) return null
 
@@ -105,7 +107,7 @@ export function SessionInfo({
               {stats.percent > 0 && <Text style={[s.percent, isDark && s.dimDark]}>{`  ${stats.percent}%`}</Text>}
             </Text>
           )}
-          {hasCost && <Text style={[s.cost, isDark && s.dimDark]}>({formatCost(stats.cost)})</Text>}
+          {hasCost && <Text style={[s.cost, isDark && s.dimDark]}>({formatSessionCost(stats.cost)})</Text>}
           {!hasTokens && !hasCost && (
             <Text style={[s.cost, isDark && s.dimDark]}>{t("chat.sessionInfo.noUsageData")}</Text>
           )}
@@ -179,7 +181,11 @@ export function SessionInfo({
 
       {/* Navigation actions */}
       <View style={s.actions}>
-        {hasMore && (
+        {historyLimited ? (
+          <Text testID="history-limited" style={[s.actionText, isDark && s.dimDark]}>
+            {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
+          </Text>
+        ) : hasMore && (
           <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onLoadAll} disabled={loadingAll}>
             {loadingAll ? (
               <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />
@@ -187,7 +193,7 @@ export function SessionInfo({
               <Ionicons name="download-outline" size={14} color={isDark ? "#888888" : "#666666"} />
             )}
             <Text style={[s.actionText, isDark && s.dimDark]}>
-              {loadingAll ? t("chat.sessionInfo.loading") : t("chat.sessionInfo.loadAllMessages")}
+              {loadingAll ? t("chat.sessionInfo.loading") : t("chat.sessionInfo.loadOlderMessages")}
             </Text>
           </TouchableOpacity>
         )}

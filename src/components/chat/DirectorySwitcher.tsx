@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetFlatList, BottomSheetTextInput } from "@gorhom/bottom-sheet"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface Props {
   sheetRef: React.RefObject<BottomSheet | null>
@@ -77,7 +78,7 @@ export function DirectorySwitcher({ sheetRef, current, recents, serverHome, isDa
           <View style={s.current}>
             <Ionicons name="folder" size={14} color="#8b5cf6" />
             <Text style={s.currentText} numberOfLines={1}>
-              {shortCurrent}
+              {boundForDisplay(shortCurrent, 500)}
             </Text>
           </View>
         )}
@@ -136,7 +137,9 @@ export function DirectorySwitcher({ sheetRef, current, recents, serverHome, isDa
       )}
 
       {/* Recent directories */}
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={items}
         keyExtractor={(item: (typeof items)[number], i: number) => item.dir || `default-${i}`}
         renderItem={({ item }: { item: (typeof items)[number] }) => (
@@ -153,11 +156,11 @@ export function DirectorySwitcher({ sheetRef, current, recents, serverHome, isDa
             </View>
             <View style={s.rowContent}>
               <Text style={[s.rowLabel, isDark && s.white, item.active && s.rowLabelActive]} numberOfLines={1}>
-                {item.label}
+                {boundForDisplay(item.label, 500)}
               </Text>
               {item.dir && (
                 <Text style={[s.rowPath, isDark && s.dimDark]} numberOfLines={1}>
-                  {item.dir}
+                  {boundForDisplay(item.dir, 1000)}
                 </Text>
               )}
               {!item.dir && (

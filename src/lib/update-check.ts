@@ -33,10 +33,11 @@ import {
   DISMISSED_KEY,
   resolveUpdate,
   type AvailableUpdate,
+  type FetchedUpdate,
   type UpdateStorage,
 } from "./update-check-policy"
 
-export type { AvailableUpdate }
+export type { AvailableUpdate, UpdateChannel } from "./update-check-policy"
 
 /** Same source Sentry uses for `release`, so the two always agree. */
 export const CURRENT_VERSION = (appJson as { expo?: { version?: string } }).expo?.version ?? "unknown"
@@ -50,7 +51,7 @@ const storage: UpdateStorage = {
   setItem: (key, value) => AsyncStorage.setItem(key, value),
 }
 
-async function fetchLatestRelease(): Promise<AvailableUpdate | null> {
+async function fetchLatestRelease(): Promise<FetchedUpdate | null> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
@@ -72,8 +73,29 @@ async function fetchLatestRelease(): Promise<AvailableUpdate | null> {
 }
 
 /**
+ * The package that installed this app, via the local InstallSource module
+ * (modules/install-source). Loaded lazily and only on Android: the module is
+ * Android-only, and importing it on iOS would throw at load time. Null when
+ * undetermined — the policy then treats the install as sideload.
+ */
+async function readInstallerPackageName(): Promise<string | null> {
+  try {
+    const { getInstallerPackageName } = await import("../../modules/install-source")
+    return await getInstallerPackageName()
+  } catch {
+    return null
+  }
+}
+
+/**
  * Returns the update the user should be told about, or null for "stay quiet".
  * Safe to call on every foreground: the 24h throttle lives in the policy.
+ * The destination URL is routed by install source in the policy (Play installs
+ * go to the Play listing, F-Droid installs get no prompt, sideload goes to
+ * GitHub), and the result carries the channel so the UI can word the prompt
+ * per channel — Play copy says the version is rolling out in stages instead
+ * of promising it is ready now (#276). The banner and the Settings row both
+ * read from here, so there is still exactly one choke point.
  */
 export async function checkForUpdate(options?: {
   force?: boolean
@@ -81,12 +103,14 @@ export async function checkForUpdate(options?: {
   ignoreDismissed?: boolean
 }): Promise<AvailableUpdate | null> {
   if (Platform.OS !== "android") return null
+  const installerPackageName = await readInstallerPackageName()
   return resolveUpdate({
     storage,
     fetchLatest: fetchLatestRelease,
     currentVersion: CURRENT_VERSION,
     force: options?.force,
     ignoreDismissed: options?.ignoreDismissed,
+    installerPackageName,
   })
 }
 

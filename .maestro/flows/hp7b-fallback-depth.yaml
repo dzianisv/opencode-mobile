@@ -1,0 +1,54 @@
+appId: cc.agentlabs.opencode
+name: HP7b - fallback small-message depth reaches oldest (row-streaming transient)
+---
+- launchApp
+# The session list keeps its scroll offset from the hp7 leg; return to
+# the top first so the DOWN search covers the whole list.
+- repeat:
+    times: 5
+    commands:
+      - swipe:
+          direction: DOWN
+          duration: 200
+- scrollUntilVisible:
+    element:
+      text: "HP Fallback Small Session"
+    direction: DOWN
+    timeout: 180000
+- tapOn:
+    text: "HP Fallback Small Session"
+- extendedWaitUntil:
+    visible:
+      id: "chat-bubble-assistant"
+    timeout: 60000
+# 4,000 x ~1 KiB fallback messages (estimate < 32 MiB, no refusal):
+# load-older grows the window to the oldest message.
+- repeat:
+    times: 13
+    commands:
+      - repeat:
+          times: 10
+          commands:
+            - swipe:
+                direction: DOWN
+                duration: 200
+      - waitForAnimationToEnd:
+          timeout: 30000
+# Depth proof: the pager total reaches 4000 with no "+" suffix only
+# when the window holds every message (hasMore=false) — the oldest
+# message (fallback 0) is loaded. Traversing ~3.6Mpx of fallback
+# rows to screenshot fallback 0 itself is not feasible at Maestro
+# traversal rates; the request-log assertion (limit >= 4000) gates
+# the same depth independently.
+- scrollUntilVisible:
+    element:
+      text: ".* / 4000"
+    direction: UP
+    speed: 40
+    visibilityPercentage: 50
+    waitToSettleTimeoutMs: 500
+    timeout: 1800000
+- takeScreenshot: hp7b-fallback-oldest
+- assertVisible:
+    id: "chat-message-input"
+- back

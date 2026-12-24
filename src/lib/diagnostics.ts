@@ -8,9 +8,14 @@ import * as SecureStore from "expo-secure-store"
 import appJson from "../../app.json"
 import { log, formatLogLines } from "./logbuffer"
 import { type Classification, type ProbeAttempt, type ParsedUrl, parseUrl, classify } from "./diagnostics-classify"
+import { toBase64Utf8 } from "./headers"
 import { chatwootConfigured, sendSupportReport } from "./chatwoot"
 import { hasTelemetryConsent, loadTelemetryConsent } from "./telemetry"
 import { redactHostAndUrls } from "./scrub"
+import { fetch as expoFetch } from "expo/fetch"
+import { fetchHeadersOnly, setGuardedFetchImpl } from "./guarded-fetch"
+
+setGuardedFetchImpl(expoFetch as never)
 
 export type { Classification, ProbeAttempt } from "./diagnostics-classify"
 
@@ -45,24 +50,24 @@ export interface DiagnosticReport {
 async function timedFetch(name: string, target: string, init?: RequestInit, opts?: { requireOk?: boolean }): Promise<ProbeAttempt> {
   const requireOk = opts?.requireOk ?? true
   const start = Date.now()
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
   try {
-    const res = await fetch(target, { ...init, signal: controller.signal })
+    // Headers only (#331 §5): the probe needs the status, never the
+    // body — abort/cancel right after headers so a hostile or huge
+    // body is never downloaded. expo/fetch keeps the transport
+    // consistent with the rest of the app.
+    const res = await fetchHeadersOnly(target, init ?? {}, PROBE_TIMEOUT_MS)
     return { name, target, ok: requireOk ? res.ok : true, status: res.status, durationMs: Date.now() - start }
   } catch (error: unknown) {
     const err = error as { name?: string; message?: string; cause?: unknown }
-    const aborted = err?.name === "AbortError"
+    const timedOut = err?.name === "AbortError" || /timed out/i.test(err?.message ?? "")
     return {
       name,
       target,
       ok: false,
       durationMs: Date.now() - start,
-      error: aborted ? `timeout after ${PROBE_TIMEOUT_MS}ms` : err?.message || String(error),
+      error: timedOut ? `timeout after ${PROBE_TIMEOUT_MS}ms` : err?.message || String(error),
       errorCause: err?.cause != null ? String((err.cause as { message?: string })?.message ?? err.cause) : undefined,
     }
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -77,7 +82,10 @@ export async function probeConnection(url: string, auth?: { username: string; pa
   log.info("diag", "probe start", url, "parsed", JSON.stringify(parsed))
 
   const headers: Record<string, string> = {}
-  if (auth) headers["Authorization"] = `Basic ${btoa(`${auth.username}:${auth.password}`)}`
+  // UTF-8-safe base64: raw `btoa` is Latin1-only on Hermes and throws on
+  // non-ASCII credentials (issue #304). `toBase64Utf8` is byte-identical
+  // to plain `btoa` for ASCII input (RFC 7617).
+  if (auth) headers["Authorization"] = `Basic ${toBase64Utf8(`${auth.username}:${auth.password}`)}`
 
   let health: ProbeAttempt
   let root: ProbeAttempt

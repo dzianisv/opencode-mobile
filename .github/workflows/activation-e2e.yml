@@ -42,6 +42,11 @@ on:
       - "tests/fixtures/**"
       - ".maestro/**"
       - ".github/workflows/activation-e2e.yml"
+      # Release-path changes (#330) build a different release APK; they
+      # must get the emulator proof, not skip it.
+      - "plugins/**"
+      - "android/**"
+      - "app.json"
   pull_request:
     branches: [main]
     paths:
@@ -50,6 +55,11 @@ on:
       - "tests/fixtures/**"
       - ".maestro/**"
       - ".github/workflows/activation-e2e.yml"
+      # Release-path changes (#330) build a different release APK; they
+      # must get the emulator proof, not skip it.
+      - "plugins/**"
+      - "android/**"
+      - "app.json"
   workflow_dispatch: {}
 
 jobs:

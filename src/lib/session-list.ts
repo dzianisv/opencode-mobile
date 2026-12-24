@@ -1,6 +1,6 @@
 // Pure, transport-agnostic logic for listing sessions, extracted from sdk.ts so
-// it's unit-testable under plain `node --test` without importing expo/fetch
-// (sdk.ts is RN-only) — same pattern as api-error.ts / file-roots.ts.
+// it's unit-testable under plain `node --test` without importing sdk.ts (which
+// wires the RN transport) — same pattern as api-error.ts / file-roots.ts.
 //
 // Why this exists: a directory-less `GET /session` is directory-SCOPED and
 // returns [] on a server whose active directory has no sessions, so the Recent

@@ -1,3 +1,4 @@
-v0.4.15 — The app now tells you when a new version is out
+v0.4.36 — Ultra Compact chat mode
 
-If you installed OpenCode from a downloaded APK, F-Droid or a mirror, there was no way to find out that a newer version existed. The app now checks once a day and shows a small banner you can dismiss. Settings also shows the version you are actually running instead of a placeholder.
+• New Ultra Compact mode in Settings chat display: sequences of assistant steps with no output collapse into one row, so your messages and the answers stand out.
+• Tap a collapsed row to expand it and see each step. Errors are never collapsed.
