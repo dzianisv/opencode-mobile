@@ -1,6 +1,6 @@
 // Pure request-header construction for the opencode client.
 // Extracted from sdk.ts so the auth + directory-encoding rules are unit-testable
-// without pulling in expo/fetch (which has no resolver outside Metro).
+// without pulling in sdk.ts (which wires the RN transport).
 //
 // Relies only on `btoa`, which is available in both Hermes (RN) and Node >= 16.
 

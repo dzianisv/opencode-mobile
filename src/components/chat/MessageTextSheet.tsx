@@ -1,8 +1,9 @@
-import { useState } from "react"
 import { useAppTheme } from "../../hooks/useAppTheme"
+import { useEffect, useState } from "react"
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useTranslation } from "react-i18next"
+import { chunkText, MAX_INITIAL_CHUNKS, MAX_INITIAL_VIEWS } from "../../lib/text-bounds"
 
 interface Props {
   visible: boolean
@@ -19,10 +20,34 @@ interface Props {
 // outside any virtualized list lets the platform's native selection
 // (long-press → handles → copy) work reliably on both platforms, and gives a
 // "copy all" fallback for whole-message copying.
+//
+// Bounded measure (issue #335): the sheet used to mount the entire flattened
+// message as ONE selectable <Text> — the largest single measure in the app.
+// It now renders bounded chunks, at most MAX_INITIAL_CHUNKS initially, with
+// a "Show more" affordance mounting the rest. Selection works within each
+// chunk; selecting across a chunk boundary is the one capability traded
+// away, and Copy-all still copies the raw full text byte-identically.
 export function MessageTextSheet({ visible, text, onClose }: Props) {
   const { t } = useTranslation()
   const { isDark, isAmoled } = useAppTheme()
   const [copied, setCopied] = useState(false)
+  const [mountedChunks, setMountedChunks] = useState(MAX_INITIAL_CHUNKS)
+
+  // Each open starts from the bounded initial window, whatever the
+  // previous message's expansion state was.
+  useEffect(() => {
+    if (visible) setMountedChunks(MAX_INITIAL_CHUNKS)
+  }, [visible, text])
+
+  const chunks = chunkText(text)
+  // Composed step (#331 + #345): the sheet text is byte-capped
+  // (<=256 Ki, so <=131 chunks), so one tap mounts at most one
+  // MAX_INITIAL_VIEWS batch and reaches the end; the initial window
+  // stays MAX_INITIAL_CHUNKS. Mounting the whole sheet in one tap was
+  // the pre-#345 behavior this replaces — bounded now by the view
+  // budget, not by chunk count alone.
+  const visibleChunks = chunks.slice(0, mountedChunks)
+  const hasMore = visibleChunks.length < chunks.length
 
   const copyAll = async () => {
     await Clipboard.setStringAsync(text)
@@ -43,9 +68,16 @@ export function MessageTextSheet({ visible, text, onClose }: Props) {
           </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator>
-          <Text style={[s.body, isDark && s.textWhite]} selectable>
-            {text}
-          </Text>
+          {visibleChunks.map((chunk, index) => (
+            <Text key={index} style={[s.body, isDark && s.textWhite]} selectable>
+              {chunk}
+            </Text>
+          ))}
+          {hasMore && (
+            <TouchableOpacity onPress={() => setMountedChunks((n) => n + MAX_INITIAL_VIEWS)} testID="text-sheet-show-more" hitSlop={8}>
+              <Text style={[s.showMore, isDark && s.showMoreDark]}>Show more</Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
       </View>
     </Modal>
@@ -80,4 +112,6 @@ const s = StyleSheet.create({
   closeTextDark: { color: "#888888" },
   scroll: { padding: 16 },
   body: { fontSize: 15, lineHeight: 23, color: "#0a0a0a" },
+  showMore: { fontSize: 13, fontWeight: "600", color: "#6d28d9", marginTop: 12 },
+  showMoreDark: { color: "#c4b5fd" },
 })

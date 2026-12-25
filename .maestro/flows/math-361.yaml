@@ -1,0 +1,122 @@
+appId: cc.agentlabs.opencode
+name: LaTeX math rendering - issue 361
+---
+# Acceptance 3 emulator proof (docs/latex-math.md): seeded session
+# (--seed-math, port 4103) with display \[ \] / $$ $$, inline \( \) / $ $,
+# table/list math, 20-fraction paragraph, wide matrix, invalid formula
+# (source fallback), math fence, and prices/shell vars that stay literal.
+# Maestro asserts display accessibility labels (raw TeX) in the hierarchy
+# and literal fallback/currency text; typesetting quality (baseline,
+# wrap, horizontal scroll) is judged from the screenshots this flow takes,
+# attached to the PR. Inline labels may merge into the paragraph node on
+# Android, so they are not asserted here.
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "telemetry-consent-card"
+# At fontScale 2.0 the decline button starts below the fold.
+- scrollUntilVisible:
+    element:
+      id: "telemetry-decline-button"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "telemetry-decline-button"
+- assertVisible:
+    text: "No Connection"
+- tapOn:
+    id: "add-connection-button"
+- tapOn:
+    id: "connect-ip-input"
+- inputText: "127.0.0.1:4103"
+- hideKeyboard
+- tapOn:
+    id: "connect-submit-button"
+- extendedWaitUntil:
+    visible:
+      id: "connection-status-dot"
+    timeout: 40000
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-math"
+    timeout: 15000
+- tapOn:
+    id: "session-item-seed-math"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+# Let the mount queue drain (300 granted nodes/frame) before judging.
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S1_open
+# Reveal every windowed unit (#345 Show more) so the whole seeded message
+# is mounted before scrolling assertions.
+- repeat:
+    times: 12
+    commands:
+      - tapOn:
+          text: "Show more"
+          optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S1b_revealed
+# Scroll through the math message and back: recycle proof. The inverted
+# transcript starts at the newest content; swipe both directions.
+- swipe:
+    direction: DOWN
+    duration: 200
+- swipe:
+    direction: DOWN
+    duration: 200
+- takeScreenshot: math361-S2_scrolled_down
+- swipe:
+    direction: UP
+    duration: 200
+- swipe:
+    direction: UP
+    duration: 200
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S3_scrolled_back
+# Display accessibility labels carry the raw TeX. scrollUntilVisible
+# searches the hierarchy while scrolling the transcript.
+- scrollUntilVisible:
+    element:
+      text: ".*frac.*P\\(B\\|A\\).*"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: math361-S4_display_bayes
+# Invalid formula renders its exact source as mono text.
+- scrollUntilVisible:
+    element:
+      text: ".*frac\\{1\\}.*"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: math361-S5_invalid_source
+# Currency and shell vars stay literal.
+- scrollUntilVisible:
+    element:
+      text: ".*costs \\$5 and \\$10.*"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: math361-S6_currency_literal
+# Display Copy chip: tap, paste into the composer, exact source appears.
+- scrollUntilVisible:
+    element:
+      id: "math-copy-button"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "math-copy-button"
+- tapOn:
+    id: "chat-message-input"
+- longPressOn:
+    id: "chat-message-input"
+- tapOn:
+    text: "Paste"
+    optional: true
+- takeScreenshot: math361-S7_copy_pasted
+- assertVisible:
+    id: "chat-message-input"
+    text: ".*\\\\(frac|sqrt|sum|int).*"

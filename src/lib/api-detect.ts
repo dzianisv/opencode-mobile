@@ -11,8 +11,8 @@
 // either server answers 200 with the web SPA's HTML, which is exactly how a v1 server
 // used to pass v2's health check and then fail on every later request.
 //
-// Kept free of expo/fetch so it runs under plain `node --test` (same pattern as
-// api-error.ts / diagnostics-classify.ts).
+// Kept free of transport imports so it runs under plain `node --test` (same
+// pattern as api-error.ts / diagnostics-classify.ts).
 export type ServerApi = "v1" | "v2"
 
 export interface ServerIdentity {
@@ -26,7 +26,7 @@ export interface ProbeResponse {
   body: string
 }
 
-/** Fetch one path and report the envelope. Implemented by sdk.ts with expo/fetch. */
+/** Fetch one path and report the envelope. Implemented by sdk.ts over fetch. */
 export type ProbeRequest = (path: string) => Promise<ProbeResponse>
 
 function isJson(contentType: string): boolean {

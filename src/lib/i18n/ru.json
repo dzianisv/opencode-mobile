@@ -11,11 +11,38 @@
   },
   "settings": {
     "sections": {
+      "chat": "Чат",
       "security": "Безопасность",
       "notifications": "Уведомления",
+      "display": "Отображение",
       "privacy": "Конфиденциальность",
       "about": "О приложении",
       "appearance": "Внешний вид"
+    },
+    "chat": {
+      "display": {
+        "label": "Отображение чата",
+        "description": "Как активность инструментов показывается в сессиях",
+        "footer": "Применяется ко всем сессиям. Данные сессий не изменяются — только отображение.",
+        "modes": {
+          "full": {
+            "label": "Полная активность",
+            "description": "Каждый вызов инструмента отдельной карточкой, как сейчас"
+          },
+          "compact": {
+            "label": "Компактный",
+            "description": "Вызовы инструментов сгруппированы в одну сворачиваемую строку"
+          },
+          "messages": {
+            "label": "Только сообщения",
+            "description": "Только сообщения; активность за одной плашкой"
+          },
+          "ultra": {
+            "label": "Ультракомпактный",
+            "description": "Ваши сообщения и ответы; пустые шаги одной строкой"
+          }
+        }
+      }
     },
     "security": {
       "biometricOpen": {
@@ -34,6 +61,12 @@
     },
     "notifications": {
       "disabledNotice": "Уведомления отключены на уровне системы. Включите их в настройках, чтобы получать оповещения."
+    },
+    "display": {
+      "messageTimestamps": {
+        "label": "Время сообщений",
+        "description": "Показывать дату и время отправки каждого сообщения"
+      }
     },
     "privacy": {
       "crashReporting": {
@@ -63,7 +96,8 @@
       "en": "English",
       "zhHans": "Simplified Chinese",
       "ru": "Русский",
-      "ja": "Японский"
+      "ja": "Японский",
+      "ar": "Арабский"
     },
     "footer": {
       "appName": "OpenCode Mobile",
@@ -83,7 +117,9 @@
       "dark": "Тёмная",
       "darkDescription": "Тёмные поверхности · #111111",
       "amoled": "AMOLED",
-      "amoledDescription": "Чёрный фон · #000000"
+      "amoledDescription": "Чёрный фон · #000000",
+      "system": "Системная",
+      "systemDescription": "Следовать настройкам устройства"
     }
   },
   "session": {
@@ -99,6 +135,11 @@
       "undo": "Отменить",
       "dismiss": "Скрыть",
       "errorNextAction": "Проверьте соединение с сервером и отправьте снова."
+    },
+    "displayHint": {
+      "message": "Новое: режимы отображения чата — активность инструментов теперь сворачивается в одну строку, длинные задачи легче читать. Текущий вид останется полным, пока вы не переключите.",
+      "tryCompact": "Попробовать компактный",
+      "keepFull": "Оставить полный"
     },
     "nav": {
       "previous": "Назад",
@@ -162,7 +203,21 @@
       "imageFailedMessage": "Не удалось обработать одно или несколько изображений. Попробуйте другое фото.",
       "speechErrorTitle": "Ошибка голосового ввода",
       "speechErrorMessage": "Не удалось использовать голосовой ввод. Проверьте разрешение на микрофон и попробуйте снова."
-    }
+    },
+    "partTruncated": "Обрезано — оригинал {{size}}. Середина этого содержимого не загружена.",
+    "partTruncatedCopy": "Обрезано — оригинал {{size}}. Середина этого содержимого не загружена.",
+    "partStub": "Не загружено — оригинал {{size}}.",
+    "loadFull": "Загрузить полностью",
+    "loadPart": "Загрузить часть",
+    "imageTooLarge": "Изображение слишком большое для показа ({{size}})",
+    "historyLimitServer": "Более раннюю историю загрузить нельзя — окно сервера слишком большое.",
+    "historyLimitRows": "Более ранняя история была сокращена, чтобы приложение оставалось отзывчивым.",
+    "revertTooLarge": "Это сообщение слишком большое для редактирования — оно загружено не полностью.",
+    "showMore": "Показать ещё",
+    "toolOutputTruncated": "Вывод обрезан — оригинал {{size}}.",
+    "partsDropped": "Частей этого сообщения не загружено: {{count}}.",
+    "couldntLoadPart": "Не удалось загрузить эту часть. Возможно, она больше недоступна.",
+    "sheetTruncated": "Обрезано — остальная часть этого сообщения не загружена."
   },
   "connection": {
     "shared": {
@@ -447,6 +502,75 @@
       "patternOnly": "Шаблон: {{pattern}}",
       "patternWithPath": "Шаблон: {{pattern}} в {{path}}"
     },
+    "activityGroup": {
+      "actionOne": "1 действие",
+      "actions": "{{count}} действий",
+      "actionsSoFar": "{{count}} действий пока",
+      "editOne": "1 правка",
+      "edits": "{{count}} правок",
+      "commandOne": "1 команда",
+      "commands": "{{count}} команд",
+      "readOne": "1 чтение",
+      "reads": "{{count}} чтений",
+      "thinking": "мышление",
+      "failed": "не удалось: {{count}}",
+      "moreFailures": "ещё {{count}}",
+      "failureExit": "{{title}} — код выхода {{code}}",
+      "failedTitle": "{{title}} — ошибка",
+      "tapToExpand": "Нажмите, чтобы развернуть",
+      "working": "Работаю…",
+      "showMore": "Показать ещё",
+      "showMoreTools": "Показать ещё вызовы инструментов (осталось {{count}})"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} шагов",
+      "steps_one": "{{formattedCount}} шаг",
+      "steps_two": "{{formattedCount}} шага",
+      "steps_few": "{{formattedCount}} шага",
+      "steps_many": "{{formattedCount}} шагов",
+      "steps_other": "{{formattedCount}} шагов",
+      "actions_zero": "{{formattedCount}} действий",
+      "actions_one": "{{formattedCount}} действие",
+      "actions_two": "{{formattedCount}} действия",
+      "actions_few": "{{formattedCount}} действия",
+      "actions_many": "{{formattedCount}} действий",
+      "actions_other": "{{formattedCount}} действий",
+      "actionsSoFar_zero": "{{formattedCount}} действий пока",
+      "actionsSoFar_one": "{{formattedCount}} действие пока",
+      "actionsSoFar_two": "{{formattedCount}} действия пока",
+      "actionsSoFar_few": "{{formattedCount}} действия пока",
+      "actionsSoFar_many": "{{formattedCount}} действий пока",
+      "actionsSoFar_other": "{{formattedCount}} действий пока",
+      "stepsSoFar_zero": "{{formattedCount}} шагов пока",
+      "stepsSoFar_one": "{{formattedCount}} шаг пока",
+      "stepsSoFar_two": "{{formattedCount}} шага пока",
+      "stepsSoFar_few": "{{formattedCount}} шага пока",
+      "stepsSoFar_many": "{{formattedCount}} шагов пока",
+      "stepsSoFar_other": "{{formattedCount}} шагов пока",
+      "showMoreSteps_zero": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "showMoreSteps_one": "Показать ещё шаги (остался ещё {{formattedCount}} шаг)",
+      "showMoreSteps_two": "Показать ещё шаги (осталось ещё {{formattedCount}} шага)",
+      "showMoreSteps_few": "Показать ещё шаги (осталось ещё {{formattedCount}} шага)",
+      "showMoreSteps_many": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "showMoreSteps_other": "Показать ещё шаги (осталось ещё {{formattedCount}} шагов)",
+      "a11yShowMore_zero": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "a11yShowMore_one": "Показать ещё шаги, остался ещё {{formattedCount}} шаг",
+      "a11yShowMore_two": "Показать ещё шаги, осталось ещё {{formattedCount}} шага",
+      "a11yShowMore_few": "Показать ещё шаги, осталось ещё {{formattedCount}} шага",
+      "a11yShowMore_many": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "a11yShowMore_other": "Показать ещё шаги, осталось ещё {{formattedCount}} шагов",
+      "noActions": "нет действий",
+      "a11yCollapsed": "свёрнуто",
+      "a11yExpanded": "развёрнуто",
+      "a11yWorking": "Работаю",
+      "a11yJoin": ", ",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
+    },
     "sessionInfo": {
       "noUsageData": "Данных об использовании пока нет",
       "loading": "Загрузка...",
@@ -500,6 +624,10 @@
     "body": "Вышла версия {{version}}. У вас {{current}}.",
     "action": "Обновить",
     "dismiss": "Не сейчас",
-    "upToDate": "Установлена последняя версия"
+    "upToDate": "Установлена последняя версия",
+    "playAvailable": "Новая версия выходит поэтапно",
+    "playBody": "Версия {{version}} выходит поэтапно. Play предложит обновление, когда очередь дойдёт до вашего аккаунта. У вас {{current}}.",
+    "playAction": "Проверить в Play",
+    "playRollingOut": "выходит поэтапно"
   }
 }

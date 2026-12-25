@@ -1,7 +1,9 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetFlatList } from "@gorhom/bottom-sheet"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface VariantOption {
   id: string | null
@@ -19,6 +21,7 @@ interface Props {
 
 export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
 
   const effortDescriptions: Record<string, string> = {
     low: t("chat.variantPicker.effort.low"),
@@ -54,7 +57,7 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       // static snapPoints (issue #104): without it the sheet can never open.
       enableDynamicSizing={false}
       enablePanDownToClose
-      backgroundStyle={isDark ? s.sheetDark : s.sheet}
+      backgroundStyle={isAmoled ? s.sheetAmoled : isDark ? s.sheetDark : s.sheet}
       handleIndicatorStyle={{ backgroundColor: isDark ? "#666666" : "#cccccc" }}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} opacity={0.5} />
@@ -63,20 +66,33 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       <View style={s.header}>
         <Text style={[s.title, isDark && s.textWhite]}>{t("chat.variantPicker.title")}</Text>
       </View>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={options}
-        keyExtractor={(item: VariantOption) => item.id ?? "auto"}
+        // Index suffix for null-id options (#357 sibling sweep): two
+        // null-id variants would otherwise share the "auto" cell key.
+        keyExtractor={(item: VariantOption, i: number) => item.id ?? `auto-${i}`}
         renderItem={({ item }: { item: VariantOption }) => {
           const active = item.id === selected
           return (
             <TouchableOpacity
-              style={[s.row, isDark && s.rowDark, active && (isDark ? s.rowSelectedDark : s.rowSelected)]}
+              style={[
+                s.row,
+                isDark && s.rowDark,
+                isAmoled && s.rowAmoled,
+                active && (isAmoled ? s.rowSelectedAmoled : isDark ? s.rowSelectedDark : s.rowSelected),
+              ]}
               onPress={() => handleSelect(item.id)}
               testID={`variant-option-${item.id ?? "auto"}`}
             >
               <View style={s.rowText}>
-                <Text style={[s.rowName, isDark && s.textWhite]}>{item.label}</Text>
-                <Text style={[s.rowDesc, isDark && s.metaDark]}>{item.description}</Text>
+                <Text style={[s.rowName, isDark && s.textWhite]} numberOfLines={1}>
+                  {boundForDisplay(item.label, 200)}
+                </Text>
+                <Text style={[s.rowDesc, isDark && s.metaDark]} numberOfLines={2}>
+                  {boundForDisplay(item.description, 500)}
+                </Text>
               </View>
               {active && <Ionicons name="checkmark-circle" size={20} color="#8b5cf6" />}
             </TouchableOpacity>
@@ -91,6 +107,7 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
 const s = StyleSheet.create({
   sheet: { backgroundColor: "#ffffff" },
   sheetDark: { backgroundColor: "#1a1a1a" },
+  sheetAmoled: { backgroundColor: "#0a0a0a", borderTopWidth: 1, borderTopColor: "#1a1a1a" },
   header: { paddingHorizontal: 16, paddingBottom: 12 },
   title: { fontSize: 18, fontWeight: "700", color: "#0a0a0a" },
   textWhite: { color: "#ffffff" },
@@ -105,8 +122,10 @@ const s = StyleSheet.create({
     borderBottomColor: "#e5e5e5",
   },
   rowDark: { borderBottomColor: "#2a2a2a" },
+  rowAmoled: { borderBottomColor: "#1a1a1a" },
   rowSelected: { backgroundColor: "#f5f3ff" },
   rowSelectedDark: { backgroundColor: "#1f1a2e" },
+  rowSelectedAmoled: { backgroundColor: "#121020" },
   rowText: { flex: 1 },
   rowName: { fontSize: 15, fontWeight: "600", color: "#0a0a0a" },
   rowDesc: { fontSize: 12, color: "#999999", marginTop: 2 },

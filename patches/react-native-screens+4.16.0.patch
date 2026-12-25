@@ -1,0 +1,23 @@
+diff --git a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt
+index 5855d53..87128bc 100644
+--- a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt
++++ b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt
+@@ -71,7 +71,17 @@ class ScreenAnimationDelegate(
+         }
+     }
+ 
+-    override fun onAnimationCancel(animation: Animator) = Unit
++    override fun onAnimationCancel(animation: Animator) {
++        // opencode-mobile #357: a cancelled exit animation (pop
++        // interrupted by a push ~200ms later) must not leak the
++        // removal-transition state startRemovalTransition set —
++        // retained descendants keep mParent while absent from their
++        // parent's child array, which later crashes Fabric's
++        // addViewAt with child-already-has-parent. Mirror the
++        // onAnimationEnd cleanup; endRemovalTransition is idempotent
++        // (guarded by isBeingRemoved) if onAnimationEnd also fires.
++        wrapper.screen.endRemovalTransition()
++    }
+ 
+     override fun onAnimationRepeat(animation: Animator) = Unit
+ 

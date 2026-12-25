@@ -75,7 +75,7 @@ export default function DemoScreen() {
             <MessageBubble message={completion.message} parts={completion.parts} isDark={isDark} />
           )}
 
-          <View style={[s.ctaCard, isDark && s.ctaCardDark]} testID="demo-cta-card">
+          <View style={[s.ctaCard, isDark && s.ctaCardDark, isAmoled && s.ctaCardAmoled]} testID="demo-cta-card">
             <Text style={[s.ctaTitle, isDark && s.textWhite]}>{t("demo.ctaTitle")}</Text>
             <Text style={[s.ctaSubtitle, isDark && s.metaDark]}>{t("demo.ctaSubtitle")}</Text>
             <TouchableOpacity
@@ -135,6 +135,7 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   ctaCardDark: { backgroundColor: "#1a1a1a" },
+  ctaCardAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   ctaTitle: { fontSize: 17, fontWeight: "700", color: "#0a0a0a", textAlign: "center" },
   ctaSubtitle: { fontSize: 13, color: "#666666", marginTop: 6, textAlign: "center", lineHeight: 18 },
   connectButton: {

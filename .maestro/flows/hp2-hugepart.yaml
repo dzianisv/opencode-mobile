@@ -1,0 +1,96 @@
+appId: cc.agentlabs.opencode
+name: HP2 - 100MiB tool part + Load full target hydration
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP Huge Part Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP Huge Part Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    timeout: 120000
+- takeScreenshot: hp2-hugepart-open
+- assertVisible:
+    text: ".*Output truncated.*"
+- tapOn:
+    text: ".*HP part bash.*"
+# END first: the expanded card's tail sits at the initial (bottom)
+# viewport; BEGIN is a full card-height above it. Checking END
+# before the long upward scroll avoids re-crossing the card.
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-BEGIN.*"
+    direction: UP
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp2-hugepart-expanded
+# Load full: target-mode hydration (3 Mi head + 1 Mi tail); the part
+# stays truncated at 100 MiB, BEGIN/END must remain reachable.
+# Seek hardening (run 48254713593): the single speed-40 / 100%-visibility
+# seek overshot the small Load-full row under the windowed list
+# (maxToRenderPerBatch 5) and pinned at the list top. Settle first, seek
+# slowly at 50% visibility, and recover overshoot in either direction
+# with bounded optional passes.
+- waitForAnimationToEnd:
+    timeout: 30000
+- repeat:
+    times: 4
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-hugepart-tHUGE"
+          direction: UP
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 120000
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: "part-load-full-hp-hugepart-tHUGE"
+          direction: DOWN
+          speed: 20
+          visibilityPercentage: 50
+          timeout: 60000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: "part-load-full-hp-hugepart-tHUGE"
+    timeout: 60000
+- tapOn:
+    id: "part-load-full-hp-hugepart-tHUGE"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-hugepart-tHUGE"
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-TOOL-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp2-hugepart-loaded
+- assertVisible:
+    id: "chat-message-input"
+- back

@@ -1,0 +1,49 @@
+appId: cc.agentlabs.opencode
+name: HP4 - 50MiB SSE event oversize drop reconciles via resync
+---
+- launchApp
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- swipe:
+    direction: DOWN
+    duration: 300
+- scrollUntilVisible:
+    element:
+      text: "HP SSE Session"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "HP SSE Session"
+- extendedWaitUntil:
+    visible:
+      id: "part-truncated-hp-sse-tHUGE"
+    timeout: 240000
+- tapOn:
+    text: ".*HP sse bash.*"
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-TOOL-BEGIN.*"
+    timeout: 120000
+# The mock swaps the part server-side and emits a 50 MiB event 3 s after
+# the first message GET. The event exceeds the 4 Mi parser cap, so the
+# new head can only arrive via the oversize resync GET. Wait without
+# scrolling: the resync re-renders the detail head in place.
+- extendedWaitUntil:
+    visible:
+      text: ".*HP-SSE-EVENT-BEGIN.*"
+    timeout: 180000
+- scrollUntilVisible:
+    element:
+      text: ".*HP-SSE-EVENT-END.*"
+    direction: DOWN
+    speed: 20
+    visibilityPercentage: 50
+    timeout: 300000
+- takeScreenshot: hp4-sse-resynced
+- assertVisible:
+    id: "chat-message-input"
+- back

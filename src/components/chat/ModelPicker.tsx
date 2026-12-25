@@ -1,8 +1,10 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useState, useCallback, useMemo, useRef } from "react"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetSectionList, BottomSheetTextInput } from "@gorhom/bottom-sheet"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 interface ModelItem {
   providerID: string
@@ -27,6 +29,7 @@ interface Props {
 
 export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const [search, setSearch] = useState("")
 
   const sections = useMemo(() => {
@@ -91,7 +94,7 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustResize"
-      backgroundStyle={isDark ? s.sheetDark : s.sheet}
+      backgroundStyle={isAmoled ? s.sheetAmoled : isDark ? s.sheetDark : s.sheet}
       handleIndicatorStyle={{ backgroundColor: isDark ? "#666666" : "#cccccc" }}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} opacity={0.5} />
@@ -103,36 +106,48 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
       <View style={s.header}>
         <Text style={[s.title, isDark && s.textWhite]}>{t("chat.modelPicker.title")}</Text>
         <BottomSheetTextInput
-          style={[s.search, isDark && s.searchDark]}
+          style={[s.search, isDark && s.searchDark, isAmoled && s.searchAmoled]}
           placeholder={t("chat.modelPicker.searchPlaceholder")}
           placeholderTextColor={isDark ? "#666666" : "#999999"}
+          keyboardAppearance={isDark ? "dark" : "light"}
           value={search}
           onChangeText={setSearch}
           autoCorrect={false}
           autoCapitalize="none"
         />
       </View>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetSectionList
+        removeClippedSubviews={false}
         sections={sections}
         keyExtractor={(item: ModelItem) => `${item.providerID}/${item.modelID}`}
         renderSectionHeader={({ section }: { section: { title: string } }) => (
-          <View style={[s.sectionHeader, isDark && s.sectionHeaderDark]}>
-            <Text style={[s.sectionTitle, isDark && s.metaDark]}>{section.title}</Text>
+          <View style={[s.sectionHeader, isDark && s.sectionHeaderDark, isAmoled && s.sectionHeaderAmoled]}>
+            <Text style={[s.sectionTitle, isDark && s.metaDark]} numberOfLines={1}>
+              {boundForDisplay(section.title, 200)}
+            </Text>
           </View>
         )}
         renderItem={({ item }: { item: ModelItem }) => {
           const active = selected?.providerID === item.providerID && selected?.modelID === item.modelID
           return (
             <TouchableOpacity
-              style={[s.row, isDark && s.rowDark, active && (isDark ? s.rowSelectedDark : s.rowSelected)]}
+              style={[
+                s.row,
+                isDark && s.rowDark,
+                isAmoled && s.rowAmoled,
+                active && (isAmoled ? s.rowSelectedAmoled : isDark ? s.rowSelectedDark : s.rowSelected),
+              ]}
               onPress={() => handleSelect(item.providerID, item.modelID)}
               testID={`model-option-${item.providerID}-${item.modelID}`}
             >
               <View style={s.rowText}>
                 <Text style={[s.rowName, isDark && s.textWhite]} numberOfLines={1}>
-                  {item.modelName || item.modelID}
+                  {boundForDisplay(item.modelName || item.modelID, 200)}
                 </Text>
-                <Text style={[s.rowProvider, isDark && s.metaDark]}>{item.providerName || item.providerID}</Text>
+                <Text style={[s.rowProvider, isDark && s.metaDark]} numberOfLines={1}>
+                  {boundForDisplay(item.providerName || item.providerID, 200)}
+                </Text>
               </View>
               {active && <Ionicons name="checkmark-circle" size={20} color="#8b5cf6" />}
             </TouchableOpacity>
@@ -148,6 +163,7 @@ export function ModelPicker({ providers, selected, isDark, onSelect, sheetRef }:
 const s = StyleSheet.create({
   sheet: { backgroundColor: "#ffffff" },
   sheetDark: { backgroundColor: "#1a1a1a" },
+  sheetAmoled: { backgroundColor: "#0a0a0a", borderTopWidth: 1, borderTopColor: "#1a1a1a" },
   header: { paddingHorizontal: 16, paddingBottom: 12, gap: 10 },
   title: { fontSize: 18, fontWeight: "700", color: "#0a0a0a" },
   textWhite: { color: "#ffffff" },
@@ -160,6 +176,7 @@ const s = StyleSheet.create({
     color: "#0a0a0a",
   },
   searchDark: { backgroundColor: "#2a2a2a", color: "#ffffff" },
+  searchAmoled: { backgroundColor: "#000000", borderWidth: 1, borderColor: "#1a1a1a" },
   content: { paddingBottom: 40 },
   sectionHeader: {
     backgroundColor: "#f5f5f5",
@@ -167,6 +184,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   sectionHeaderDark: { backgroundColor: "#111111" },
+  sectionHeaderAmoled: { backgroundColor: "#000000" },
   sectionTitle: {
     fontSize: 12,
     fontWeight: "700",
@@ -184,8 +202,10 @@ const s = StyleSheet.create({
     borderBottomColor: "#e5e5e5",
   },
   rowDark: { borderBottomColor: "#2a2a2a" },
+  rowAmoled: { borderBottomColor: "#1a1a1a" },
   rowSelected: { backgroundColor: "#f5f3ff" },
   rowSelectedDark: { backgroundColor: "#1f1a2e" },
+  rowSelectedAmoled: { backgroundColor: "#121020" },
   rowText: { flex: 1 },
   rowName: { fontSize: 15, fontWeight: "500", color: "#0a0a0a" },
   rowProvider: { fontSize: 12, color: "#999999", marginTop: 1 },

@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useCallback, useRef, useState } from "react"
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -6,6 +7,7 @@ import { useTranslation } from "react-i18next"
 import type { Client, FileEntry } from "../../lib/sdk"
 import { parentOf, nameOf } from "../../lib/path-utils"
 import { normalizeRoots, type FileRoot } from "../../lib/file-roots"
+import { boundForDisplay, chunkText, MAX_INITIAL_CHUNKS } from "../../lib/text-bounds"
 
 interface Props {
   sheetRef: React.RefObject<BottomSheet | null>
@@ -29,10 +31,12 @@ export function DirectoryBrowserSheet({
   onDismiss,
 }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const [browseDir, setBrowseDir] = useState<string | null>(null)
   const [entries, setEntries] = useState<FileEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorWindows, setErrorWindows] = useState(1)
   const [jumpPath, setJumpPath] = useState("")
   // Pinned top-level entries (drives, home dir) fetched from GET /file/roots.
   // Stays empty on older servers that don't expose the endpoint, or while a
@@ -183,7 +187,7 @@ export function DirectoryBrowserSheet({
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustResize"
-      backgroundStyle={isDark ? s.sheetDark : s.sheet}
+      backgroundStyle={isAmoled ? s.sheetAmoled : isDark ? s.sheetDark : s.sheet}
       handleIndicatorStyle={{ backgroundColor: isDark ? "#666666" : "#cccccc" }}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} opacity={0.5} />
@@ -201,7 +205,7 @@ export function DirectoryBrowserSheet({
             />
           </TouchableOpacity>
           <Text style={[s.path, isDark && s.dimDark]} numberOfLines={1} ellipsizeMode="head">
-            {browseDir || "…"}
+            {boundForDisplay(browseDir || "…", 1000)}
           </Text>
         </View>
       </View>
@@ -211,7 +215,7 @@ export function DirectoryBrowserSheet({
           {roots.map((root) => (
             <TouchableOpacity
               key={root.path}
-              style={[s.rootChip, isDark && s.rootChipDark, browseDir === root.path && s.rootChipActive]}
+              style={[s.rootChip, isDark && s.rootChipDark, isAmoled && s.rootChipAmoled, browseDir === root.path && s.rootChipActive]}
               onPress={() => enter(root.path)}
               testID={`directory-root-${root.label}`}
             >
@@ -228,7 +232,7 @@ export function DirectoryBrowserSheet({
                 ]}
                 numberOfLines={1}
               >
-                {root.label}
+                {boundForDisplay(root.label, 200)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -237,9 +241,10 @@ export function DirectoryBrowserSheet({
 
       <View style={s.inputWrap}>
         <BottomSheetTextInput
-          style={[s.input, isDark && s.inputDark]}
+          style={[s.input, isDark && s.inputDark, isAmoled && s.inputAmoled]}
           placeholder={t("chat.directoryBrowserSheet.jumpPlaceholder")}
           placeholderTextColor={isDark ? "#666666" : "#999999"}
+          keyboardAppearance={isDark ? "dark" : "light"}
           value={jumpPath}
           onChangeText={setJumpPath}
           onSubmitEditing={goJump}
@@ -255,12 +260,14 @@ export function DirectoryBrowserSheet({
         )}
       </View>
 
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md). */}
       <BottomSheetFlatList
+        removeClippedSubviews={false}
         data={entries}
         keyExtractor={(item: FileEntry) => item.absolute}
         renderItem={({ item }: { item: FileEntry }) => (
           <TouchableOpacity
-            style={[s.row, isDark && s.rowDark]}
+            style={[s.row, isDark && s.rowDark, isAmoled && s.rowAmoled]}
             onPress={() => enter(item.absolute)}
             testID={`directory-row-${item.name}`}
           >
@@ -270,7 +277,7 @@ export function DirectoryBrowserSheet({
               color={item.ignored ? (isDark ? "#555555" : "#bbbbbb") : isDark ? "#888888" : "#666666"}
             />
             <Text style={[s.rowLabel, isDark && s.white, item.ignored && s.rowLabelDim]} numberOfLines={1}>
-              {item.name}
+              {boundForDisplay(item.name, 500)}
             </Text>
             <Ionicons name="chevron-forward" size={16} color={isDark ? "#555555" : "#cccccc"} />
           </TouchableOpacity>
@@ -283,7 +290,22 @@ export function DirectoryBrowserSheet({
             </View>
           ) : error ? (
             <View style={s.centerBox}>
-              <Text style={s.errorText}>{error}</Text>
+              {/* Bounded split rendering (issue #335): server error strings
+                  are unbounded; chunks keep each measure bounded. Bounded
+                  mount batch (issue #345): chunks window instead of
+                  mounting all at once. */}
+              {chunkText(error)
+                .slice(0, MAX_INITIAL_CHUNKS * errorWindows)
+                .map((chunk, index) => (
+                  <Text key={index} style={s.errorText}>
+                    {chunk}
+                  </Text>
+                ))}
+              {chunkText(error).length > MAX_INITIAL_CHUNKS * errorWindows && (
+                <TouchableOpacity onPress={() => setErrorWindows((w) => w + 1)} testID="directory-error-show-more" hitSlop={8}>
+                  <Text style={s.errorText}>Show more</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : null
         }
@@ -298,7 +320,7 @@ export function DirectoryBrowserSheet({
         }
       />
 
-      <View style={s.footer}>
+      <View style={[s.footer, isDark && s.footerDark]}>
         <TouchableOpacity
           style={[s.selectBtn, isDark && s.selectBtnDark, !browseDir && s.selectBtnDisabled]}
           onPress={handleUseFolder}
@@ -320,6 +342,7 @@ export function DirectoryBrowserSheet({
 const s = StyleSheet.create({
   sheet: { backgroundColor: "#ffffff" },
   sheetDark: { backgroundColor: "#1a1a1a" },
+  sheetAmoled: { backgroundColor: "#0a0a0a", borderTopWidth: 1, borderTopColor: "#1a1a1a" },
   header: { paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
   title: { fontSize: 18, fontWeight: "700", color: "#0a0a0a" },
   white: { color: "#ffffff" },
@@ -351,6 +374,7 @@ const s = StyleSheet.create({
     backgroundColor: "#e8e5f0",
   },
   rootChipDark: { backgroundColor: "#2a2040" },
+  rootChipAmoled: { backgroundColor: "#121020", borderWidth: 1, borderColor: "#1a1a1a" },
   rootChipActive: { backgroundColor: "#8b5cf6" },
   rootChipText: {
     fontSize: 12,
@@ -379,6 +403,11 @@ const s = StyleSheet.create({
     backgroundColor: "#2a2a2a",
     color: "#ffffff",
   },
+  inputAmoled: {
+    backgroundColor: "#000000",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
+  },
   goBtn: {
     width: 40,
     height: 40,
@@ -403,6 +432,7 @@ const s = StyleSheet.create({
     marginBottom: 6,
   },
   rowDark: { backgroundColor: "#2a2a2a" },
+  rowAmoled: { backgroundColor: "#000000", borderWidth: 1, borderColor: "#1a1a1a" },
   rowLabel: {
     flex: 1,
     fontSize: 14,
@@ -431,6 +461,9 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: "#e5e5e5",
+  },
+  footerDark: {
+    borderTopColor: "#1a1a1a",
   },
   selectBtn: {
     flexDirection: "row",

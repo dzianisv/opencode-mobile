@@ -33,10 +33,11 @@ import {
   DISMISSED_KEY,
   resolveUpdate,
   type AvailableUpdate,
+  type FetchedUpdate,
   type UpdateStorage,
 } from "./update-check-policy"
 
-export type { AvailableUpdate }
+export type { AvailableUpdate, UpdateChannel } from "./update-check-policy"
 
 /** Same source Sentry uses for `release`, so the two always agree. */
 export const CURRENT_VERSION = (appJson as { expo?: { version?: string } }).expo?.version ?? "unknown"
@@ -50,7 +51,7 @@ const storage: UpdateStorage = {
   setItem: (key, value) => AsyncStorage.setItem(key, value),
 }
 
-async function fetchLatestRelease(): Promise<AvailableUpdate | null> {
+async function fetchLatestRelease(): Promise<FetchedUpdate | null> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
@@ -91,8 +92,10 @@ async function readInstallerPackageName(): Promise<string | null> {
  * Safe to call on every foreground: the 24h throttle lives in the policy.
  * The destination URL is routed by install source in the policy (Play installs
  * go to the Play listing, F-Droid installs get no prompt, sideload goes to
- * GitHub) — the banner and the Settings row both read from here, so there is
- * still exactly one choke point.
+ * GitHub), and the result carries the channel so the UI can word the prompt
+ * per channel — Play copy says the version is rolling out in stages instead
+ * of promising it is ready now (#276). The banner and the Settings row both
+ * read from here, so there is still exactly one choke point.
  */
 export async function checkForUpdate(options?: {
   force?: boolean

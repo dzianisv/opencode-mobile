@@ -1,9 +1,11 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useMemo } from "react"
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import type { Message, Session } from "../../lib/sdk"
 import { formatSessionCost, sessionCost } from "../../lib/session-cost"
+import type { HistoryLimited } from "../../lib/message-merge"
 import type { Provider } from "../../stores/catalog"
 
 interface Props {
@@ -17,6 +19,9 @@ interface Props {
   onLoadAll: () => void
   onScrollToTop: () => void
   onClose: () => void
+  // History-truncation surface (#331 §4): replaces the Load-older action
+  // when retention dropped older rows or the fallback refused.
+  historyLimited?: HistoryLimited
 }
 
 function compact(n: number): string {
@@ -48,11 +53,14 @@ export function SessionInfo({
   onLoadAll,
   onScrollToTop,
   onClose,
+  historyLimited,
 }: Props) {
   const { t } = useTranslation()
-  // Match TUI: last assistant message tokens (context window), cumulative cost
+  const { isAmoled } = useAppTheme()
+  // Match TUI: last assistant message tokens (latest step = context
+  // window), cumulative cost (server session total when sent, #343)
   const stats = useMemo(() => {
-    const cost = sessionCost(messages)
+    const cost = sessionCost(messages, session?.cost)
     let last: Message | null = null
 
     for (const msg of messages) {
@@ -79,7 +87,7 @@ export function SessionInfo({
     const percent = context > 0 ? Math.round((total / context) * 100) : 0
 
     return { cost, input, output, reasoning, cacheRead, cacheWrite, total, percent, context }
-  }, [messages, providers])
+  }, [messages, providers, session?.cost])
 
   if (!visible) return null
 
@@ -90,7 +98,7 @@ export function SessionInfo({
   const updated = session?.time.updated
 
   return (
-    <View style={[s.container, isDark && s.containerDark]}>
+    <View style={[s.container, isDark && s.containerDark, isAmoled && s.containerAmoled]}>
       {/* Top row: tokens + context % + cost — matches TUI header */}
       <View style={s.row}>
         <View style={s.costRow}>
@@ -175,8 +183,12 @@ export function SessionInfo({
 
       {/* Navigation actions */}
       <View style={s.actions}>
-        {hasMore && (
-          <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onLoadAll} disabled={loadingAll}>
+        {historyLimited ? (
+          <Text testID="history-limited" style={[s.actionText, isDark && s.dimDark]}>
+            {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
+          </Text>
+        ) : hasMore && (
+          <TouchableOpacity style={[s.action, isDark && s.actionDark, isAmoled && s.actionAmoled]} onPress={onLoadAll} disabled={loadingAll}>
             {loadingAll ? (
               <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />
             ) : (
@@ -188,7 +200,7 @@ export function SessionInfo({
           </TouchableOpacity>
         )}
         {messages.length > 0 && (
-          <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onScrollToTop}>
+          <TouchableOpacity style={[s.action, isDark && s.actionDark, isAmoled && s.actionAmoled]} onPress={onScrollToTop}>
             <Ionicons name="arrow-up-outline" size={14} color={isDark ? "#888888" : "#666666"} />
             <Text style={[s.actionText, isDark && s.dimDark]}>{t("chat.sessionInfo.jumpToBeginning")}</Text>
           </TouchableOpacity>
@@ -230,6 +242,9 @@ const s = StyleSheet.create({
   containerDark: {
     borderBottomColor: "#1a1a1a",
     backgroundColor: "#111111",
+  },
+  containerAmoled: {
+    backgroundColor: "#000000",
   },
   row: {
     flexDirection: "row",
@@ -342,6 +357,10 @@ const s = StyleSheet.create({
   actionDark: {
     backgroundColor: "#1a1a1a",
     borderColor: "#2a2a2a",
+  },
+  actionAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderColor: "#1a1a1a",
   },
   actionText: {
     fontSize: 12,

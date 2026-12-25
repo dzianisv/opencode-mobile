@@ -41,8 +41,10 @@ function ConnectionItem({
       style={[
         styles.connectionItem,
         isDark && styles.connectionItemDark,
+        isAmoled && styles.connectionItemAmoled,
         isActive && styles.connectionItemActive,
         isActive && isDark && styles.connectionItemActiveDark,
+        isActive && isAmoled && styles.connectionItemActiveAmoled,
       ]}
       onPress={onSelect}
       onLongPress={handleLongPress}
@@ -117,7 +119,10 @@ export default function ConnectionsScreen() {
 
   return (
     <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md):
+          every list explicit false — no clipping detach/reattach. */}
       <FlatList
+        removeClippedSubviews={false}
         data={connections}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -228,11 +233,18 @@ const styles = StyleSheet.create({
   connectionItemDark: {
     borderBottomColor: "#1a1a1a",
   },
+  connectionItemAmoled: {
+    backgroundColor: "#000000",
+    borderBottomColor: "#1a1a1a",
+  },
   connectionItemActive: {
     backgroundColor: "#f0fdf4",
   },
   connectionItemActiveDark: {
     backgroundColor: "#1a2e1a",
+  },
+  connectionItemActiveAmoled: {
+    backgroundColor: "#071407",
   },
   connectionIcon: {
     width: 44,

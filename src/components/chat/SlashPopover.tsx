@@ -1,7 +1,9 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useMemo } from "react"
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Keyboard, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
+import { boundForDisplay } from "../../lib/text-bounds"
 
 export interface SlashCommand {
   trigger: string
@@ -20,6 +22,7 @@ interface Props {
 
 export function SlashPopover({ query, commands, isDark, onSelect }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const filtered = useMemo(() => {
     const q = query.toLowerCase()
     return commands.filter((c) => c.trigger.toLowerCase().startsWith(q) || c.title.toLowerCase().includes(q))
@@ -28,7 +31,7 @@ export function SlashPopover({ query, commands, isDark, onSelect }: Props) {
   if (filtered.length === 0) return null
 
   return (
-    <View style={[s.popover, isDark && s.popoverDark]}>
+    <View style={[s.popover, isDark && s.popoverDark, isAmoled && s.popoverAmoled]}>
       <ScrollView keyboardShouldPersistTaps="always" style={s.scroll}>
         {filtered.map((cmd) => (
           <TouchableOpacity key={cmd.trigger} style={[s.item, isDark && s.itemDark]} onPress={() => onSelect(cmd)}>
@@ -38,10 +41,12 @@ export function SlashPopover({ query, commands, isDark, onSelect }: Props) {
               color={cmd.type === "custom" ? "#8b5cf6" : isDark ? "#888888" : "#666666"}
             />
             <View style={s.textCol}>
-              <Text style={[s.trigger, isDark && s.textWhite]}>/{cmd.trigger}</Text>
+              <Text style={[s.trigger, isDark && s.textWhite]} numberOfLines={1}>
+                /{boundForDisplay(cmd.trigger, 200)}
+              </Text>
               {cmd.description && (
                 <Text style={[s.desc, isDark && s.metaDark]} numberOfLines={1}>
-                  {cmd.description}
+                  {boundForDisplay(cmd.description, 500)}
                 </Text>
               )}
             </View>
@@ -65,6 +70,7 @@ const s = StyleSheet.create({
     maxHeight: 220,
   },
   popoverDark: { backgroundColor: "#1a1a1a", borderTopColor: "#2a2a2a" },
+  popoverAmoled: { backgroundColor: "#0a0a0a", borderTopColor: "#1a1a1a" },
   scroll: { paddingVertical: 4 },
   item: {
     flexDirection: "row",

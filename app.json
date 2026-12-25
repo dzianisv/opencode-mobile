@@ -2,7 +2,7 @@
   "expo": {
     "name": "OpenCode",
     "slug": "opencode-mobile",
-    "version": "0.4.31",
+    "version": "0.4.36",
     "orientation": "default",
     "scheme": "opencode",
     "userInterfaceStyle": "automatic",
@@ -35,7 +35,7 @@
     },
     "android": {
       "package": "cc.agentlabs.opencode",
-      "versionCode": 58,
+      "versionCode": 63,
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -50,6 +50,7 @@
       "expo-router",
       "./plugins/withKeyboardInsets",
       "./plugins/withAndroidMinSdk",
+      "./plugins/withAndroidReleaseOptimization",
       "expo-secure-store",
       "expo-local-authentication",
       [

@@ -1,0 +1,39 @@
+appId: cc.agentlabs.opencode
+name: LaTeX math rendering fontScale 2 dark - issue 361
+---
+# Second pass of the #361 emulator proof, run by scripts/run-e2e-flows.sh
+# after setting font_scale 2.0 + night mode. Reuses the connection/session
+# from the math-361.yaml pass (no clearState): at fontScale 2.0 the
+# telemetry consent card's buttons start below the fold and the card does
+# not scroll, so re-running the connect flow cannot get past consent.
+# Asserts the seeded session still opens and display math labels exist at
+# fontScale 2.0 in dark mode; screenshots are the scaling/theme proof.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "session-item-seed-math"
+    timeout: 30000
+- tapOn:
+    id: "session-item-seed-math"
+- extendedWaitUntil:
+    visible:
+      id: "chat-message-input"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S8_fs20_dark_open
+- repeat:
+    times: 12
+    commands:
+      - tapOn:
+          text: "Show more"
+          optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: math361-S9_fs20_dark_revealed
+- scrollUntilVisible:
+    element:
+      text: ".*frac.*P\\(B\\|A\\).*"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: math361-S10_fs20_dark_bayes

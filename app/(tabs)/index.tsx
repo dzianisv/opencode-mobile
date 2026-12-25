@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState, useRef, useEffect } from "react"
 import { useAppTheme } from "../../src/hooks/useAppTheme"
-import { useSettings } from "../../src/stores/settings"
 import {
   View,
   Text,
@@ -18,6 +17,7 @@ import {
   Linking,
 } from "react-native"
 import { router, useFocusEffect } from "expo-router"
+import { useIsFocused } from "@react-navigation/native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 import { useSessions } from "../../src/stores/sessions"
@@ -114,15 +114,17 @@ function rowKeyExtractor(row: ListRow): string {
 function GroupHeader({
   row,
   isDark,
+  isAmoled,
   onToggle,
 }: {
   row: { directory: string; shortName: string; count: number; collapsed: boolean }
   isDark: boolean
+  isAmoled: boolean
   onToggle: () => void
 }) {
   return (
     <TouchableOpacity
-      style={[styles.groupHeader, isDark && styles.groupHeaderDark]}
+      style={[styles.groupHeader, isDark && styles.groupHeaderDark, isAmoled && styles.groupHeaderAmoled]}
       onPress={onToggle}
       activeOpacity={0.7}
     >
@@ -214,7 +216,7 @@ export default function SessionsScreen() {
 
   // Flatten sessions into header+item rows. Skip headers entirely when
   // everything lives in one directory — a lone header adds noise, not clarity.
-  const rows = useMemo<ListRow[]>(() => {
+  const liveRows = useMemo<ListRow[]>(() => {
     const groups = groupByDirectory(sessions)
     if (groups.length <= 1) {
       return sessions.map((session) => ({ type: "session", session }))
@@ -235,6 +237,21 @@ export default function SessionsScreen() {
     }
     return out
   }, [sessions, collapsedDirs])
+
+  // Frozen rows while unfocused (#357 recurrence, docs/transcript-list.md
+  // invariant 4): this list stays mounted under the pushed session
+  // screen, and the global store keeps churning (selectSession commit,
+  // SSE, a late loadSessions resolve reordering rows). Applying those
+  // updates here generated Fabric mount moves against views the push/pop
+  // transition still retained — the OPENCODE-MOBILE-7 producer. The
+  // snapshot applies fresh rows only while focused; the useFocusEffect
+  // refetch below already refreshes the store on focus, so nothing is
+  // lost by holding the snapshot while covered.
+  const isFocused = useIsFocused()
+  const [rows, setRows] = useState<ListRow[]>(liveRows)
+  useEffect(() => {
+    if (isFocused) setRows(liveRows)
+  }, [isFocused, liveRows])
 
   // Fetch server-known projects when the new session modal opens
   useEffect(() => {
@@ -327,7 +344,7 @@ export default function SessionsScreen() {
   const renderRow = useCallback(
     ({ item: row }: { item: ListRow }) =>
       row.type === "header" ? (
-        <GroupHeader row={row} isDark={isDark} onToggle={() => toggleGroup(row.directory)} />
+        <GroupHeader row={row} isDark={isDark} isAmoled={isAmoled} onToggle={() => toggleGroup(row.directory)} />
       ) : (
         <SessionItem
           session={row.session}
@@ -336,7 +353,7 @@ export default function SessionsScreen() {
           onDelete={() => handleDelete(row.session)}
         />
       ),
-    [isDark, toggleGroup, handleRename, handleDelete],
+    [isDark, isAmoled, toggleGroup, handleRename, handleDelete],
   )
 
   const onCreateSession = async () => {
@@ -541,7 +558,7 @@ export default function SessionsScreen() {
     <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       {/* Connection indicator — tap to switch project */}
       <TouchableOpacity
-        style={[styles.connectionBar, isDark && styles.connectionBarDark]}
+        style={[styles.connectionBar, isDark && styles.connectionBarDark, isAmoled && styles.connectionBarAmoled]}
         onPress={() => dirSheetRef.current?.expand()}
         onLongPress={() => router.push("/(tabs)/connections")}
         activeOpacity={0.7}
@@ -578,7 +595,15 @@ export default function SessionsScreen() {
 
       <UpdateBanner isDark={isDark} />
 
+      {/* removeClippedSubviews off (#357, docs/transcript-list.md):
+          this full-screen list stays mounted under the pushed session
+          screen while push/pop transitions retain its views. Rows are
+          frozen while unfocused (above), so it no longer re-renders
+          from the global store under the transition; clipping stays
+          off as the parallel-producer closure. All sibling lists are
+          now explicit false too (table in the doc). */}
       <FlatList data={rows} keyExtractor={rowKeyExtractor} renderItem={renderRow}
+        removeClippedSubviews={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? "#ffffff" : "#0a0a0a"} />
         }
@@ -593,7 +618,7 @@ export default function SessionsScreen() {
             </View>
           )
         }
-        contentContainerStyle={sessions.length === 0 ? styles.emptyContent : undefined}
+        contentContainerStyle={rows.length === 0 ? styles.emptyContent : undefined}
       />
 
       {/* FAB to create new session */}
@@ -611,7 +636,7 @@ export default function SessionsScreen() {
       <Modal visible={showNewSession} animationType="slide" transparent>
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <TouchableOpacity style={styles.modalDismiss} activeOpacity={1} onPress={() => setShowNewSession(false)} />
-          <View style={[styles.modalContent, isDark && styles.modalContentDark]}>
+          <View style={[styles.modalContent, isDark && styles.modalContentDark, isAmoled && styles.modalContentAmoled]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, isDark && styles.textDark]}>{t("sessionsList.newSessionModal.title")}</Text>
               <TouchableOpacity onPress={() => setShowNewSession(false)}>
@@ -625,7 +650,7 @@ export default function SessionsScreen() {
                 {t("sessionsList.newSessionModal.currentProjectLabel")}
               </Text>
               <TouchableOpacity
-                style={[styles.modalDirBox, isDark && styles.modalDirBoxDark]}
+                style={[styles.modalDirBox, isDark && styles.modalDirBoxDark, isAmoled && styles.modalDirBoxAmoled]}
                 onPress={() => onCreateInDirectory()}
                 disabled={isCreating}
               >
@@ -641,7 +666,7 @@ export default function SessionsScreen() {
                   sections below only appear when the user asks for a
                   different directory. */}
               <TouchableOpacity
-                style={[styles.projectRow, isDark && styles.projectRowDark, { marginTop: 16 }]}
+                style={[styles.projectRow, isDark && styles.projectRowDark, isAmoled && styles.projectRowAmoled, { marginTop: 16 }]}
                 onPress={() => {
                   // Collapsing discards a typed-but-unsubmitted path, so the
                   // footer button can never silently create in a directory
@@ -728,7 +753,7 @@ export default function SessionsScreen() {
                       return (
                         <TouchableOpacity
                           key={p.id}
-                          style={[styles.projectRow, isDark && styles.projectRowDark]}
+                          style={[styles.projectRow, isDark && styles.projectRowDark, isAmoled && styles.projectRowAmoled]}
                           onPress={() => onCreateInDirectory(p.path?.absolute)}
                           disabled={isCreating}
                         >
@@ -751,7 +776,7 @@ export default function SessionsScreen() {
 
               {/* Browse the server's filesystem instead of typing a path */}
               <TouchableOpacity
-                style={[styles.projectRow, isDark && styles.projectRowDark, { marginTop: 16 }]}
+                style={[styles.projectRow, isDark && styles.projectRowDark, isAmoled && styles.projectRowAmoled, { marginTop: 16 }]}
                 onPress={() =>
                   openBrowser(currentProject?.path?.absolute || activeConnection?.directory || null, "create")
                 }
@@ -775,9 +800,10 @@ export default function SessionsScreen() {
                 {t("sessionsList.newSessionModal.enterPathLabel")}
               </Text>
               <TextInput
-                style={[styles.modalInput, isDark && styles.modalInputDark]}
+                style={[styles.modalInput, isDark && styles.modalInputDark, isAmoled && styles.modalInputAmoled]}
                 placeholder={serverHome ? `${serverHome}/...` : "/path/to/project"}
                 placeholderTextColor={isDark ? "#666666" : "#999999"}
+                keyboardAppearance={isDark ? "dark" : "light"}
                 value={customDir}
                 onChangeText={(text) => {
                   // Expand ~ to server home directory
@@ -796,13 +822,13 @@ export default function SessionsScreen() {
               {serverHome && (
                 <View style={styles.pathChips}>
                   <TouchableOpacity
-                    style={[styles.pathChip, isDark && styles.pathChipDark]}
+                    style={[styles.pathChip, isDark && styles.pathChipDark, isAmoled && styles.pathChipAmoled]}
                     onPress={() => setCustomDir(serverHome)}
                   >
                     <Text style={[styles.pathChipText, isDark && styles.pathChipTextDark]}>~</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.pathChip, isDark && styles.pathChipDark]}
+                    style={[styles.pathChip, isDark && styles.pathChipDark, isAmoled && styles.pathChipAmoled]}
                     onPress={() => setCustomDir(serverHome + "/")}
                   >
                     <Text style={[styles.pathChipText, isDark && styles.pathChipTextDark]}>~/</Text>
@@ -867,10 +893,11 @@ export default function SessionsScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <TouchableOpacity style={styles.modalDismiss} activeOpacity={1} onPress={() => setRenaming(null)} />
-          <View style={[styles.renameCard, isDark && styles.renameCardDark]}>
+          <View style={[styles.renameCard, isDark && styles.renameCardDark, isAmoled && styles.renameCardAmoled]}>
             <Text style={[styles.renameTitle, isDark && styles.textDark]}>{t("sessionsList.renameModal.title")}</Text>
             <TextInput
-              style={[styles.modalInput, isDark && styles.modalInputDark]}
+              style={[styles.modalInput, isDark && styles.modalInputDark, isAmoled && styles.modalInputAmoled]}
+              keyboardAppearance={isDark ? "dark" : "light"}
               value={renameText}
               onChangeText={setRenameText}
               onSubmitEditing={submitRename}
@@ -946,6 +973,10 @@ const styles = StyleSheet.create({
   connectionBarDark: {
     borderBottomColor: "#1a1a1a",
   },
+  connectionBarAmoled: {
+    backgroundColor: "#000000",
+    borderBottomColor: "#1a1a1a",
+  },
   connectionInfo: {
     flexDirection: "row",
     alignItems: "center",
@@ -992,6 +1023,10 @@ const styles = StyleSheet.create({
   },
   groupHeaderDark: {
     backgroundColor: "#151515",
+    borderBottomColor: "#1a1a1a",
+  },
+  groupHeaderAmoled: {
+    backgroundColor: "#0a0a0a",
     borderBottomColor: "#1a1a1a",
   },
   groupHeaderText: {
@@ -1160,6 +1195,11 @@ const styles = StyleSheet.create({
   modalContentDark: {
     backgroundColor: "#1a1a1a",
   },
+  modalContentAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderTopWidth: 1,
+    borderColor: "#1a1a1a",
+  },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1190,6 +1230,11 @@ const styles = StyleSheet.create({
   },
   projectRowDark: {
     backgroundColor: "#2a2a2a",
+  },
+  projectRowAmoled: {
+    backgroundColor: "#000000",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
   },
   projectRowActive: {
     backgroundColor: "#f5f3ff",
@@ -1228,6 +1273,11 @@ const styles = StyleSheet.create({
   modalDirBoxDark: {
     backgroundColor: "#2a2a2a",
   },
+  modalDirBoxAmoled: {
+    backgroundColor: "#000000",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
+  },
   modalDirText: {
     fontSize: 15,
     color: "#0a0a0a",
@@ -1245,6 +1295,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#2a2a2a",
     color: "#ffffff",
   },
+  modalInputAmoled: {
+    backgroundColor: "#000000",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
+  },
   pathChips: {
     flexDirection: "row",
     gap: 8,
@@ -1258,6 +1313,11 @@ const styles = StyleSheet.create({
   },
   pathChipDark: {
     backgroundColor: "#2a2040",
+  },
+  pathChipAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
   },
   pathChipText: {
     fontSize: 13,
@@ -1324,6 +1384,11 @@ const styles = StyleSheet.create({
   },
   renameCardDark: {
     backgroundColor: "#1a1a1a",
+  },
+  renameCardAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderWidth: 1,
+    borderColor: "#1a1a1a",
   },
   renameTitle: {
     fontSize: 17,

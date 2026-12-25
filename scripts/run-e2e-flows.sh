@@ -36,7 +36,7 @@ echo "== installing APK =="
 adb install "$APK"
 
 echo "== forwarding mock ports into the emulator (adb reverse) =="
-for p in 4096 4097 4098 4099 4100 4101 4102; do adb reverse "tcp:$p" "tcp:$p"; done
+for p in 4096 4097 4098 4099 4100 4101 4102 4103; do adb reverse "tcp:$p" "tcp:$p"; done
 adb reverse --list
 
 # The subagents flow needs its own mock instance (port 4101, --seed-subagents:
@@ -130,6 +130,22 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
+# The math flow (#361) needs its own mock instance (port 4103, --seed-math).
+echo "== starting math mock on 4103 =="
+nohup node tests/fixtures/mock-opencode-server.ts --port 4103 --seed-math > /tmp/mock-4103.log 2>&1 &
+for i in $(seq 1 30); do
+  if curl -sf --connect-timeout 1 -m 3 "http://127.0.0.1:4103/global/health" > /dev/null 2>&1; then
+    echo "math mock on 4103 is up"
+    break
+  fi
+  if [ "$i" = "30" ]; then
+    echo "::error::math mock server on port 4103 did not come up in 30s"
+    cat /tmp/mock-4103.log || true
+    exit 1
+  fi
+  sleep 1
+done
+
 adb logcat -c || true            # clear, so the captured log is just this run
 
 dump_diag() {
@@ -137,6 +153,7 @@ dump_diag() {
   adb logcat -d > "$ROOT/artifacts/diag/logcat.txt" 2>&1 || true
   cp /tmp/mock-4101.log "$ROOT/artifacts/diag/mock-4101.log" 2>/dev/null || true
   cp /tmp/mock-4102.log "$ROOT/artifacts/diag/mock-4102.log" 2>/dev/null || true
+  cp /tmp/mock-4103.log "$ROOT/artifacts/diag/mock-4103.log" 2>/dev/null || true
   # Maestro writes per-run debug (UI hierarchy + commands) under ~/.maestro/tests
   cp -r "$HOME/.maestro/tests" "$ROOT/artifacts/diag/maestro-tests" 2>/dev/null || true
 }
@@ -148,7 +165,7 @@ rc=0
 # suites and run only the #325 section below, on an animations-ENABLED
 # emulator so native fragment transitions (the crash window) actually run.
 # Default (activation-e2e.yml) is unchanged.
-if [ "${HEADER_RACE_ONLY:-0}" != "1" ]; then
+if [ "${HEADER_RACE_ONLY:-0}" != "1" ] && [ "${MATH_ONLY:-0}" != "1" ]; then
 for f in "${CORE_FLOWS[@]}"; do
   echo "--- flow (core, blocking): $f ---"
   if ! maestro test --debug-output "$ROOT/artifacts/diag/maestro-$f" "$ROOT/.maestro/flows/$f.yaml"; then
@@ -170,9 +187,63 @@ for f in "${NEWER_FLOWS[@]}"; do
     echo "::warning::newer flow FAILED (non-blocking): $f"
   fi
 done
+
+# Bounded-text ANR verdict (issue #335): the diff-scroll flow mounts the
+# large-content fixture (long paragraph + 5,000-char line + 2,000-line code
+# block, expanded on-device). The flow's assertions cover the visible
+# bounded/expand behavior; this logcat verdict is the crash assertion —
+# an ANR, fatal exception, or app-process death anywhere in the
+# core+newer run means the mount path still blocks the main thread.
+# Unlike the flows above, this verdict DOES affect $rc: a reproduced ANR
+# is the regression #335 exists to prevent. (Logcat was cleared before
+# the flows ran, so this log covers exactly this run.)
+echo "== bounded-text ANR verdict (issue 335) =="
+adb logcat -d > "$ROOT/artifacts/diag/logcat-bounded-text.txt" 2>&1 || true
+ANR_LOG="$ROOT/artifacts/diag/logcat-bounded-text.txt"
+anr_rc=0
+if grep -q 'ANR in cc.agentlabs.opencode' "$ANR_LOG"; then
+  echo "::error::REPRODUCED issue 335: ANR in cc.agentlabs.opencode found in logcat"
+  grep -B 5 -A 25 'ANR in cc.agentlabs.opencode' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no ANR in cc.agentlabs.opencode in logcat"
+fi
+if grep -q 'Input dispatching timed out' "$ANR_LOG"; then
+  echo "::error::REPRODUCED issue 335: input dispatching timed out (ANR) found in logcat"
+  grep -B 5 -A 25 'Input dispatching timed out' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no input-dispatch timeout in logcat"
+fi
+if grep -q 'FATAL EXCEPTION' "$ANR_LOG"; then
+  echo "::error::FATAL EXCEPTION found in logcat during core/newer flows"
+  grep -B 5 -A 25 'FATAL EXCEPTION' "$ANR_LOG" | head -n 120 || true
+  anr_rc=1
+else
+  echo "no FATAL EXCEPTION in logcat"
+fi
+if grep -q 'Process cc.agentlabs.opencode.*has died' "$ANR_LOG"; then
+  echo "::error::app process died during core/newer flows"
+  grep 'Process cc.agentlabs.opencode.*has died' "$ANR_LOG" | head -n 20 || true
+  anr_rc=1
+else
+  echo "no app process death in logcat"
+fi
+# Informational only: between flows the app may legitimately be
+# backgrounded, so a missing pid here is not by itself a failure — the
+# greps above are the verdict.
+app_pid=$(adb shell pidof cc.agentlabs.opencode 2>/dev/null | tr -d '\r' || true)
+if [ -n "$app_pid" ]; then
+  echo "app process alive after core/newer flows: pid $app_pid"
+else
+  echo "app process not running after core/newer flows (informational; greps above are the verdict)"
+fi
+if [ "$anr_rc" -ne 0 ]; then
+  rc=1
+fi
 fi
 
-# Header-race stress (#325, Sentry OPENCODE-MOBILE-6): 40+ rapid
+# Header-race stress (#325 OPENCODE-MOBILE-6 + #357 OPENCODE-MOBILE-7 Phase 5): 40+ rapid
 # entry/switch cycles against the 4102 seed, then a deterministic logcat
 # verdict. The flow's own assertions cover user-visible survival and
 # per-session header correctness; the greps below are the crash
@@ -182,7 +253,8 @@ fi
 # setOptions fires was removed with the Stage 3 fix; the gated header
 # effect makes those fires impossible by construction, so the flow now
 # asserts the visible header matches the entered session instead.)
-echo "== header-race flow (issue 325) =="
+if [ "${MATH_ONLY:-0}" != "1" ]; then
+echo "== header-race flow (issues 325 + 357) =="
 race_rc=0
 if maestro test --debug-output "$ROOT/artifacts/diag/maestro-header-race-325" "$ROOT/.maestro/flows/header-race-325.yaml"; then
   echo "== header-race flow PASSED =="
@@ -212,6 +284,16 @@ if grep -qE 'ScreenStackHeaderConfig\.onUpdate|ScreenStackHeaderConfig\.kt' "$RA
 else
   echo "no ScreenStackHeaderConfig crash frame in logcat"
 fi
+# #357 (OPENCODE-MOBILE-7) sibling native state: the clipping
+# detach/reattach bookkeeping failure. Crash-frame text only, never a
+# benign boot warning.
+if grep -q 'Invalid clipping state' "$RACE_LOG"; then
+  echo "::error::REPRODUCED issue 357: 'Invalid clipping state' found in logcat"
+  grep -B 5 -A 25 'Invalid clipping state' "$RACE_LOG" | head -n 120 || true
+  race_rc=1
+else
+  echo "no 'Invalid clipping state' in logcat"
+fi
 if grep -q 'FATAL EXCEPTION' "$RACE_LOG"; then
   echo "::error::FATAL EXCEPTION found in logcat during header-race cycles"
   grep -B 5 -A 25 'FATAL EXCEPTION' "$RACE_LOG" | head -n 120 || true
@@ -235,6 +317,56 @@ else
 fi
 if [ "$race_rc" -ne 0 ]; then
   rc=1
+fi
+fi
+
+# LaTeX math (#361): MATH_ONLY=1 (math-361-e2e.yml) runs only this section.
+# The flow asserts display a11y labels + literal fallback/currency and
+# takes the screenshots judged for baseline/wrap/scroll; the logcat
+# verdict below is the crash/ANR assertion for the inline-SVG-in-Text
+# mount path on Android/Fabric. Second pass at fontScale 2.0 + dark mode
+# for the scaling/theme proof (screenshots renamed between passes).
+if [ "${MATH_ONLY:-0}" = "1" ]; then
+  echo "== math flow (issue 361), fontScale 1.0 light =="
+  math_rc=0
+  if maestro test --debug-output "$ROOT/artifacts/diag/maestro-math-361" "$ROOT/.maestro/flows/math-361.yaml"; then
+    echo "== math flow PASSED (fontScale 1.0) =="
+  else
+    echo "::error::math flow FAILED (fontScale 1.0)"
+    math_rc=1
+  fi
+  find "$ROOT/artifacts/diag/maestro-math-361" -path "*takeScreenshot*" -name "math361-*.png" -exec cp {} "$ROOT/artifacts/screenshots/" \; 2>/dev/null || true
+  for shot in "$ROOT"/artifacts/screenshots/math361-*.png; do
+    [ -f "$shot" ] && mv "$shot" "${shot%.png}-fs10-light.png"
+  done
+  adb shell settings put system font_scale 2.0 || true
+  adb shell cmd uimode night yes || true
+  echo "== math flow (issue 361), fontScale 2.0 dark =="
+  if maestro test --debug-output "$ROOT/artifacts/diag/maestro-math-361-fs20" "$ROOT/.maestro/flows/math-361-fs20.yaml"; then
+    echo "== math flow PASSED (fontScale 2.0 dark) =="
+  else
+    echo "::error::math flow FAILED (fontScale 2.0 dark)"
+    math_rc=1
+  fi
+  find "$ROOT/artifacts/diag/maestro-math-361-fs20" -path "*takeScreenshot*" -name "math361-*.png" -exec cp {} "$ROOT/artifacts/screenshots/" \; 2>/dev/null || true
+  for shot in "$ROOT"/artifacts/screenshots/math361-*.png; do
+    case "$shot" in *fs10*) ;; *) [ -f "$shot" ] && mv "$shot" "${shot%.png}-fs20-dark.png" ;; esac
+  done
+  adb shell settings put system font_scale 1.0 || true
+  adb shell cmd uimode night no || true
+  echo "== math logcat verdict =="
+  adb logcat -d > "$ROOT/artifacts/diag/logcat-math.txt" 2>&1 || true
+  MATH_LOG="$ROOT/artifacts/diag/logcat-math.txt"
+  if grep -qE 'ANR in cc.agentlabs.opencode|Input dispatching timed out|FATAL EXCEPTION|Process cc.agentlabs.opencode.*has died|child already has a parent|Invalid clipping state' "$MATH_LOG"; then
+    echo "::error::REPRODUCED crash/ANR during math flow"
+    grep -B 5 -A 25 -E 'ANR in|FATAL EXCEPTION|has died|child already has a parent|Invalid clipping' "$MATH_LOG" | head -n 120 || true
+    math_rc=1
+  else
+    echo "no ANR/fatal/process-death in logcat during math flow"
+  fi
+  if [ "$math_rc" -ne 0 ]; then
+    rc=1
+  fi
 fi
 
 exit $rc

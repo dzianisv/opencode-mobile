@@ -47,11 +47,18 @@ const palettes: Record<ThemeMode, ThemePalette> = {
   },
 }
 
+export function normalizeAppearancePreference(value: unknown): AppearancePreference {
+  return value === "system" || value === "light" || value === "dark" || value === "amoled"
+    ? value
+    : "system"
+}
+
 export function resolveThemeMode(
   preference: AppearancePreference,
   systemColorScheme: SystemColorScheme,
 ): ThemeMode {
-  if (preference !== "system") return preference
+  const normalized = normalizeAppearancePreference(preference)
+  if (normalized !== "system") return normalized
   return systemColorScheme === "dark" ? "dark" : "light"
 }
 

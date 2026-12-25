@@ -1,5 +1,4 @@
-v0.4.31 — Chat activity indicator
+v0.4.31 — Faster opening for very large chats
 
-• Added a live agent-running animation beside the chat session title.
-• Unified the activity animation on a single blue accent, with opacity-only blue surfaces for related status feedback.
-• Kept the indicator synchronized with server-sent session status and optimistic message sending.
+• Fixed freezes when opening very large chats and big tables.
+• Long messages and tables now open faster, with a tap to expand the rest.

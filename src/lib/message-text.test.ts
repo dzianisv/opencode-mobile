@@ -56,6 +56,11 @@ test("custom labels are used (i18n)", () => {
     result: "结果",
     error: "错误",
     file: "文件",
+    truncated: (size) => `已截断 ${size}`,
+    stub: (size) => `未加载 ${size}`,
+    fileTooLarge: (size) => `太大 ${size}`,
+    partsDropped: (count) => `丢弃 ${count}`,
+    sheetTruncated: "已截断",
   })
   assert.equal(text, "思考过程:\nhmm")
 })
@@ -73,4 +78,60 @@ test("hasSelectableContent detects reasoning-only and tool-only messages", () =>
   assert.equal(hasSelectableContent([{ id: "r", messageID: "m", type: "reasoning", text: "x" }]), true)
   assert.equal(hasSelectableContent([{ id: "t", messageID: "m", type: "tool", tool: "read" }]), true)
   assert.equal(hasSelectableContent([{ id: "f", messageID: "m", type: "file", filename: "shot.png" }]), true)
+})
+
+// --- byte-bound sheet rendering (#331 §3) ---
+
+test("truncated text renders head + marker + tail", () => {
+  const parts: Part[] = [
+    {
+      id: "t1",
+      messageID: "m1",
+      type: "text",
+      text: "HEADTAIL",
+      truncated: { originalBytes: 5 * 1024 * 1024, headChars: 4 },
+    },
+  ]
+  const text = messagePartsToSelectableText(parts)
+  assert.equal(text, "HEAD\nTruncated — original 5.0 MiB. The middle of this content was not loaded.\nTAIL")
+})
+
+test("stub renders preview + stub marker and counts as selectable", () => {
+  const parts: Part[] = [
+    { id: "t1", messageID: "m1", type: "text", text: "preview", truncated: { originalBytes: 2048, stub: true } },
+  ]
+  const text = messagePartsToSelectableText(parts)
+  assert.equal(text, "preview\nNot loaded — original 2 KiB. Load the message to see the full content.")
+  assert.equal(hasSelectableContent(parts), true)
+  assert.equal(hasSelectableContent([{ id: "t2", messageID: "m1", type: "text", text: "", truncated: { originalBytes: 9, stub: true } }]), true)
+})
+
+test("file placeholder renders a too-large line", () => {
+  const parts: Part[] = [
+    { id: "f1", messageID: "m1", type: "file", filename: "big.png", truncated: { originalBytes: 9 * 1024 * 1024 } },
+  ]
+  assert.equal(messagePartsToSelectableText(parts), "File: big.png — File too large to show (9.0 MiB)")
+})
+
+test("dropped parts append a count line", () => {
+  const parts: Part[] = [{ id: "t1", messageID: "m1", type: "text", text: "hi" }]
+  assert.equal(messagePartsToSelectableText(parts, undefined, 44), "hi\n\n44 parts of this message were not loaded.")
+})
+
+test("sheet slices at 256 Ki with a final marker", () => {
+  const parts: Part[] = [{ id: "t1", messageID: "m1", type: "text", text: "x".repeat(300 * 1024) }]
+  const text = messagePartsToSelectableText(parts)
+  assert.equal(text.length, 256 * 1024 + 1 + "Truncated — the rest of this message was not loaded.".length)
+  assert.ok(text.endsWith("Truncated — the rest of this message was not loaded."))
+})
+
+test("tool values render through bounded stringify", () => {
+  const big: Record<string, string> = {}
+  for (let i = 0; i < 500; i++) big[`k${i}`] = "y".repeat(5000)
+  const parts: Part[] = [
+    { id: "tool1", messageID: "m1", type: "tool", tool: "bash", state: { status: "completed", input: big, output: "ok" } },
+  ]
+  const text = messagePartsToSelectableText(parts)
+  assert.ok(text.length <= 256 * 1024 + 200, `sheet text ${text.length} exceeds bound`)
+  assert.ok(!text.includes("y".repeat(5000)), "per-string cap not applied")
 })

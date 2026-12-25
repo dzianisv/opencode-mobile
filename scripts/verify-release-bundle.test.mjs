@@ -62,3 +62,8 @@ test("app.config version mismatch is reported, match is silent", () => {
   assert.deepEqual(checkAppConfig("{", "0.4.14"), ["base/assets/app.config is not valid JSON"])
   assert.deepEqual(checkAppConfig("{", null), [])
 })
+
+test("a digit-starting literal packed after the DSN does not change the project", () => {
+  // Hermes packs literals back to back: DSN + "0..." neighbour must pass.
+  assert.deepEqual(checkBundle(goodBundle("0next-literal"), { expectedProjectId: PROJECT }), [])
+})

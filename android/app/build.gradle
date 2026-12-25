@@ -83,6 +83,24 @@ def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 apply from: new File(["node", "--print", "require('path').dirname(require.resolve('@sentry/react-native/package.json'))"].execute().text.trim(), "sentry.gradle")
 
+// #330 sentry-gradle-plugin start (docs/android-release-optimization.md)
+apply plugin: "io.sentry.android.gradle"
+
+sentry {
+    autoInstallation { enabled = false }
+    includeProguardMapping = true
+    autoUploadProguardMapping = shouldSentryAutoUpload()
+    tracingInstrumentation { enabled = false }
+    uploadNativeSymbols = false
+    autoUploadNativeSymbols = false
+    includeNativeSources = false
+    includeSourceContext = false
+    dexguardEnabled = false
+    includeDependenciesReport = false
+    telemetry = false
+}
+// #330 sentry-gradle-plugin end
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -94,8 +112,8 @@ android {
         applicationId 'cc.agentlabs.opencode'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 58
-        versionName "0.4.31"
+        versionCode 63
+        versionName "0.4.36"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
 
@@ -157,7 +175,7 @@ android {
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
         }

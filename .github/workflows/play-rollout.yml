@@ -1,21 +1,33 @@
-name: Play Rollout (halt / resume / complete)
+name: Play Rollout (halt / resume / step / complete)
 
 # Issue #230 (design §2): moves ONE staged Play release between
 # inProgress / halted / completed after the Sentry watch window
 # (halt on a new FATAL or day-1 UNVERIFIED, resume when telemetry
-# verifies, complete on the day-3 PASS). Dispatch-only — publishing
+# verifies, step the fraction up 20% -> 50% on a day-1-clean gate
+# (#337), complete on the day-3 PASS). Dispatch-only — publishing
 # itself still happens exclusively via publish-play-store.yml.
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Rollout action: halt (inProgress -> halted), resume (halted -> inProgress), complete (inProgress|halted -> completed, 100%)"
+        description: "Rollout action: halt (inProgress -> halted), resume (halted -> inProgress), step (inProgress -> inProgress at a higher fraction), complete (inProgress|halted -> completed, 100%)"
         required: true
         type: choice
         options:
           - halt
           - resume
+          - step
           - complete
+      fraction:
+        description: "New userFraction for action=step (e.g. 0.5). REQUIRED for step, must satisfy 0 < fraction < 1 and exceed the live fraction; must be empty for other actions."
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Validate inside an uncommitted Play edit (no live change, no release-body recording). Use for rehearsals."
+        required: false
+        default: false
+        type: boolean
       version_code:
         description: "Play versionCode of the target release. REQUIRED when track=production; on other tracks empty = the single inProgress release."
         required: false
@@ -54,11 +66,16 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Validate production inputs
+      - name: Validate inputs
         # Fail BEFORE the script makes any Play API call: on production the
         # target versionCode and the release tag to record on are both
         # mandatory (design §2/§3). The script enforces version_code too;
-        # tag is workflow-only, so it is enforced here.
+        # tag is workflow-only, so it is enforced here. Fraction (#337):
+        # required iff action=step, strict numeric parse, 0 < f < 1 —
+        # the script re-checks all of this pre-API as well.
+        env:
+          ACTION: ${{ inputs.action }}
+          FRACTION: ${{ inputs.fraction }}
         run: |
           set -euo pipefail
           if [ "${{ inputs.track }}" = "production" ]; then
@@ -71,6 +88,26 @@ jobs:
               exit 1
             fi
           fi
+          if [ "$ACTION" = "step" ]; then
+            if [ -z "$FRACTION" ]; then
+              echo "::error::fraction is required when action=step"
+              exit 1
+            fi
+            python3 - <<'PYEOF'
+          import os, re, sys
+          raw = os.environ["FRACTION"].strip()
+          if not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", raw):
+              print(f"::error::fraction must be a plain number such as 0.5 (got {raw!r})")
+              sys.exit(1)
+          value = float(raw)
+          if not (0 < value < 1):
+              print(f"::error::fraction {value} is out of bounds: step requires 0 < fraction < 1 (fraction 1 is complete)")
+              sys.exit(1)
+          PYEOF
+          elif [ -n "$FRACTION" ]; then
+            echo "::error::fraction is only valid when action=step (got action=$ACTION)"
+            exit 1
+          fi
 
       - name: Run rollout action
         id: rollout
@@ -81,6 +118,12 @@ jobs:
           ARGS=(--action "${{ inputs.action }}" --track "${{ inputs.track }}")
           if [ -n "${{ inputs.version_code }}" ]; then
             ARGS+=(--version-code "${{ inputs.version_code }}")
+          fi
+          if [ -n "${{ inputs.fraction }}" ]; then
+            ARGS+=(--fraction "${{ inputs.fraction }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=(--dry-run)
           fi
           node scripts/play-rollout.mjs "${ARGS[@]}" | tee "${RUNNER_TEMP}/play-rollout-output.txt"
 
@@ -101,6 +144,7 @@ jobs:
             echo "### Play rollout"
             echo ""
             echo "- action: \`${{ inputs.action }}\`"
+            echo "- dry run: \`${{ inputs.dry_run }}\`"
             echo "- track: \`${{ inputs.track }}\`"
             echo "- versionCode: \`${{ inputs.version_code || 'auto (single inProgress release)' }}\`"
             echo "- resulting status: \`${RESULT_STATUS}\`"
@@ -112,9 +156,12 @@ jobs:
         # Separate from the summary step on purpose (design §3): a failed
         # release-body PATCH must FAIL THE RUN loudly, never be a silent
         # skip. Skipped only when no tag was given (non-production
-        # rehearsals — there the step summary is the record) or when the
-        # rollout itself did not succeed (no implicit success() bypass).
-        if: ${{ inputs.tag != '' }}
+        # rehearsals — there the step summary is the record), on dry runs
+        # (nothing was applied, so nothing is recorded; the script also
+        # withholds its `play-rollout: action=` line on dry runs), or
+        # when the rollout itself did not succeed (no implicit success()
+        # bypass).
+        if: ${{ inputs.tag != '' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -130,6 +177,7 @@ jobs:
           case "${{ inputs.action }}" in
             halt)     ROLLOUT_TEXT="Rollout: halted at fraction ${RESULT_FRACTION} — ${RUN_URL} — ${DATE_UTC}" ;;
             resume)   ROLLOUT_TEXT="Rollout: resumed at fraction ${RESULT_FRACTION} — ${RUN_URL} — ${DATE_UTC}" ;;
+            step)     ROLLOUT_TEXT="Rollout: stepped to fraction ${RESULT_FRACTION} — ${RUN_URL} — ${DATE_UTC}" ;;
             complete) ROLLOUT_TEXT="Rollout: completed to 100% — ${RUN_URL} — ${DATE_UTC}" ;;
             *) echo "::error::unknown action ${{ inputs.action }}"; exit 1 ;;
           esac
