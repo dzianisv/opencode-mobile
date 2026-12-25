@@ -16,7 +16,8 @@
       "notifications": "الإشعارات",
       "display": "العرض",
       "privacy": "الخصوصية",
-      "about": "حول"
+      "about": "حول",
+      "appearance": "المظهر"
     },
     "chat": {
       "display": {
@@ -102,7 +103,19 @@
       "privacyNotSavedTitle": "لم يُحفظ إعداد الخصوصية",
       "privacyNotSavedMessage": "تقارير الأعطال متوقفة في هذه الجلسة، لكن تعذّر حفظ اختيارك. يُرجى المحاولة مرة أخرى.",
       "notificationsDisabledTitle": "الإشعارات معطّلة",
-      "notificationsDisabledMessage": "فعّل إشعارات OpenCode من إعدادات جهازك لتصلك التنبيهات."
+      "notificationsDisabledMessage": "فعّل إشعارات OpenCode من إعدادات جهازك لتصلك التنبيهات.",
+      "appearanceNotSavedTitle": "تعذّر حفظ المظهر",
+      "appearanceNotSavedMessage": "تعذّر حفظ تفضيل المظهر. يُرجى المحاولة مرة أخرى."
+    },
+    "appearance": {
+      "light": "فاتح",
+      "lightDescription": "أسطح فاتحة",
+      "dark": "داكن",
+      "darkDescription": "أسطح داكنة · #111111",
+      "amoled": "AMOLED",
+      "amoledDescription": "أسود خالص · #000000",
+      "system": "النظام",
+      "systemDescription": "اتباع مظهر الجهاز"
     }
   },
   "session": {

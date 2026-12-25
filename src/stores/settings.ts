@@ -47,8 +47,12 @@ interface SettingsState extends Settings {
 }
 
 function applyColorScheme(appearance: AppearancePreference) {
-  Appearance.setColorScheme(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
+  Appearance.setColorScheme?.(appearance === "system" ? null : appearance === "light" ? "light" : "dark")
 }
+
+// Monotonic counter guarding async SecureStore reads/writes so an in-flight
+// load() or failing earlier write cannot clobber a newer user selection.
+let appearanceMutationSeq = 0
 
 function snapshot(get: () => SettingsState): Settings {
   return {
@@ -71,14 +75,19 @@ export const useSettings = create<SettingsState>((set, get) => ({
   loaded: false,
 
   load: async () => {
+    const loadAppearanceSeq = appearanceMutationSeq
     let raw: string | null
     try {
       raw = await SecureStore.getItemAsync(SETTINGS_KEY)
     } catch (error) {
       console.warn("Unable to read persisted settings; using defaults.", error)
-      useAppearance.getState().setPreference("system")
-      applyColorScheme("system")
-      set({ ...DEFAULTS, loaded: true })
+      if (appearanceMutationSeq === loadAppearanceSeq) {
+        useAppearance.getState().setPreference("system")
+        applyColorScheme("system")
+        set({ ...DEFAULTS, loaded: true })
+      } else {
+        set({ ...DEFAULTS, appearance: get().appearance, loaded: true })
+      }
       return
     }
     if (raw) {
@@ -91,9 +100,13 @@ export const useSettings = create<SettingsState>((set, get) => ({
         parsed = value as Partial<Settings>
       } catch (error) {
         console.warn("Unable to parse persisted settings; using defaults.", error)
-        useAppearance.getState().setPreference("system")
-        applyColorScheme("system")
-        set({ ...DEFAULTS, loaded: true })
+        if (appearanceMutationSeq === loadAppearanceSeq) {
+          useAppearance.getState().setPreference("system")
+          applyColorScheme("system")
+          set({ ...DEFAULTS, loaded: true })
+        } else {
+          set({ ...DEFAULTS, appearance: get().appearance, loaded: true })
+        }
         try {
           await persist(snapshot(get))
         } catch (persistError) {
@@ -103,7 +116,10 @@ export const useSettings = create<SettingsState>((set, get) => ({
       }
       // Merge stored settings with defaults so new fields/categories get their default
       const merged = mergeStoredSettings(DEFAULTS, parsed)
-      merged.appearance = normalizeAppearancePreference(parsed.appearance)
+      merged.appearance =
+        appearanceMutationSeq === loadAppearanceSeq
+          ? normalizeAppearancePreference(parsed.appearance)
+          : get().appearance
       // Chat display dual default (issue #320): fresh installs get Compact,
       // upgrading installs keep Full with the one-time hint armed. The
       // resolved values persist immediately so neither the fresh choice nor
@@ -112,16 +128,26 @@ export const useSettings = create<SettingsState>((set, get) => ({
       merged.chatDisplayMode = resolved.chatDisplayMode
       merged.chatDisplayHintSeen = resolved.chatDisplayHintSeen
       set({ ...merged, loaded: true })
-      useAppearance.getState().setPreference(merged.appearance)
-      applyColorScheme(merged.appearance)
+      if (appearanceMutationSeq === loadAppearanceSeq) {
+        useAppearance.getState().setPreference(merged.appearance)
+        applyColorScheme(merged.appearance)
+      }
       setAppLocale(merged.locale)
-      if (resolved.persistNow) await persist(merged)
+      if (resolved.persistNow) {
+        try {
+          await persist(merged)
+        } catch (persistError) {
+          console.warn("Unable to persist migrated settings.", persistError)
+        }
+      }
       return
     }
     // No stored settings at all: fresh install -> Compact (DEFAULTS),
     // persisted immediately so the choice is stable and visible in Settings.
-    useAppearance.getState().setPreference("system")
-    applyColorScheme("system")
+    if (appearanceMutationSeq === loadAppearanceSeq) {
+      useAppearance.getState().setPreference("system")
+      applyColorScheme("system")
+    }
     set({ loaded: true })
     try {
       await persist(snapshot(get))
@@ -148,17 +174,21 @@ export const useSettings = create<SettingsState>((set, get) => ({
     await persist({ ...snapshot(get), locale })
   },
 
-  setAppearance: async (appearance) => {
+  setAppearance: async (rawAppearance) => {
+    const appearance = normalizeAppearancePreference(rawAppearance)
     const previous = get().appearance
+    const seq = ++appearanceMutationSeq
     set({ appearance })
     useAppearance.getState().setPreference(appearance)
     applyColorScheme(appearance)
     try {
       await persist(snapshot(get))
     } catch (error) {
-      set({ appearance: previous })
-      useAppearance.getState().setPreference(previous)
-      applyColorScheme(previous)
+      if (appearanceMutationSeq === seq) {
+        set({ appearance: previous })
+        useAppearance.getState().setPreference(previous)
+        applyColorScheme(previous)
+      }
       throw error
     }
   },

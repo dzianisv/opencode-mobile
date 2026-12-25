@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
@@ -11,9 +12,10 @@ interface Props {
 
 export function PermissionPrompt({ permission, isDark, onReply }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const chunks = chunkText(`${permission.permission}: ${permission.patterns.join(", ")}`)
   return (
-    <View style={[s.card, isDark && s.cardDark]}>
+    <View style={[s.card, isDark && s.cardDark, isAmoled && s.cardAmoled]}>
       <View style={s.header}>
         <Ionicons name="shield-outline" size={18} color="#f59e0b" />
         <Text style={[s.title, isDark && s.textWhite]}>{t("chat.permissionPrompt.title")}</Text>
@@ -51,6 +53,7 @@ const s = StyleSheet.create({
     borderColor: "#fef3c7",
   },
   cardDark: { backgroundColor: "#1a1800", borderColor: "#333300" },
+  cardAmoled: { backgroundColor: "#0a0900", borderColor: "#242200" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
   title: { fontSize: 15, fontWeight: "600", color: "#92400e" },
   textWhite: { color: "#ffffff" },

@@ -38,6 +38,8 @@ function SettingRow({
   isDark,
   right,
   onPress,
+  testID,
+  accessibilityState,
 }: {
   icon: keyof typeof Ionicons.glyphMap
   label: string
@@ -45,6 +47,8 @@ function SettingRow({
   isDark: boolean
   right?: React.ReactNode
   onPress?: () => void
+  testID?: string
+  accessibilityState?: { selected?: boolean }
 }) {
   const { isAmoled } = useAppTheme()
   const content = (
@@ -61,7 +65,17 @@ function SettingRow({
   )
 
   if (onPress) {
-    return <TouchableOpacity onPress={onPress}>{content}</TouchableOpacity>
+    return (
+      <TouchableOpacity
+        onPress={onPress}
+        testID={testID}
+        accessibilityRole={accessibilityState ? "radio" : "button"}
+        accessibilityLabel={description ? `${label}, ${description}` : label}
+        accessibilityState={accessibilityState}
+      >
+        {content}
+      </TouchableOpacity>
+    )
   }
 
   return content
@@ -220,6 +234,8 @@ export default function SettingsScreen() {
             label={option.label}
             description={option.description}
             isDark={isDark}
+            testID={`appearance-option-${option.value}`}
+            accessibilityState={{ selected: selectedAppearance === option.value }}
             onPress={() => void handleAppearancePress(option.value)}
             right={
               selectedAppearance === option.value
@@ -314,7 +330,7 @@ export default function SettingsScreen() {
           )
         })}
         {osGranted === false && (
-          <View style={[styles.settingRow, isDark && styles.settingRowDark]}>
+          <View style={[styles.settingRow, isDark && styles.settingRowDark, isAmoled && styles.settingRowAmoled]}>
             <Text style={[styles.settingDescription, { color: "#ef4444", paddingLeft: 48 }]}>
               {t("settings.notifications.disabledNotice")}
             </Text>
@@ -427,14 +443,19 @@ export default function SettingsScreen() {
         onRequestClose={() => setChatDisplayPickerOpen(false)}
       >
         <Pressable style={styles.pickerBackdrop} onPress={() => setChatDisplayPickerOpen(false)}>
-          <Pressable style={[styles.pickerSheet, isDark && styles.pickerSheetDark]} onPress={() => undefined}>
+          <Pressable style={[styles.pickerSheet, isDark && styles.pickerSheetDark, isAmoled && styles.pickerSheetAmoled]} onPress={() => undefined}>
             <Text style={[styles.pickerTitle, isDark && styles.textDark]}>{t("settings.chat.display.label")}</Text>
             {CHAT_DISPLAY_MODES.map((mode) => {
               const selected = mode === chatDisplayMode
               return (
                 <TouchableOpacity
                   key={mode}
-                  style={[styles.pickerOption, selected && styles.pickerOptionSelected, selected && isDark && styles.pickerOptionSelectedDark]}
+                  style={[
+                    styles.pickerOption,
+                    selected && styles.pickerOptionSelected,
+                    selected && isDark && styles.pickerOptionSelectedDark,
+                    selected && isAmoled && styles.pickerOptionSelectedAmoled,
+                  ]}
                   onPress={() => {
                     void setChatDisplayMode(mode)
                     setChatDisplayPickerOpen(false)
@@ -567,6 +588,11 @@ const styles = StyleSheet.create({
   pickerSheetDark: {
     backgroundColor: "#1a1a1a",
   },
+  pickerSheetAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderTopWidth: 1,
+    borderTopColor: "#1a1a1a",
+  },
   pickerTitle: {
     fontSize: 17,
     fontWeight: "600",
@@ -588,6 +614,9 @@ const styles = StyleSheet.create({
   },
   pickerOptionSelectedDark: {
     backgroundColor: "#1a1a2e",
+  },
+  pickerOptionSelectedAmoled: {
+    backgroundColor: "#121020",
   },
   pickerOptionText: {
     flex: 1,

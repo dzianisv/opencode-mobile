@@ -41,8 +41,10 @@ function ConnectionItem({
       style={[
         styles.connectionItem,
         isDark && styles.connectionItemDark,
+        isAmoled && styles.connectionItemAmoled,
         isActive && styles.connectionItemActive,
         isActive && isDark && styles.connectionItemActiveDark,
+        isActive && isAmoled && styles.connectionItemActiveAmoled,
       ]}
       onPress={onSelect}
       onLongPress={handleLongPress}
@@ -231,11 +233,18 @@ const styles = StyleSheet.create({
   connectionItemDark: {
     borderBottomColor: "#1a1a1a",
   },
+  connectionItemAmoled: {
+    backgroundColor: "#000000",
+    borderBottomColor: "#1a1a1a",
+  },
   connectionItemActive: {
     backgroundColor: "#f0fdf4",
   },
   connectionItemActiveDark: {
     backgroundColor: "#1a2e1a",
+  },
+  connectionItemActiveAmoled: {
+    backgroundColor: "#071407",
   },
   connectionIcon: {
     width: 44,
