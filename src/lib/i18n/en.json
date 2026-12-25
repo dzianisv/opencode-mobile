@@ -36,6 +36,10 @@
           "messages": {
             "label": "Messages Only",
             "description": "Only messages; activity behind one chip"
+          },
+          "ultra": {
+            "label": "Ultra Compact",
+            "description": "Your messages and answers; empty steps in one row"
           }
         }
       }
@@ -517,6 +521,55 @@
       "working": "Working…",
       "showMore": "Show more",
       "showMoreTools": "Show more tool calls ({{count}} more)"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} steps",
+      "steps_one": "{{formattedCount}} step",
+      "steps_two": "{{formattedCount}} steps",
+      "steps_few": "{{formattedCount}} steps",
+      "steps_many": "{{formattedCount}} steps",
+      "steps_other": "{{formattedCount}} steps",
+      "actions_zero": "{{formattedCount}} actions",
+      "actions_one": "{{formattedCount}} action",
+      "actions_two": "{{formattedCount}} actions",
+      "actions_few": "{{formattedCount}} actions",
+      "actions_many": "{{formattedCount}} actions",
+      "actions_other": "{{formattedCount}} actions",
+      "actionsSoFar_zero": "{{formattedCount}} actions so far",
+      "actionsSoFar_one": "{{formattedCount}} action so far",
+      "actionsSoFar_two": "{{formattedCount}} actions so far",
+      "actionsSoFar_few": "{{formattedCount}} actions so far",
+      "actionsSoFar_many": "{{formattedCount}} actions so far",
+      "actionsSoFar_other": "{{formattedCount}} actions so far",
+      "stepsSoFar_zero": "{{formattedCount}} steps so far",
+      "stepsSoFar_one": "{{formattedCount}} step so far",
+      "stepsSoFar_two": "{{formattedCount}} steps so far",
+      "stepsSoFar_few": "{{formattedCount}} steps so far",
+      "stepsSoFar_many": "{{formattedCount}} steps so far",
+      "stepsSoFar_other": "{{formattedCount}} steps so far",
+      "showMoreSteps_zero": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_one": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_two": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_few": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_many": "Show more steps ({{formattedCount}} more)",
+      "showMoreSteps_other": "Show more steps ({{formattedCount}} more)",
+      "a11yShowMore_zero": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_one": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_two": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_few": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_many": "Show more steps, {{formattedCount}} more",
+      "a11yShowMore_other": "Show more steps, {{formattedCount}} more",
+      "noActions": "no actions",
+      "a11yCollapsed": "collapsed",
+      "a11yExpanded": "expanded",
+      "a11yWorking": "Working",
+      "a11yJoin": ", ",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
     },
     "sessionInfo": {
       "noUsageData": "No usage data yet",

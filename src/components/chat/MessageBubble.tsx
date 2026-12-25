@@ -1,5 +1,5 @@
 import { useAppTheme } from "../../hooks/useAppTheme"
-import { memo, useState } from "react"
+import { memo, useLayoutEffect, useState } from "react"
 import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
@@ -42,15 +42,20 @@ interface Props {
   onLoadPart?: (messageID: string, partID: string) => void
   onLoadMessage?: (messageID: string) => void
   couldntLoad?: Record<string, boolean>
-  // Chat display mode (issue #320). "full" is the pre-#320 rendering,
-  // untouched; "compact" folds >= 3 activity parts into one group row;
-  // "messages" folds >= 1 into a chip. Defaults to "full" so callers that
+  // Chat display mode (issue #320, ultra #360). "full" is the pre-#320
+  // rendering, untouched; "compact" folds >= 3 activity parts into one
+  // group row; "messages" and "ultra" fold >= 1 into a chip (ultra
+  // bubbles render with Messages Only semantics). Defaults to "full" so callers that
   // do not pass a mode (the demo screen) render exactly as before.
   displayMode?: ChatDisplayMode
   // Activity-group expansion, owned by the session screen in a set keyed by
   // message id so it survives FlatList cell recycling (issue #320).
   activityExpanded?: boolean
   onToggleActivity?: (messageID: string) => void
+  // Ultra Compact (#360 §6): structural signature report for the sequence
+  // height version. One report on mount is mandatory (even when equal to
+  // the screen's default), then on change; the screen deduplicates.
+  onMemberSignature?: (messageID: string, signature: string) => void
 }
 
 // TODO: Replace with streamdown-rn once React 19 types PR lands - it has
@@ -72,6 +77,7 @@ export const MessageBubble = memo(
     displayMode = "full",
     activityExpanded = false,
     onToggleActivity,
+    onMemberSignature,
   }: Props) {
     const { t } = useTranslation()
     const { isAmoled } = useAppTheme()
@@ -104,6 +110,26 @@ export const MessageBubble = memo(
     const presentation = isUser ? "direct" : activityPresentation(displayMode, summarizeActivity(parts).count)
     const reasoning = reasoningParts.map((p) => p.text ?? "").join("")
     const grouped = presentation === "group" || presentation === "chip"
+
+    // Height-version signature (#360 §6): chip presence/expansion, card
+    // windows, completion/footer presence, stub ids, tool statuses, and
+    // a rendered-line bucket for reasoning only while it is rendered
+    // (grouped + expanded) — hidden streaming reasoning never churns it.
+    const memberSignature = [
+      presentation,
+      activityExpanded ? 1 : 0,
+      toolWindows,
+      errorWindows,
+      live ? 1 : 0,
+      message.tokens ? 1 : 0,
+      toolParts.map((part) => part.state?.status ?? "").join(","),
+      grouped && activityExpanded ? Math.ceil(reasoning.length / 44) : 0,
+      parts.filter((part) => part.truncated).map((part) => part.id).join(","),
+      droppedCount,
+    ].join("|")
+    useLayoutEffect(() => {
+      onMemberSignature?.(message.id, memberSignature)
+    }, [message.id, memberSignature, onMemberSignature])
 
     const loadFull = onLoadFull ? (partID: string) => onLoadFull(message.id, partID) : undefined
     const loadPart = onLoadPart ? (partID: string) => onLoadPart(message.id, partID) : undefined
@@ -421,6 +447,7 @@ export const MessageBubble = memo(
     if ((prev.displayMode ?? "full") !== (next.displayMode ?? "full")) return false
     if (!!prev.activityExpanded !== !!next.activityExpanded) return false
     if (prev.onToggleActivity !== next.onToggleActivity) return false
+    if (prev.onMemberSignature !== next.onMemberSignature) return false
     if (prev.parts.length !== next.parts.length) return false
     for (let i = 0; i < prev.parts.length; i++) {
       if (prev.parts[i] !== next.parts[i]) return false

@@ -183,3 +183,13 @@ F-Droid mainline 4–12 weeks after MR filed.
 - Identity verification: https://play.google.com/console/u/2/developers/8842655543970815326/app-list (Home → Verify your identity)
 - Original handoff doc: `opencode-mobile.playstore.md` (root, mostly historical)
 - Setup notes: `distribution/PLAY_CONSOLE_SETUP.md` (historical)
+
+
+## Release optimization / Play compliance (#330)
+
+Release builds run R8 minify + resource shrinking + optimization
+(DEX-obfuscation compliance, deadline 2027-02-01) and ship 16 KB-aligned
+native libraries. Design, CI guards (mapping file, DEX size, ELF
+alignment on APK/AAB/F-Droid APK) and Sentry ProGuard-mapping UUID
+verification: `docs/android-release-optimization.md`. Package
+`cc.agentlabs.opencode` is unchanged by this work.

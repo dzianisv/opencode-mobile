@@ -36,6 +36,10 @@
           "messages": {
             "label": "الرسائل فقط",
             "description": "الرسائل فقط، والنشاط خلف زر واحد"
+          },
+          "ultra": {
+            "label": "مضغوط جدًا",
+            "description": "رسائلك والإجابات؛ الخطوات الفارغة في صف واحد"
           }
         }
       }
@@ -517,6 +521,55 @@
       "working": "جارٍ العمل…",
       "showMore": "عرض المزيد",
       "showMoreTools": "عرض المزيد من استدعاءات الأدوات ({{count}} أخرى)"
+    },
+    "sequenceRow": {
+      "steps_zero": "{{formattedCount}} خطوة",
+      "steps_one": "{{formattedCount}} خطوة",
+      "steps_two": "{{formattedCount}} خطوتان",
+      "steps_few": "{{formattedCount}} خطوات",
+      "steps_many": "{{formattedCount}} خطوة",
+      "steps_other": "{{formattedCount}} خطوة",
+      "actions_zero": "{{formattedCount}} إجراء",
+      "actions_one": "{{formattedCount}} إجراء",
+      "actions_two": "{{formattedCount}} إجراءان",
+      "actions_few": "{{formattedCount}} إجراءات",
+      "actions_many": "{{formattedCount}} إجراء",
+      "actions_other": "{{formattedCount}} إجراء",
+      "actionsSoFar_zero": "{{formattedCount}} إجراء حتى الآن",
+      "actionsSoFar_one": "{{formattedCount}} إجراء حتى الآن",
+      "actionsSoFar_two": "{{formattedCount}} إجراءان حتى الآن",
+      "actionsSoFar_few": "{{formattedCount}} إجراءات حتى الآن",
+      "actionsSoFar_many": "{{formattedCount}} إجراء حتى الآن",
+      "actionsSoFar_other": "{{formattedCount}} إجراء حتى الآن",
+      "stepsSoFar_zero": "{{formattedCount}} خطوة حتى الآن",
+      "stepsSoFar_one": "{{formattedCount}} خطوة حتى الآن",
+      "stepsSoFar_two": "{{formattedCount}} خطوتان حتى الآن",
+      "stepsSoFar_few": "{{formattedCount}} خطوات حتى الآن",
+      "stepsSoFar_many": "{{formattedCount}} خطوة حتى الآن",
+      "stepsSoFar_other": "{{formattedCount}} خطوة حتى الآن",
+      "showMoreSteps_zero": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "showMoreSteps_one": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "showMoreSteps_two": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "showMoreSteps_few": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "showMoreSteps_many": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "showMoreSteps_other": "عرض المزيد من الخطوات (تبقّى {{formattedCount}})",
+      "a11yShowMore_zero": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "a11yShowMore_one": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "a11yShowMore_two": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "a11yShowMore_few": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "a11yShowMore_many": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "a11yShowMore_other": "عرض المزيد من الخطوات، تبقّى {{formattedCount}}",
+      "noActions": "لا إجراءات",
+      "a11yCollapsed": "مطوي",
+      "a11yExpanded": "موسّع",
+      "a11yWorking": "جارٍ العمل",
+      "a11yJoin": "، ",
+      "a11yOrder": [
+        "lead",
+        "steps",
+        "actions",
+        "state"
+      ]
     },
     "sessionInfo": {
       "noUsageData": "لا توجد بيانات استخدام بعد",

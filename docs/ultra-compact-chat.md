@@ -4,10 +4,12 @@ Design for issue #360: collapse a sequence of assistant messages that
 produced no output into one summary row, so the thread highlights only
 user messages and the assistant messages that actually said something.
 Follow-up to #320 (compact chat modes, PR #352, shipped v0.4.32; see
-`docs/chat-display-modes.md`). Status: design only — no implementation in
-the PR that adds this doc. Implementation is a separate dispatch after
-this design is approved (independent review PASS + 24h fast path,
-product-prd skill).
+`docs/chat-display-modes.md`). Status: implemented in the Stage 3 PR for
+#360 (pure collapse module + reducer, fourth picker mode with i18n ×5,
+SequenceRow + list wiring; slices 1–3 of §6). Slice 4 (release notes,
+close #360 with the shipped version) remains the release act. This doc
+stays the behavior spec; `docs/chat-display-modes.md` is the short
+current-state summary.
 
 Wireframes: `docs/wireframes/ultra-compact-360/` (f1, f2, f3a, f3b, f4, f5, f6, f7 — SVG source;
 descriptions in §5).
@@ -271,7 +273,10 @@ chevron), full bubble width, no role header:
   Separators (`·`) belong to the following segment's prefix, so
   hiding duration or ellipsizing the title never leaves a dangling
   or duplicated separator; AC11 measures these exact segments. Overflow priority, implemented by measuring segment
-  widths against the inner text width: title ellipsizes first; if
+  widths against the inner text width — counts/duration widths are the
+  segments' intrinsic (unconstrained) widths, never the laid-out
+  already-shrunk width, and the indicator segment is budgeted: title
+  ellipsizes first; if
   counts+duration still exceed the width, the duration segment hides;
   counts ellipsize last. Completed rows have no title segment: counts
   is `flex: 1`, duration and chevron follow. Base font size 13dp,
@@ -1016,10 +1021,17 @@ is synchronous over already-loaded rows.
   Auto-follow pinning overrides anchor compensation while the newest
   edge is pinned. Mechanism: the existing #262 compensation
   (`anchorOffsetDelta` over the layout table in `app/session/[id].tsx`)
-  generalized to display-row keys **plus intra-cell member offset**
+  generalized to display-row keys — compensation carries the
+  prev-key → next-key reference pair (a single-key lookup is null on
+  every cross-kind remap) — **plus intra-cell member offset**
   (header + show-more control + preceding mounted member heights, so
   tail show-more and live-append slide, which move the member inside
-  the cell, are compensated too) — on every layout-table rebuild
+  the cell, are compensated too; the within-row reference applies
+  whenever either side's row is a sequence — including same-key
+  length growth below the anchored member on staging settle / live
+  append / estimate→measured swap, where key and intra-cell top are
+  unchanged — while plain→plain keeps the #262 row-offset delta) —
+  on every layout-table rebuild
   (mode switch, staging settle, measured-replaces-estimate, slide,
   paging), scroll offset shifts by exactly the reference point's
   offset delta (inverted-list sign as shipped). Mode switch uses
@@ -1089,7 +1101,7 @@ is synchronous over already-loaded rows.
 
 Approval per product-prd fast path: independent design review PASS on
 this doc + wireframes, posted to #360 with "building starts in 24h
-unless you object", 24h silence = approval. Den is never asked to read
-or approve this PRD. Next step after approval: build dispatch (slices
-in §6) as a separate lead claim on #360; this issue closes when the
-feature ships in a release, with the version named, mirroring #320.
+unless you object", 24h silence = approval (design PR #370 merged
+89ff15e). Implementation followed as the Stage 3 dispatch on #360;
+this issue closes when the feature ships in a release, with the version
+named, mirroring #320.

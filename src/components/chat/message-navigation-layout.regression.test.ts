@@ -93,7 +93,7 @@ describe("#262 list wiring guards (session screen)", () => {
       "MVCP must not be passed (round 2 breaker)",
     )
     assert.doesNotMatch(source, /const MVCP =/, "the MVCP module object must be gone")
-    assert.match(source, /anchorOffsetDelta\(/, "anchor compensation must compute the table delta")
+    assert.match(source, /anchorReferenceDelta\(/, "anchor compensation must compute the table delta")
     assert.match(source, /indexAtOffset\(/, "the anchor row must come from the metrics table")
     assert.match(source, /keyExtractor=\{messageKeyExtractor\}/, "keyExtractor must be module-level")
     assert.match(source, /getItemLayout=\{getItemLayout\}/, "list must receive the stable metrics source")
@@ -148,14 +148,14 @@ describe("#262 list wiring guards (session screen)", () => {
   })
 
   test("seek is deferred out of MessageCell onLayout and heights are epsilon-guarded", () => {
-    assert.match(source, /if \(nav\.target === key\) scheduleSeek\(\)/, "layout must schedule, not run, the seek")
+    assert.match(source, /if \(nav\.target === displayKey\) scheduleSeek\(\)/, "layout must schedule, not run, the seek")
     assert.doesNotMatch(
       source,
-      /nav\.target === key\) seekMessage\(\)/,
+      /nav\.target === displayKey\) seekMessage\(\)/,
       "a synchronous seek inside onLayout re-enters the window update mid-commit",
     )
     assert.match(source, /requestAnimationFrame\(\(\) => \{\s*seekRaf\.current = null\s*seekMessage\(\)/, "seek must run coalesced after layout commit")
-    assert.match(source, /recordHeight\(key, event\.nativeEvent\.layout\.height\)/, "cell heights feed the id cache")
+    assert.match(source, /recordHeight\(heightKeyRef\.current\.get\(displayKey\) \?\? displayKey, event\.nativeEvent\.layout\.height\)/, "cell heights feed the display-key + height-version cache (#360)")
   })
 
   test("scroll-button setter is ref-guarded and streaming follow is non-animated", () => {
@@ -789,4 +789,28 @@ test("#357: native transition-retention patches are present and pinned", () => {
     /\+.*wrapper\.screen\.endRemovalTransition\(\)/,
     "onAnimationCancel must end the removal transition",
   )
+})
+
+test("#360 AC8/AC11: cross-kind anchor compensation, reducer identity, intrinsic segment measure", () => {
+  // AC8: compensation carries the prev-key -> next-key reference pair;
+  // the single-key anchorOffsetDelta lookup is null on cross-kind
+  // transitions and must not be the screen's compensation path.
+  assert.match(source, /anchorReferenceDelta\(/, "compensation uses prev/next reference pair")
+  assert.doesNotMatch(source, /anchorOffsetDelta\(/, "single-key delta cannot compensate cross-kind remaps")
+  // Same-key sequence growth below the anchored member must compensate
+  // too: the pair comes from the pure builder (within-row reference
+  // whenever either side is a sequence), never gated on a key /
+  // intra-cell / cell-nullness transition in the screen.
+  assert.match(source, /anchorReferencePair\(/, "compensation pair built by the pure helper")
+  assert.doesNotMatch(source, /const transition =/, "within-row reference must not be transition-gated")
+  assert.match(source, /type: "anchorUpdate"/, "scroll anchor identity dispatched to reducer")
+  assert.match(source, /type: "navUpdate"/, "nav identity dispatched to reducer")
+  assert.match(source, /onMemberLayout=\{onSequenceMemberLayout\}/, "member heights feed intra-cell offsets")
+  // AC11: counts/duration widths come only from the offscreen intrinsic
+  // measure copies, never the laid-out (already shrunk) visible texts.
+  const rowSource = readFileSync(new URL("./SequenceRow.tsx", import.meta.url), "utf8")
+  assert.match(rowSource, /measureText/, "intrinsic measure copies present")
+  assert.equal(rowSource.match(/setCountsWidth\(/g)?.length, 1, "counts width set only by measure copy")
+  assert.equal(rowSource.match(/setDurationWidth\(/g)?.length, 1, "duration width set only by measure copy")
+  assert.match(rowSource, /indicatorWidth:/, "indicator segment budgeted in row layout")
 })
