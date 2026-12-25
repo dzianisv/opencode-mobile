@@ -5,6 +5,8 @@ import { useEvents } from "../../stores/events"
 import { useSessions } from "../../stores/sessions"
 import { boundForDisplay } from "../../lib/text-bounds"
 
+const ACTIVITY_COLOR = "#3B82F6"
+
 interface Props {
   sessionID: string
   isDark: boolean
@@ -29,7 +31,7 @@ export function StatusIndicator({ sessionID, isDark }: Props) {
 
   return (
     <View style={[s.bar, isDark && s.barDark, isAmoled && s.barAmoled]}>
-      <ActivityIndicator size="small" color="#8b5cf6" />
+      <ActivityIndicator size="small" color={ACTIVITY_COLOR} />
       {/* Bounded display input (issue #335): SSE status text is
           server-controlled; the bar shows at most two lines of a capped
           string so its measure stays bounded. */}
@@ -47,12 +49,18 @@ const s = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: "#f5f3ff",
+    backgroundColor: "rgba(59, 130, 246, 0.08)",
     borderTopWidth: 1,
-    borderTopColor: "#e5e5e5",
+    borderTopColor: "rgba(59, 130, 246, 0.18)",
   },
-  barDark: { backgroundColor: "#1a1a2e", borderTopColor: "#2a2a2a" },
-  barAmoled: { backgroundColor: "#0a0814", borderTopColor: "#1a1a1a" },
-  text: { fontSize: 13, color: "#6d28d9", fontWeight: "500", flex: 1 },
-  textDark: { color: "#a78bfa" },
+  barDark: {
+    backgroundColor: "rgba(59, 130, 246, 0.12)",
+    borderTopColor: "rgba(59, 130, 246, 0.24)",
+  },
+  barAmoled: {
+    backgroundColor: "rgba(59, 130, 246, 0.08)",
+    borderTopColor: "#1a1a1a",
+  },
+  text: { fontSize: 13, color: ACTIVITY_COLOR, fontWeight: "500", flex: 1 },
+  textDark: { color: ACTIVITY_COLOR },
 })

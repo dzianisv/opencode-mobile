@@ -336,6 +336,8 @@ export default function SessionScreen() {
 
   // Derive sending state for this specific session
   const isSending = useSessions((s) => !!(currentSession && s.sending[currentSession.id]))
+  const sessionStatus = useEvents((s) => (currentSession?.id ? s.sessionStatus[currentSession.id] : undefined))
+  const isAgentRunning = sessionStatus ? sessionStatus.type !== "idle" : isSending
 
   const authenticateForMessage = useAuth((s) => s.authenticateForMessage)
   const client = useConnections((s) => s.client)
@@ -2017,6 +2019,7 @@ export default function SessionScreen() {
     showInfo: boolean
     isDark: boolean
     isAmoled: boolean
+    isAgentRunning: boolean
     t: typeof t
   } | null>(null)
 
@@ -2031,6 +2034,7 @@ export default function SessionScreen() {
       showInfo,
       isDark,
       isAmoled,
+      isAgentRunning,
       t,
     }
   })
@@ -2051,6 +2055,23 @@ export default function SessionScreen() {
     if (!navigation.isFocused()) return
     navigation.setOptions({
       title: deps.title || deps.t("session.titleFallback"),
+      headerTitle: () => (
+        <View style={s.headerTitle}>
+          <Text
+            numberOfLines={1}
+            style={[s.headerTitleText, deps.isDark && s.headerTitleTextDark]}
+          >
+            {deps.title || deps.t("session.titleFallback")}
+          </Text>
+          {deps.isAgentRunning && (
+            <ActivityIndicator
+              size="small"
+              color="#3B82F6"
+              accessibilityLabel={deps.t("chat.statusIndicator.working")}
+            />
+          )}
+        </View>
+      ),
       headerRight: () => (
         <View style={s.headerRight}>
           <View
@@ -2179,7 +2200,7 @@ export default function SessionScreen() {
   // headerDepsRef (above) and apply on transitionEnd / fallback.
   useEffect(() => {
     applyHeader()
-  }, [applyHeader, currentSession?.id, currentSession?.title, shortDir, costText, showInfo, isDark, isAmoled, t])
+  }, [applyHeader, currentSession?.id, currentSession?.title, shortDir, costText, showInfo, isDark, isAmoled, isAgentRunning, t])
 
   return (
     <>
@@ -2868,6 +2889,9 @@ const s = StyleSheet.create({
   },
 
   // Header
+  headerTitle: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 220 },
+  headerTitleText: { fontSize: 17, fontWeight: "600", color: "#0a0a0a", flexShrink: 1 },
+  headerTitleTextDark: { color: "#ffffff" },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
   dirBadge: {
     flexDirection: "row",
