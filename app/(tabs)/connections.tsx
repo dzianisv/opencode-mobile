@@ -1,4 +1,5 @@
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, useColorScheme, Alert } from "react-native"
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from "react-native"
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import { router } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
@@ -24,6 +25,7 @@ function ConnectionItem({
   onDelete: () => void
 }) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const typeIcon = connection.type === "local" ? "wifi" : connection.type === "tunnel" ? "globe" : "cloud"
 
   const handleLongPress = () => {
@@ -39,13 +41,15 @@ function ConnectionItem({
       style={[
         styles.connectionItem,
         isDark && styles.connectionItemDark,
+        isAmoled && styles.connectionItemAmoled,
         isActive && styles.connectionItemActive,
         isActive && isDark && styles.connectionItemActiveDark,
+        isActive && isAmoled && styles.connectionItemActiveAmoled,
       ]}
       onPress={onSelect}
       onLongPress={handleLongPress}
     >
-      <View style={styles.connectionIcon}>
+      <View style={[styles.connectionIcon, isDark && styles.connectionIconDark, isAmoled && styles.connectionIconAmoled]}>
         <Ionicons name={typeIcon} size={24} color={isActive ? "#22c55e" : isDark ? "#888888" : "#666666"} />
       </View>
       <View style={styles.connectionContent}>
@@ -88,8 +92,7 @@ function ConnectionItem({
 }
 
 export default function ConnectionsScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   // Selector-narrowed (#262 round 2 sibling sweep).
@@ -115,7 +118,7 @@ export default function ConnectionsScreen() {
   }
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}>
       {/* removeClippedSubviews off (#357, docs/transcript-list.md):
           every list explicit false — no clipping detach/reattach. */}
       <FlatList
@@ -165,6 +168,7 @@ export default function ConnectionsScreen() {
                     style={[
                       styles.pageOption,
                       isDark && styles.pageOptionDark,
+                      isAmoled && styles.pageOptionAmoled,
                       pageSize === size && styles.pageOptionActive,
                       pageSize === size && isDark && styles.pageOptionActiveDark,
                     ]}
@@ -205,7 +209,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
   header: {
     padding: 16,
@@ -229,11 +233,18 @@ const styles = StyleSheet.create({
   connectionItemDark: {
     borderBottomColor: "#1a1a1a",
   },
+  connectionItemAmoled: {
+    backgroundColor: "#000000",
+    borderBottomColor: "#1a1a1a",
+  },
   connectionItemActive: {
     backgroundColor: "#f0fdf4",
   },
   connectionItemActiveDark: {
     backgroundColor: "#1a2e1a",
+  },
+  connectionItemActiveAmoled: {
+    backgroundColor: "#071407",
   },
   connectionIcon: {
     width: 44,
@@ -244,6 +255,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginRight: 12,
   },
+  connectionIconDark: { backgroundColor: "#1a1a1a" },
+  connectionIconAmoled: { backgroundColor: "#000000" },
   connectionContent: {
     flex: 1,
   },
@@ -384,6 +397,7 @@ const styles = StyleSheet.create({
     borderColor: "#2a2a2a",
     backgroundColor: "#1a1a1a",
   },
+  pageOptionAmoled: { borderColor: "#1a1a1a", backgroundColor: "#000000" },
   pageOptionActive: {
     backgroundColor: "#0a0a0a",
     borderColor: "#0a0a0a",

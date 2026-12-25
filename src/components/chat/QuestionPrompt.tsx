@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useRef, useState } from "react"
 import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -30,6 +31,7 @@ interface Props {
 
 export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const [answers, setAnswers] = useState<string[][]>(request.questions.map(() => []))
   const [custom, setCustom] = useState("")
   const [showCustom, setShowCustom] = useState(false)
@@ -83,7 +85,7 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
   }
 
   return (
-    <View style={[s.card, isDark && s.cardDark]}>
+    <View style={[s.card, isDark && s.cardDark, isAmoled && s.cardAmoled]}>
       <View style={s.header}>
         <Ionicons name="chatbubble-ellipses-outline" size={18} color="#8b5cf6" />
         <Text style={[s.title, isDark && s.textWhite]} numberOfLines={2}>
@@ -107,8 +109,10 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
               style={[
                 s.option,
                 isDark && s.optionDark,
+                isAmoled && s.optionAmoled,
                 selected && s.optionSelected,
                 selected && isDark && s.optionSelectedDark,
+                selected && isAmoled && s.optionSelectedAmoled,
               ]}
               onPress={() => toggleOption(opt.label)}
             >
@@ -135,9 +139,10 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
           (showCustom ? (
             <View style={s.customRow}>
               <TextInput
-                style={[s.customInput, isDark && s.customInputDark]}
+                style={[s.customInput, isDark && s.customInputDark, isAmoled && s.customInputAmoled]}
                 placeholder={t("chat.questionPrompt.answerPlaceholder")}
                 placeholderTextColor={isDark ? "#666666" : "#999999"}
+                keyboardAppearance={isDark ? "dark" : "light"}
                 value={custom}
                 onChangeText={setCustom}
                 onSubmitEditing={submitCustom}
@@ -148,7 +153,7 @@ export function QuestionPrompt({ request, isDark, onReply, onReject }: Props) {
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity style={[s.option, isDark && s.optionDark]} onPress={() => setShowCustom(true)}>
+            <TouchableOpacity style={[s.option, isDark && s.optionDark, isAmoled && s.optionAmoled]} onPress={() => setShowCustom(true)}>
               <Text style={[s.optionLabel, { color: "#8b5cf6" }]}>{t("chat.questionPrompt.customAnswerLabel")}</Text>
             </TouchableOpacity>
           ))}
@@ -190,6 +195,7 @@ const s = StyleSheet.create({
     borderColor: "#ede9fe",
   },
   cardDark: { backgroundColor: "#1a1a2e", borderColor: "#2a2a3e" },
+  cardAmoled: { backgroundColor: "#0a0a12", borderColor: "#1a1a26" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
   title: { fontSize: 15, fontWeight: "600", color: "#6d28d9", flex: 1 },
   textWhite: { color: "#ffffff" },
@@ -206,8 +212,10 @@ const s = StyleSheet.create({
     borderColor: "#e5e5e5",
   },
   optionDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a" },
+  optionAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a" },
   optionSelected: { borderColor: "#8b5cf6", backgroundColor: "#f5f3ff" },
   optionSelectedDark: { borderColor: "#8b5cf6", backgroundColor: "#2a1a3e" },
+  optionSelectedAmoled: { borderColor: "#8b5cf6", backgroundColor: "#121020" },
   optionLabel: { fontSize: 14, fontWeight: "600", color: "#0a0a0a" },
   optionLabelSelected: { color: "#6d28d9" },
   optionDesc: { fontSize: 12, color: "#666666", marginTop: 2 },
@@ -225,6 +233,7 @@ const s = StyleSheet.create({
     color: "#0a0a0a",
   },
   customInputDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a", color: "#ffffff" },
+  customInputAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a" },
   customSubmit: { justifyContent: "center", alignItems: "center", padding: 8 },
 
   footer: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 },
