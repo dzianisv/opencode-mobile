@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../src/hooks/useAppTheme"
 import { useCallback, useEffect, useState } from "react"
 import {
   View,
@@ -6,7 +7,6 @@ import {
   TouchableOpacity,
   Switch,
   StyleSheet,
-  useColorScheme,
   Linking,
   Alert,
   Modal,
@@ -39,6 +39,8 @@ function SettingRow({
   isDark,
   right,
   onPress,
+  testID,
+  accessibilityState,
 }: {
   icon: keyof typeof Ionicons.glyphMap
   label: string
@@ -46,10 +48,13 @@ function SettingRow({
   isDark: boolean
   right?: React.ReactNode
   onPress?: () => void
+  testID?: string
+  accessibilityState?: { selected?: boolean }
 }) {
+  const { isAmoled } = useAppTheme()
   const content = (
-    <View style={[styles.settingRow, isDark && styles.settingRowDark]}>
-      <View style={[styles.settingIcon, isDark && styles.settingIconDark]}>
+    <View style={[styles.settingRow, isDark && styles.settingRowDark, isAmoled && styles.settingRowAmoled]}>
+      <View style={[styles.settingIcon, isDark && styles.settingIconDark, isAmoled && styles.settingIconAmoled]}>
         <Ionicons name={icon} size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
       </View>
       <View style={styles.settingContent}>
@@ -61,24 +66,34 @@ function SettingRow({
   )
 
   if (onPress) {
-    return <TouchableOpacity onPress={onPress}>{content}</TouchableOpacity>
+    return (
+      <TouchableOpacity
+        onPress={onPress}
+        testID={testID}
+        accessibilityRole={accessibilityState ? "radio" : "button"}
+        accessibilityLabel={description ? `${label}, ${description}` : label}
+        accessibilityState={accessibilityState}
+      >
+        {content}
+      </TouchableOpacity>
+    )
   }
 
   return content
 }
 
 function SettingSection({ title, children, isDark }: { title: string; children: React.ReactNode; isDark: boolean }) {
+  const { isAmoled } = useAppTheme()
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, isDark && styles.sectionTitleDark]}>{title}</Text>
-      <View style={[styles.sectionContent, isDark && styles.sectionContentDark]}>{children}</View>
+      <View style={[styles.sectionContent, isDark && styles.sectionContentDark, isAmoled && styles.sectionContentAmoled]}>{children}</View>
     </View>
   )
 }
 
 export default function SettingsScreen() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === "dark"
+  const { isDark, isAmoled } = useAppTheme()
   const { t } = useTranslation()
 
   const { settings, hasBiometrics, updateSettings, lock } = useAuth()
@@ -87,11 +102,24 @@ export default function SettingsScreen() {
     setNotification,
     locale,
     setLocale,
+    appearance,
+    setAppearance,
     chatDisplayMode,
     setChatDisplayMode,
     showMessageTimestamps,
     setShowMessageTimestamps,
   } = useSettings()
+  const selectedAppearance = appearance
+  const handleAppearancePress = useCallback(
+    async (value: "system" | "light" | "dark" | "amoled") => {
+      try {
+        await setAppearance(value)
+      } catch {
+        Alert.alert(t("settings.alerts.appearanceNotSavedTitle"), t("settings.alerts.appearanceNotSavedMessage"))
+      }
+    },
+    [setAppearance, t],
+  )
   const [chatDisplayPickerOpen, setChatDisplayPickerOpen] = useState(false)
   const [osGranted, setOsGranted] = useState<boolean | null>(null)
   const [telemetryUpdating, setTelemetryUpdating] = useState(false)
@@ -197,7 +225,32 @@ export default function SettingsScreen() {
   }
 
   return (
-    <ScrollView style={[styles.container, isDark && styles.containerDark]} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]} contentContainerStyle={styles.content}>
+      <SettingSection title={t("settings.sections.appearance")} isDark={isDark}>
+        {([
+          { value: "system", label: t("settings.appearance.system"), description: t("settings.appearance.systemDescription") },
+          { value: "light", label: t("settings.appearance.light"), description: t("settings.appearance.lightDescription") },
+          { value: "dark", label: t("settings.appearance.dark"), description: t("settings.appearance.darkDescription") },
+          { value: "amoled", label: t("settings.appearance.amoled"), description: t("settings.appearance.amoledDescription") },
+        ] as const).map((option) => (
+          <SettingRow
+            key={option.value}
+            icon={option.value === "system" ? "phone-portrait-outline" : option.value === "light" ? "sunny-outline" : option.value === "dark" ? "moon-outline" : "contrast-outline"}
+            label={option.label}
+            description={option.description}
+            isDark={isDark}
+            testID={`appearance-option-${option.value}`}
+            accessibilityState={{ selected: selectedAppearance === option.value }}
+            onPress={() => void handleAppearancePress(option.value)}
+            right={
+              selectedAppearance === option.value
+                ? <Ionicons name="checkmark-circle" size={22} color={isDark ? "#ffffff" : "#0a0a0a"} />
+                : <View style={{ width: 22 }} />
+            }
+          />
+        ))}
+      </SettingSection>
+
       <SettingSection title={t("settings.sections.chat")} isDark={isDark}>
         <SettingRow
           icon="chatbubbles"
@@ -282,7 +335,7 @@ export default function SettingsScreen() {
           )
         })}
         {osGranted === false && (
-          <View style={[styles.settingRow, isDark && styles.settingRowDark]}>
+          <View style={[styles.settingRow, isDark && styles.settingRowDark, isAmoled && styles.settingRowAmoled]}>
             <Text style={[styles.settingDescription, { color: "#ef4444", paddingLeft: 48 }]}>
               {t("settings.notifications.disabledNotice")}
             </Text>
@@ -395,14 +448,19 @@ export default function SettingsScreen() {
         onRequestClose={() => setChatDisplayPickerOpen(false)}
       >
         <Pressable style={styles.pickerBackdrop} onPress={() => setChatDisplayPickerOpen(false)}>
-          <Pressable style={[styles.pickerSheet, isDark && styles.pickerSheetDark]} onPress={() => undefined}>
+          <Pressable style={[styles.pickerSheet, isDark && styles.pickerSheetDark, isAmoled && styles.pickerSheetAmoled]} onPress={() => undefined}>
             <Text style={[styles.pickerTitle, isDark && styles.textDark]}>{t("settings.chat.display.label")}</Text>
             {CHAT_DISPLAY_MODES.map((mode) => {
               const selected = mode === chatDisplayMode
               return (
                 <TouchableOpacity
                   key={mode}
-                  style={[styles.pickerOption, selected && styles.pickerOptionSelected, selected && isDark && styles.pickerOptionSelectedDark]}
+                  style={[
+                    styles.pickerOption,
+                    selected && styles.pickerOptionSelected,
+                    selected && isDark && styles.pickerOptionSelectedDark,
+                    selected && isAmoled && styles.pickerOptionSelectedAmoled,
+                  ]}
                   onPress={() => {
                     void setChatDisplayMode(mode)
                     setChatDisplayPickerOpen(false)
@@ -437,8 +495,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#f5f5f5",
   },
   containerDark: {
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#111111",
   },
+  containerAmoled: { backgroundColor: "#000000" },
   content: {
     paddingBottom: 32,
   },
@@ -466,6 +525,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1a1a1a",
     borderColor: "#2a2a2a",
   },
+  sectionContentAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a" },
   settingRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -477,6 +537,7 @@ const styles = StyleSheet.create({
   settingRowDark: {
     borderBottomColor: "#2a2a2a",
   },
+  settingRowAmoled: { borderBottomColor: "#1a1a1a" },
   settingIcon: {
     width: 36,
     height: 36,
@@ -489,6 +550,7 @@ const styles = StyleSheet.create({
   settingIconDark: {
     backgroundColor: "#2a2a2a",
   },
+  settingIconAmoled: { backgroundColor: "#0a0a0a" },
   settingContent: {
     flex: 1,
   },
@@ -531,6 +593,11 @@ const styles = StyleSheet.create({
   pickerSheetDark: {
     backgroundColor: "#1a1a1a",
   },
+  pickerSheetAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderTopWidth: 1,
+    borderTopColor: "#1a1a1a",
+  },
   pickerTitle: {
     fontSize: 17,
     fontWeight: "600",
@@ -552,6 +619,9 @@ const styles = StyleSheet.create({
   },
   pickerOptionSelectedDark: {
     backgroundColor: "#1a1a2e",
+  },
+  pickerOptionSelectedAmoled: {
+    backgroundColor: "#121020",
   },
   pickerOptionText: {
     flex: 1,

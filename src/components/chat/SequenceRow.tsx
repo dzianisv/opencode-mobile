@@ -11,6 +11,7 @@ import {
   type SequenceSummary,
 } from "../../lib/chat-sequence-collapse"
 import { boundForDisplay } from "../../lib/text-bounds"
+import { useAppTheme } from "../../hooks/useAppTheme"
 
 // Ultra Compact sequence row (issue #360, docs/ultra-compact-chat.md §4.3):
 // a run of >= 2 assistant messages with no visible output collapses into
@@ -59,6 +60,7 @@ export function SequenceRow({
   onMemberLayout,
   renderMember,
 }: Props) {
+  const { isAmoled } = useAppTheme()
   const { t, i18n } = useTranslation()
   const [innerWidth, setInnerWidth] = useState(0)
   const [countsWidth, setCountsWidth] = useState(0)
@@ -130,7 +132,7 @@ export function SequenceRow({
 
   const header = (
     <TouchableOpacity
-      style={[s.row, isDark && s.rowDark]}
+      style={[s.row, isDark && s.rowDark, isAmoled && s.rowAmoled]}
       onPress={() => onToggle(rowKey)}
       activeOpacity={0.7}
       accessibilityRole="button"
@@ -238,7 +240,7 @@ export function SequenceRow({
 
   const showMore = showMoreVisible ? (
     <TouchableOpacity
-      style={[s.showMore, isDark && s.showMoreDark]}
+      style={[s.showMore, isDark && s.showMoreDark, isAmoled && s.showMoreAmoled]}
       onPress={() => onShowMore(rowKey)}
       activeOpacity={0.7}
       accessibilityRole="button"
@@ -286,6 +288,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   rowDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a" },
+  rowAmoled: { backgroundColor: "#0a0a0a", borderColor: "#1a1a1a" },
   rowMain: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
   rowText: { flex: 1 },
   primaryLine: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -314,6 +317,7 @@ const s = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   showMoreDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a" },
+  showMoreAmoled: { backgroundColor: "#0a0a0a", borderColor: "#1a1a1a" },
   showMoreText: { fontSize: 12, color: "#8b5cf6", fontWeight: "600" },
   showMoreTextDark: { color: "#a78bfa" },
 })
