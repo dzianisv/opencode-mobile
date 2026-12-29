@@ -47,7 +47,16 @@ function RootLayout() {
     // Navigate to session when user taps a notification. Connection-drop
     // notifications carry no sessionId (they aren't about a session) — route
     // to the home tab instead of "/session/" (an empty, dead-end route).
+    // Dedupe notification pushes: two taps delivered back-to-back (96ms
+    // apart in OPENCODE-MOBILE-E) push two session screens while the first
+    // transition is still in flight, which crashes the native header
+    // re-attach. Ignore any tap within 1s of the previous notification
+    // push — a deliberate second tap after that still navigates.
+    let lastNotificationPushAt = 0
     const unsubNotifications = notifications.onTap((data) => {
+      const now = Date.now()
+      if (now - lastNotificationPushAt < 1000) return
+      lastNotificationPushAt = now
       if (data.sessionId) router.push(`/session/${data.sessionId}`)
       else router.push("/")
     })

@@ -79,6 +79,17 @@ test("loadSessionList: (c) falls back to /session on 404 (older server)", async 
   assert.deepEqual(out, legacy, "returns the legacy payload unchanged")
 })
 
+test("loadSessionList: legacy non-array payloads resolve to [] (OPENCODE-MOBILE-1P)", async () => {
+  // Old/proxied servers can answer GET /session with an envelope or error
+  // object, and request() resolves undefined on an empty 200 body. The
+  // legacy result must never reach the store as a non-array: the sessions
+  // screen for-ofs it at render and fatals.
+  for (const payload of [{ data: [] }, { error: "x" }, 42, null, undefined]) {
+    const t = transport({ experimental: null, legacy: payload as unknown as Session[] })
+    assert.deepEqual(await loadSessionList(t, { roots: true }), [], `payload ${JSON.stringify(payload)} -> []`)
+  }
+})
+
 test("loadSessionList: (d) sorts by time.updated descending (most recent first)", async () => {
   const t = transport({
     experimental: [
