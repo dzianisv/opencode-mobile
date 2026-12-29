@@ -1,3 +1,35 @@
+diff --git a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+index 89a9580..3dcc469 100644
+--- a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
++++ b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+@@ -6,6 +6,7 @@ import android.graphics.PorterDuffColorFilter
+ import android.text.TextUtils
+ import android.util.TypedValue
+ import android.view.Gravity
++import android.view.ViewGroup
+ import android.view.View.OnClickListener
+ import android.widget.ImageView
+ import android.widget.TextView
+@@ -336,6 +337,19 @@ class ScreenStackHeaderConfig(
+                 else -> {}
+             }
+             view.layoutParams = params
++            // opencode-mobile #325 / OPENCODE-MOBILE-E: onUpdate re-adds
++            // configSubviews with no parent check. A subview whose detach
++            // was transition-deferred (mParent retained, absent from the
++            // child array) or still parented to the previous screen's
++            // toolbar crashes addView with child-already-has-parent —
++            // reachable via fragment attach (onAttachedToWindow), which
++            // the JS header guards cannot influence. End any removal
++            // transition and detach from the existing parent first, same
++            // pattern as the react-native SurfaceMountingManager patch.
++            (view.parent as? ViewGroup)?.let { parent ->
++                parent.endViewTransition(view)
++                parent.removeView(view)
++            }
+             toolbar.addView(view)
+             i++
+         }
 diff --git a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt
 index 5855d53..87128bc 100644
 --- a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/events/ScreenAnimationDelegate.kt
