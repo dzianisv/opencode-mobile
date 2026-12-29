@@ -1,0 +1,5 @@
+v0.4.37 — Crash fixes
+
+• Fixed a crash loop that could happen when a server returned an unexpected session list.
+• Fixed a native crash when opening screens, and a double navigation when tapping a notification.
+• Smaller optimized Android build, and a clearer message when sign-in sends no credentials.
