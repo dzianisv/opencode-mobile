@@ -1,7 +1,7 @@
 # Appearance themes
 
 Settings > Appearance offers four modes, persisted in SecureStore
-(`appearancePreference` in `src/stores/settings.ts`):
+(`appearance` field of the `opencode_settings` JSON in `src/stores/settings.ts`):
 
 - **System** — follows the OS color scheme.
 - **Light** — light surfaces (`#ffffff` background).
