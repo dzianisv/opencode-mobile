@@ -83,6 +83,10 @@
         "label": "GitHub",
         "description": "ソースコードを見る"
       },
+      "company": {
+        "label": "会社",
+        "description": "VIBE TECHNOLOGIES, LLC — agentlabs.cc"
+      },
       "docs": {
         "label": "ドキュメント",
         "description": "OpenCodeの使い方を知る"

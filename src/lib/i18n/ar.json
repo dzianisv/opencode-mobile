@@ -83,6 +83,10 @@
         "label": "GitHub",
         "description": "عرض الشيفرة المصدرية"
       },
+      "company": {
+        "label": "الشركة",
+        "description": "VIBE TECHNOLOGIES, LLC — agentlabs.cc"
+      },
       "docs": {
         "label": "التوثيق",
         "description": "تعلّم كيفية استخدام OpenCode"
