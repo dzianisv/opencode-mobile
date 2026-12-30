@@ -415,35 +415,6 @@ export default function AddConnectionScreen() {
           )}
         </TouchableOpacity>
 
-        {/* Help text */}
-        <View style={[styles.helpBox, isDark && styles.helpBoxDark]}>
-          <Text style={[styles.helpTitle, isDark && styles.textDark]}>{t("connection.add.quick.helpTitle")}</Text>
-          <Text style={[styles.helpText, isDark && styles.hintDark]}>
-            {t("connection.add.quick.helpMacPrefix")}
-            {"\n"}
-            <Text style={styles.code}>ipconfig getifaddr en0</Text>
-          </Text>
-          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
-            {t("connection.add.quick.helpTailscalePrefix")}
-            {"\n"}
-            <Text style={styles.code}>http://100.64.12.34:4096</Text>
-            {"\n"}
-            <Text style={styles.code}>http://my-mac.tailnet.ts.net:4096</Text>
-          </Text>
-          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
-            {t("connection.add.quick.helpProtocolPrefix")}
-            <Text style={styles.code}>http://</Text>
-            {t("connection.add.quick.helpProtocolMiddle")}
-            <Text style={styles.code}>https://</Text>
-            {t("connection.add.quick.helpProtocolSuffix")}
-          </Text>
-          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
-            {t("connection.add.quick.helpRunningPrefix")}
-            {"\n"}
-            <Text style={styles.code}>opencode serve --hostname 0.0.0.0</Text>
-          </Text>
-        </View>
-
         {/* OpenCode Connect — Coming Soon */}
         <View style={[styles.connectCard, isDark && styles.connectCardDark]}>
           <View style={styles.connectCardHeader}>
@@ -519,6 +490,35 @@ export default function AddConnectionScreen() {
               </TouchableOpacity>
             </>
           )}
+        </View>
+
+        {/* Help text */}
+        <View style={[styles.helpBox, isDark && styles.helpBoxDark]}>
+          <Text style={[styles.helpTitle, isDark && styles.textDark]}>{t("connection.add.quick.helpTitle")}</Text>
+          <Text style={[styles.helpText, isDark && styles.hintDark]}>
+            {t("connection.add.quick.helpMacPrefix")}
+            {"\n"}
+            <Text style={styles.code}>ipconfig getifaddr en0</Text>
+          </Text>
+          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
+            {t("connection.add.quick.helpTailscalePrefix")}
+            {"\n"}
+            <Text style={styles.code}>http://100.64.12.34:4096</Text>
+            {"\n"}
+            <Text style={styles.code}>http://my-mac.tailnet.ts.net:4096</Text>
+          </Text>
+          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
+            {t("connection.add.quick.helpProtocolPrefix")}
+            <Text style={styles.code}>http://</Text>
+            {t("connection.add.quick.helpProtocolMiddle")}
+            <Text style={styles.code}>https://</Text>
+            {t("connection.add.quick.helpProtocolSuffix")}
+          </Text>
+          <Text style={[styles.helpText, isDark && styles.hintDark, { marginTop: 8 }]}>
+            {t("connection.add.quick.helpRunningPrefix")}
+            {"\n"}
+            <Text style={styles.code}>opencode serve --hostname 0.0.0.0</Text>
+          </Text>
         </View>
 
         {/* Advanced mode link */}
