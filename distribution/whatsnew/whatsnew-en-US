@@ -1,4 +1,5 @@
-v0.4.36 — Ultra Compact chat mode
+v0.4.37 — Crash fixes
 
-• New Ultra Compact mode in Settings chat display: sequences of assistant steps with no output collapse into one row, so your messages and the answers stand out.
-• Tap a collapsed row to expand it and see each step. Errors are never collapsed.
+• Fixed a crash loop that could happen when a server returned an unexpected session list.
+• Fixed a native crash when opening screens, and a double navigation when tapping a notification.
+• Smaller optimized Android build, and a clearer message when sign-in sends no credentials.

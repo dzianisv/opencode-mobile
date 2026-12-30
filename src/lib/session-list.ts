@@ -65,6 +65,15 @@ export async function loadSessionList(
   params?: SessionListParams,
 ): Promise<Session[]> {
   const all = await transport.getExperimental()
-  if (all === null) return transport.getLegacy(legacySessionQuery(params))
+  if (all === null) {
+    // The legacy transport returns the GET /session JSON verbatim (and
+    // undefined on an empty 200 body), so an old/proxied server answering
+    // with an envelope or error object would put a non-array into the store
+    // and crash the sessions screen render (OPENCODE-MOBILE-1P). Guard the
+    // seam the same way normalizeSessions guards the experimental path;
+    // a real array passes through unshaped, as before.
+    const legacy = await transport.getLegacy(legacySessionQuery(params))
+    return Array.isArray(legacy) ? legacy : []
+  }
   return normalizeSessions(all, params)
 }

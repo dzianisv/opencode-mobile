@@ -16,8 +16,7 @@
       "notifications": "Notifications",
       "display": "Display",
       "privacy": "Privacy",
-      "about": "About",
-      "appearance": "Appearance"
+      "about": "About"
     },
     "chat": {
       "display": {
@@ -107,19 +106,7 @@
       "privacyNotSavedTitle": "Privacy Setting Not Saved",
       "privacyNotSavedMessage": "Crash reporting is off for this session, but your choice could not be saved. Please try again.",
       "notificationsDisabledTitle": "Notifications Disabled",
-      "notificationsDisabledMessage": "Enable notifications for OpenCode in your device settings to receive alerts.",
-      "appearanceNotSavedTitle": "Appearance could not be saved",
-      "appearanceNotSavedMessage": "Your appearance preference could not be saved. Please try again."
-    },
-    "appearance": {
-      "light": "Light",
-      "lightDescription": "Bright surfaces",
-      "dark": "Dark",
-      "darkDescription": "Dark surfaces · #111111",
-      "amoled": "AMOLED",
-      "amoledDescription": "Pure black · #000000",
-      "system": "System",
-      "systemDescription": "Follow device appearance"
+      "notificationsDisabledMessage": "Enable notifications for OpenCode in your device settings to receive alerts."
     }
   },
   "session": {

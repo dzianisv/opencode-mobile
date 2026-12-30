@@ -1,10 +1,11 @@
 import { Tabs } from "expo-router"
-import { useAppTheme } from "../../src/hooks/useAppTheme"
+import { useColorScheme } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
 
 export default function TabLayout() {
-  const { isDark, backgroundColor } = useAppTheme()
+  const colorScheme = useColorScheme()
+  const isDark = colorScheme === "dark"
   const { t } = useTranslation()
 
   return (
@@ -13,11 +14,11 @@ export default function TabLayout() {
         tabBarActiveTintColor: isDark ? "#ffffff" : "#0a0a0a",
         tabBarInactiveTintColor: isDark ? "#666666" : "#999999",
         tabBarStyle: {
-          backgroundColor,
+          backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
           borderTopColor: isDark ? "#1a1a1a" : "#e5e5e5",
         },
         headerStyle: {
-          backgroundColor,
+          backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
         },
         headerTintColor: isDark ? "#ffffff" : "#0a0a0a",
       }}

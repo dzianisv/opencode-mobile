@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { useAppTheme } from "../src/hooks/useAppTheme"
 import { Stack, router } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { View, ActivityIndicator, AppState } from "react-native"
+import { useColorScheme, View, ActivityIndicator, AppState } from "react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet"
@@ -25,11 +24,11 @@ import { flushPendingSignups } from "../src/lib/waitlist-queue-storage"
 const queryClient = new QueryClient()
 
 function RootLayout() {
-  const { isDark, backgroundColor } = useAppTheme()
+  const colorScheme = useColorScheme()
+  const isDark = colorScheme === "dark"
   const { t } = useTranslation()
 
   const { initialize: initAuth, isLoading: authLoading } = useAuth()
-  const settingsLoaded = useSettings((state) => state.loaded)
   const { loadConnections, isLoading: connectionsLoading, client } = useConnections()
   const sseStarted = useRef(false)
   const notifPermissionRequested = useRef(false)
@@ -48,7 +47,16 @@ function RootLayout() {
     // Navigate to session when user taps a notification. Connection-drop
     // notifications carry no sessionId (they aren't about a session) — route
     // to the home tab instead of "/session/" (an empty, dead-end route).
+    // Dedupe notification pushes: two taps delivered back-to-back (96ms
+    // apart in OPENCODE-MOBILE-E) push two session screens while the first
+    // transition is still in flight, which crashes the native header
+    // re-attach. Ignore any tap within 1s of the previous notification
+    // push — a deliberate second tap after that still navigates.
+    let lastNotificationPushAt = 0
     const unsubNotifications = notifications.onTap((data) => {
+      const now = Date.now()
+      if (now - lastNotificationPushAt < 1000) return
+      lastNotificationPushAt = now
       if (data.sessionId) router.push(`/session/${data.sessionId}`)
       else router.push("/")
     })
@@ -167,7 +175,7 @@ function RootLayout() {
     }
   }, [client])
 
-  const isLoading = authLoading || connectionsLoading || !settingsLoaded || consentState === "loading"
+  const isLoading = authLoading || connectionsLoading || consentState === "loading"
 
   if (isLoading) {
     return (
@@ -176,7 +184,7 @@ function RootLayout() {
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor,
+          backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
         }}
       >
         <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
@@ -187,18 +195,18 @@ function RootLayout() {
   return (
     <ErrorBoundary>
       <I18nextProvider i18n={i18n}>
-      <GestureHandlerRootView style={{ flex: 1, backgroundColor }}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
         <BottomSheetModalProvider>
           <QueryClientProvider client={queryClient}>
             <AuthGate>
             <Stack
               screenOptions={{
                 headerStyle: {
-                  backgroundColor,
+                  backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
                 },
                 headerTintColor: isDark ? "#ffffff" : "#0a0a0a",
                 contentStyle: {
-                  backgroundColor,
+                  backgroundColor: isDark ? "#0a0a0a" : "#ffffff",
                 },
               }}
             >

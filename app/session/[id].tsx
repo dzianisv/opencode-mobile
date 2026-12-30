@@ -1,4 +1,3 @@
-import { useAppTheme } from "../../src/hooks/useAppTheme"
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo } from "react"
 import {
   View,
@@ -7,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
+  useColorScheme,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -218,7 +218,8 @@ const MESSAGE_LIST_TOP_PADDING = 16
 export default function SessionScreen() {
   const { id, directory } = useLocalSearchParams<{ id: string; directory?: string }>()
   const router = useRouter()
-  const { isDark, isAmoled } = useAppTheme()
+  const colorScheme = useColorScheme()
+  const isDark = colorScheme === "dark"
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
   const { locale, showMessageTimestamps } = useSettings()
@@ -336,8 +337,6 @@ export default function SessionScreen() {
 
   // Derive sending state for this specific session
   const isSending = useSessions((s) => !!(currentSession && s.sending[currentSession.id]))
-  const sessionStatus = useEvents((s) => (currentSession?.id ? s.sessionStatus[currentSession.id] : undefined))
-  const isAgentRunning = sessionStatus ? sessionStatus.type !== "idle" : isSending
 
   const authenticateForMessage = useAuth((s) => s.authenticateForMessage)
   const client = useConnections((s) => s.client)
@@ -2018,8 +2017,6 @@ export default function SessionScreen() {
     costText: string | null
     showInfo: boolean
     isDark: boolean
-    isAmoled: boolean
-    isAgentRunning: boolean
     t: typeof t
   } | null>(null)
 
@@ -2033,8 +2030,6 @@ export default function SessionScreen() {
       costText,
       showInfo,
       isDark,
-      isAmoled,
-      isAgentRunning,
       t,
     }
   })
@@ -2055,27 +2050,10 @@ export default function SessionScreen() {
     if (!navigation.isFocused()) return
     navigation.setOptions({
       title: deps.title || deps.t("session.titleFallback"),
-      headerTitle: () => (
-        <View style={s.headerTitle}>
-          <Text
-            numberOfLines={1}
-            style={[s.headerTitleText, deps.isDark && s.headerTitleTextDark]}
-          >
-            {deps.title || deps.t("session.titleFallback")}
-          </Text>
-          {deps.isAgentRunning && (
-            <ActivityIndicator
-              size="small"
-              color="#3B82F6"
-              accessibilityLabel={deps.t("chat.statusIndicator.working")}
-            />
-          )}
-        </View>
-      ),
       headerRight: () => (
         <View style={s.headerRight}>
           <View
-            style={[s.dirBadge, deps.isDark && s.dirBadgeDark, deps.isAmoled && s.dirBadgeAmoled, !deps.shortDir && s.headerSlotHidden]}
+            style={[s.dirBadge, deps.isDark && s.dirBadgeDark, !deps.shortDir && s.headerSlotHidden]}
             accessibilityElementsHidden={!deps.shortDir}
             importantForAccessibility={deps.shortDir ? "auto" : "no-hide-descendants"}
           >
@@ -2200,7 +2178,7 @@ export default function SessionScreen() {
   // headerDepsRef (above) and apply on transitionEnd / fallback.
   useEffect(() => {
     applyHeader()
-  }, [applyHeader, currentSession?.id, currentSession?.title, shortDir, costText, showInfo, isDark, isAmoled, isAgentRunning, t])
+  }, [applyHeader, currentSession?.id, currentSession?.title, shortDir, costText, showInfo, isDark, t])
 
   return (
     <>
@@ -2208,7 +2186,6 @@ export default function SessionScreen() {
         style={[
           s.container,
           isDark && s.containerDark,
-          isAmoled && { backgroundColor: "#000000" },
           Platform.OS === "android" && { paddingBottom: jsKeyboardPadding },
         ]}
         // iOS keeps behavior="padding" with its established offset (90).
@@ -2444,7 +2421,7 @@ export default function SessionScreen() {
             </View>
           )}
           {isLoading && (
-            <View style={[s.loadingOverlay, isDark && s.loadingOverlayDark, isAmoled && s.loadingOverlayAmoled]}>
+            <View style={[s.loadingOverlay, isDark && s.loadingOverlayDark]}>
               <ActivityIndicator size="large" color={isDark ? "#ffffff" : "#0a0a0a"} />
             </View>
           )}
@@ -2457,7 +2434,7 @@ export default function SessionScreen() {
             the keyboard. Below 360dp Previous/Next collapse to icon-only;
             the counter and Latest keep their labels. */}
         {navStripVisible && (
-          <View style={[s.navStrip, isDark && s.navStripDark, isAmoled && s.navStripAmoled]}>
+          <View style={[s.navStrip, isDark && s.navStripDark]}>
             <TouchableOpacity
               style={[s.navPill, isDark && s.navPillDark, prevDisabled && s.navPillDisabled]}
               onPress={() => moveMessage(1)}
@@ -2553,7 +2530,7 @@ export default function SessionScreen() {
         )}
 
         {/* Agent/model toolbar */}
-        <View style={[s.toolbar, isDark && s.toolbarDark, isAmoled && s.toolbarAmoled]}>
+        <View style={[s.toolbar, isDark && s.toolbarDark]}>
           <TouchableOpacity
             style={[s.agentChip, { borderColor: agentColor }]}
             onPress={() => cycleAgent()}
@@ -2567,7 +2544,7 @@ export default function SessionScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[s.modelChip, isDark && s.modelChipDark, isAmoled && s.modelChipAmoled]}
+            style={[s.modelChip, isDark && s.modelChipDark]}
             onPress={() => modelSheetRef.current?.expand()}
             testID="model-chip"
           >
@@ -2579,7 +2556,7 @@ export default function SessionScreen() {
 
           {currentModelVariants && Object.keys(currentModelVariants).length > 0 && (
             <TouchableOpacity
-              style={[s.variantChip, isDark && s.variantChipDark, isAmoled && s.variantChipAmoled, variant && s.variantChipActive]}
+              style={[s.variantChip, isDark && s.variantChipDark, variant && s.variantChipActive]}
               onPress={() => variantSheetRef.current?.expand()}
               testID="variant-chip"
             >
@@ -2596,7 +2573,7 @@ export default function SessionScreen() {
 
         {/* Input */}
         <View
-          style={[s.inputContainer, isDark && s.inputContainerDark, isAmoled && s.inputContainerAmoled, { paddingBottom: Math.max(12, insets.bottom) }]}
+          style={[s.inputContainer, isDark && s.inputContainerDark, { paddingBottom: Math.max(12, insets.bottom) }]}
         >
           <View style={s.inputRow}>
             {/* Attach button */}
@@ -2610,7 +2587,7 @@ export default function SessionScreen() {
             </TouchableOpacity>
 
             <TextInput
-              style={[s.input, isDark && s.inputDark, isAmoled && s.inputAmoled, speech.listening && s.inputListening, { maxHeight: inputMaxHeight }]}
+              style={[s.input, isDark && s.inputDark, speech.listening && s.inputListening, { maxHeight: inputMaxHeight }]}
               placeholder={
                 speech.listening
                   ? t("session.input.placeholderListening")
@@ -2619,7 +2596,6 @@ export default function SessionScreen() {
                     : t("session.input.placeholderDefault")
               }
               placeholderTextColor={speech.listening ? "#ef4444" : isDark ? "#666666" : "#999999"}
-              keyboardAppearance={isDark ? "dark" : "light"}
               value={speech.listening ? speech.transcript : input}
               onChangeText={speech.listening ? undefined : setInput}
               editable={!speech.listening}
@@ -2650,8 +2626,8 @@ export default function SessionScreen() {
             )}
             {/* Send button: when there's input */}
             {!speech.listening && (input.trim() || attachments.length > 0) && (
-              <TouchableOpacity style={[s.sendBtn, isDark && s.sendBtnDark, isAmoled && s.sendBtnAmoled]} onPress={handleSend} testID="chat-send-button">
-                <Ionicons name="send" size={20} color={isDark ? "#0a0a0a" : "#ffffff"} />
+              <TouchableOpacity style={s.sendBtn} onPress={handleSend} testID="chat-send-button">
+                <Ionicons name="send" size={20} color="#ffffff" />
               </TouchableOpacity>
             )}
           </View>
@@ -2681,7 +2657,7 @@ export default function SessionScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
-  containerDark: { backgroundColor: "#111111" },
+  containerDark: { backgroundColor: "#0a0a0a" },
   // Opaque (matches container bg) so a cold load never shows the
   // previous session's transcript behind the spinner (#357).
   loadingOverlay: {
@@ -2690,8 +2666,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#ffffff",
   },
-  loadingOverlayDark: { backgroundColor: "#111111" },
-  loadingOverlayAmoled: { backgroundColor: "#000000" },
+  loadingOverlayDark: { backgroundColor: "#0a0a0a" },
   listWrap: { flex: 1, position: "relative" },
 
   // Messages
@@ -2712,7 +2687,6 @@ const s = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   navStripDark: { borderTopColor: "#1a1a1a", backgroundColor: "#0a0a0a" },
-  navStripAmoled: { borderTopColor: "#1a1a1a", backgroundColor: "#000000" },
   navPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -2776,7 +2750,6 @@ const s = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   toolbarDark: { borderTopColor: "#1a1a1a", backgroundColor: "#0a0a0a" },
-  toolbarAmoled: { borderTopColor: "#1a1a1a", backgroundColor: "#000000" },
   agentChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -2798,7 +2771,6 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   modelChipDark: { backgroundColor: "#1a1a1a" },
-  modelChipAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   modelLabel: { fontSize: 12, color: "#666666", maxWidth: 160 },
 
   // Variant (reasoning effort) chip
@@ -2812,7 +2784,6 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   variantChipDark: { backgroundColor: "#1a1a1a" },
-  variantChipAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   variantChipActive: { backgroundColor: "#f5f3ff" },
   variantLabel: { fontSize: 12, color: "#666666" },
   variantLabelActive: { color: "#8b5cf6" },
@@ -2825,7 +2796,6 @@ const s = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   inputContainerDark: { borderTopColor: "#1a1a1a", backgroundColor: "#0a0a0a" },
-  inputContainerAmoled: { borderTopColor: "#1a1a1a", backgroundColor: "#000000" },
   inputRow: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -2847,7 +2817,6 @@ const s = StyleSheet.create({
     color: "#0a0a0a",
   },
   inputDark: { backgroundColor: "#1a1a1a", color: "#ffffff" },
-  inputAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   inputListening: { borderWidth: 1, borderColor: "#ef4444" },
   sendBtn: {
     width: 40,
@@ -2858,8 +2827,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     marginLeft: 8,
   },
-  sendBtnDark: { backgroundColor: "#ffffff" },
-  sendBtnAmoled: { backgroundColor: "#ffffff" },
   sendBtnDisabled: { backgroundColor: "#cccccc" },
   micBtn: {
     width: 40,
@@ -2889,9 +2856,6 @@ const s = StyleSheet.create({
   },
 
   // Header
-  headerTitle: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 220 },
-  headerTitleText: { fontSize: 17, fontWeight: "600", color: "#0a0a0a", flexShrink: 1 },
-  headerTitleTextDark: { color: "#ffffff" },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
   dirBadge: {
     flexDirection: "row",
@@ -2903,7 +2867,6 @@ const s = StyleSheet.create({
     borderRadius: 6,
   },
   dirBadgeDark: { backgroundColor: "#1a1a1a" },
-  dirBadgeAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   dirText: { fontSize: 12, color: "#666666", fontWeight: "500" },
   dirTextDark: { color: "#888888" },
   costText: { fontSize: 13, color: "#0a0a0a", fontWeight: "600", fontVariant: ["tabular-nums"] },

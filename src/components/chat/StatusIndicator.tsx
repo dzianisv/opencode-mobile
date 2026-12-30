@@ -1,11 +1,8 @@
-import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { useTranslation } from "react-i18next"
 import { useEvents } from "../../stores/events"
 import { useSessions } from "../../stores/sessions"
 import { boundForDisplay } from "../../lib/text-bounds"
-
-const ACTIVITY_COLOR = "#3B82F6"
 
 interface Props {
   sessionID: string
@@ -14,7 +11,6 @@ interface Props {
 
 export function StatusIndicator({ sessionID, isDark }: Props) {
   const { t } = useTranslation()
-  const { isAmoled } = useAppTheme()
   const status = useEvents((s) => s.sessionStatus[sessionID])
   const text = useEvents((s) => s.statusText[sessionID])
   const optimistic = useSessions((s) => s.sending[sessionID])
@@ -30,8 +26,8 @@ export function StatusIndicator({ sessionID, isDark }: Props) {
     status?.type === "retry" ? t("chat.statusIndicator.retrying", { attempt: status.attempt }) : text || t("chat.statusIndicator.working")
 
   return (
-    <View style={[s.bar, isDark && s.barDark, isAmoled && s.barAmoled]}>
-      <ActivityIndicator size="small" color={ACTIVITY_COLOR} />
+    <View style={[s.bar, isDark && s.barDark]}>
+      <ActivityIndicator size="small" color="#8b5cf6" />
       {/* Bounded display input (issue #335): SSE status text is
           server-controlled; the bar shows at most two lines of a capped
           string so its measure stays bounded. */}
@@ -49,18 +45,11 @@ const s = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: "rgba(59, 130, 246, 0.08)",
+    backgroundColor: "#f5f3ff",
     borderTopWidth: 1,
-    borderTopColor: "rgba(59, 130, 246, 0.18)",
+    borderTopColor: "#e5e5e5",
   },
-  barDark: {
-    backgroundColor: "rgba(59, 130, 246, 0.12)",
-    borderTopColor: "rgba(59, 130, 246, 0.24)",
-  },
-  barAmoled: {
-    backgroundColor: "rgba(59, 130, 246, 0.08)",
-    borderTopColor: "#1a1a1a",
-  },
-  text: { fontSize: 13, color: ACTIVITY_COLOR, fontWeight: "500", flex: 1 },
-  textDark: { color: ACTIVITY_COLOR },
+  barDark: { backgroundColor: "#1a1a2e", borderTopColor: "#2a2a2a" },
+  text: { fontSize: 13, color: "#6d28d9", fontWeight: "500", flex: 1 },
+  textDark: { color: "#a78bfa" },
 })

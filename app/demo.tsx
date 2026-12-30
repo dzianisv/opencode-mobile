@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useAppTheme } from "../src/hooks/useAppTheme"
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useColorScheme, Linking } from "react-native"
 import { Stack, useRouter } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useTranslation } from "react-i18next"
@@ -24,7 +23,8 @@ import {
 // calls sessionClient.permission.reply the way app/session/[id].tsx does.
 export default function DemoScreen() {
   const router = useRouter()
-  const { isDark, isAmoled } = useAppTheme()
+  const colorScheme = useColorScheme()
+  const isDark = colorScheme === "dark"
   const { t } = useTranslation()
 
   // Built once per mount from pure, hardcoded data (src/lib/demo-script.ts).
@@ -59,7 +59,7 @@ export default function DemoScreen() {
   return (
     <>
       <Stack.Screen options={{ title: t("demo.title"), presentation: "card" }} />
-      <View style={[s.container, isDark && s.containerDark, isAmoled && { backgroundColor: "#000000" }]} testID="demo-screen">
+      <View style={[s.container, isDark && s.containerDark]} testID="demo-screen">
         <View style={[s.banner, isDark && s.bannerDark]} testID="demo-banner">
           <Ionicons name="play-circle-outline" size={16} color="#8b5cf6" />
           <Text style={s.bannerText}>{t("demo.banner")}</Text>
@@ -75,7 +75,7 @@ export default function DemoScreen() {
             <MessageBubble message={completion.message} parts={completion.parts} isDark={isDark} />
           )}
 
-          <View style={[s.ctaCard, isDark && s.ctaCardDark, isAmoled && s.ctaCardAmoled]} testID="demo-cta-card">
+          <View style={[s.ctaCard, isDark && s.ctaCardDark]} testID="demo-cta-card">
             <Text style={[s.ctaTitle, isDark && s.textWhite]}>{t("demo.ctaTitle")}</Text>
             <Text style={[s.ctaSubtitle, isDark && s.metaDark]}>{t("demo.ctaSubtitle")}</Text>
             <TouchableOpacity
@@ -108,7 +108,7 @@ export default function DemoScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#ffffff" },
-  containerDark: { backgroundColor: "#111111" },
+  containerDark: { backgroundColor: "#0a0a0a" },
   textWhite: { color: "#ffffff" },
   metaDark: { color: "#888888" },
 
@@ -135,7 +135,6 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   ctaCardDark: { backgroundColor: "#1a1a1a" },
-  ctaCardAmoled: { backgroundColor: "#0a0a0a", borderWidth: 1, borderColor: "#1a1a1a" },
   ctaTitle: { fontSize: 17, fontWeight: "700", color: "#0a0a0a", textAlign: "center" },
   ctaSubtitle: { fontSize: 13, color: "#666666", marginTop: 6, textAlign: "center", lineHeight: 18 },
   connectButton: {

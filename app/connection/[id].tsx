@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { useAppTheme } from "../../src/hooks/useAppTheme"
 import {
   View,
   Text,
@@ -9,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  useColorScheme,
   ActivityIndicator,
   Alert,
 } from "react-native"
@@ -38,7 +38,8 @@ const CONNECTION_TYPES: Array<{
 
 export default function EditConnectionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { isDark, isAmoled } = useAppTheme()
+  const colorScheme = useColorScheme()
+  const isDark = colorScheme === "dark"
   const { t } = useTranslation()
 
   const { connections, updateConnection, removeConnection, testConnection } = useConnections()
@@ -66,7 +67,7 @@ export default function EditConnectionScreen() {
 
   if (!connection) {
     return (
-      <View style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }, styles.center]}>
+      <View style={[styles.container, isDark && styles.containerDark, styles.center]}>
         <Text style={[styles.errorText, isDark && styles.textDark]}>{t("connection.edit.notFound")}</Text>
       </View>
     )
@@ -183,7 +184,7 @@ export default function EditConnectionScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, isDark && styles.containerDark, isAmoled && { backgroundColor: "#000000" }]}
+      style={[styles.container, isDark && styles.containerDark]}
       behavior="padding"
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
@@ -201,7 +202,6 @@ export default function EditConnectionScreen() {
             style={[
               styles.typeOption,
               isDark && styles.typeOptionDark,
-              isAmoled && styles.typeOptionAmoled,
               type === opt.type && styles.typeOptionSelected,
               type === opt.type && isDark && styles.typeOptionSelectedDark,
             ]}
@@ -229,10 +229,9 @@ export default function EditConnectionScreen() {
       {/* Name */}
       <Text style={[styles.label, isDark && styles.labelDark]}>{t("connection.shared.name")}</Text>
       <TextInput
-        style={[styles.input, isDark && styles.inputDark, isAmoled && styles.inputAmoled]}
+        style={[styles.input, isDark && styles.inputDark]}
         placeholder={t("connection.shared.namePlaceholder")}
         placeholderTextColor={isDark ? "#666666" : "#999999"}
-        keyboardAppearance={isDark ? "dark" : "light"}
         value={name}
         onChangeText={setName}
       />
@@ -240,10 +239,9 @@ export default function EditConnectionScreen() {
       {/* URL */}
       <Text style={[styles.label, isDark && styles.labelDark]}>{t("connection.shared.serverUrl")}</Text>
       <TextInput
-        style={[styles.input, isDark && styles.inputDark, isAmoled && styles.inputAmoled]}
+        style={[styles.input, isDark && styles.inputDark]}
         placeholder="http://192.168.1.100:4096"
         placeholderTextColor={isDark ? "#666666" : "#999999"}
-        keyboardAppearance={isDark ? "dark" : "light"}
         value={url}
         onChangeText={setUrl}
         autoCapitalize="none"
@@ -254,10 +252,9 @@ export default function EditConnectionScreen() {
       {/* Directory */}
       <Text style={[styles.label, isDark && styles.labelDark]}>{t("connection.shared.directoryOptional")}</Text>
       <TextInput
-        style={[styles.input, isDark && styles.inputDark, isAmoled && styles.inputAmoled]}
+        style={[styles.input, isDark && styles.inputDark]}
         placeholder="/path/to/project"
         placeholderTextColor={isDark ? "#666666" : "#999999"}
-        keyboardAppearance={isDark ? "dark" : "light"}
         value={directory}
         onChangeText={setDirectory}
         autoCapitalize="none"
@@ -270,10 +267,9 @@ export default function EditConnectionScreen() {
 
       <Text style={[styles.label, isDark && styles.labelDark]}>{t("connection.shared.username")}</Text>
       <TextInput
-        style={[styles.input, isDark && styles.inputDark, isAmoled && styles.inputAmoled]}
+        style={[styles.input, isDark && styles.inputDark]}
         placeholder="admin"
         placeholderTextColor={isDark ? "#666666" : "#999999"}
-        keyboardAppearance={isDark ? "dark" : "light"}
         value={username}
         onChangeText={setUsername}
         autoCapitalize="none"
@@ -282,10 +278,9 @@ export default function EditConnectionScreen() {
 
       <Text style={[styles.label, isDark && styles.labelDark]}>{t("connection.edit.passwordLabel")}</Text>
       <TextInput
-        style={[styles.input, isDark && styles.inputDark, isAmoled && styles.inputAmoled]}
+        style={[styles.input, isDark && styles.inputDark]}
         placeholder="••••••••"
         placeholderTextColor={isDark ? "#666666" : "#999999"}
-        keyboardAppearance={isDark ? "dark" : "light"}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
@@ -294,7 +289,7 @@ export default function EditConnectionScreen() {
       {/* Actions */}
       <View style={styles.actions}>
         <TouchableOpacity
-          style={[styles.testButton, isDark && styles.testButtonDark, isAmoled && styles.testButtonAmoled]}
+          style={[styles.testButton, isDark && styles.testButtonDark]}
           onPress={handleTest}
           disabled={isTesting}
         >
@@ -338,7 +333,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   containerDark: {
-    backgroundColor: "#111111",
+    backgroundColor: "#0a0a0a",
   },
   center: {
     justifyContent: "center",
@@ -379,11 +374,6 @@ const styles = StyleSheet.create({
   typeOptionDark: {
     backgroundColor: "#1a1a1a",
   },
-  typeOptionAmoled: {
-    backgroundColor: "#0a0a0a",
-    borderWidth: 1,
-    borderColor: "#1a1a1a",
-  },
   typeOptionSelected: {
     backgroundColor: "#0a0a0a",
   },
@@ -416,11 +406,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#1a1a1a",
     color: "#ffffff",
   },
-  inputAmoled: {
-    backgroundColor: "#0a0a0a",
-    borderWidth: 1,
-    borderColor: "#1a1a1a",
-  },
   hint: {
     fontSize: 13,
     color: "#666666",
@@ -452,10 +437,6 @@ const styles = StyleSheet.create({
   },
   testButtonDark: {
     borderColor: "#333333",
-  },
-  testButtonAmoled: {
-    borderColor: "#1a1a1a",
-    backgroundColor: "#0a0a0a",
   },
   testButtonText: {
     fontSize: 16,

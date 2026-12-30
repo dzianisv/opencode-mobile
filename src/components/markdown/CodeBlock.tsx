@@ -1,6 +1,5 @@
-import { useAppTheme } from "../../hooks/useAppTheme"
 import { useEffect, useState } from "react"
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from "react-native"
+import { View, Text, TouchableOpacity, StyleSheet, useColorScheme, Platform } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useTranslation } from "react-i18next"
 import { wideTextSelection } from "../../lib/scroll-config"
@@ -31,7 +30,7 @@ const LINE_STEP = 400
 
 export function CodeBlock({ code, language, copyMarker }: Props) {
   const { t } = useTranslation()
-  const { isDark, isAmoled } = useAppTheme()
+  const isDark = useColorScheme() === "dark"
   const [copied, setCopied] = useState(false)
   const [visibleLines, setVisibleLines] = useState(MAX_INITIAL_LINES)
   const [windows, setWindows] = useState(1)
@@ -67,8 +66,8 @@ export function CodeBlock({ code, language, copyMarker }: Props) {
   }
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark, isAmoled && styles.containerAmoled]}>
-      <View style={[styles.header, isDark && styles.headerDark, isAmoled && styles.headerAmoled]}>
+    <View style={[styles.container, isDark && styles.containerDark]}>
+      <View style={[styles.header, isDark && styles.headerDark]}>
         <Text style={[styles.language, isDark && styles.languageDark]}>{boundForDisplay(language || "code", 100)}</Text>
         <TouchableOpacity onPress={copy} hitSlop={8}>
           <Text style={[styles.copyBtn, isDark && styles.copyBtnDark]}>{copied ? "Copied!" : "Copy"}</Text>
@@ -119,7 +118,6 @@ const styles = StyleSheet.create({
   containerDark: {
     backgroundColor: "#1a1a1a",
   },
-  containerAmoled: { backgroundColor: "#000000", borderColor: "#1a1a1a", borderWidth: 1 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -131,7 +129,6 @@ const styles = StyleSheet.create({
   headerDark: {
     backgroundColor: "#2a2a2a",
   },
-  headerAmoled: { backgroundColor: "#0a0a0a" },
   language: {
     fontSize: 11,
     fontWeight: "600",

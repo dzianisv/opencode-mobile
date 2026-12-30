@@ -1,4 +1,3 @@
-import { useAppTheme } from "../../hooks/useAppTheme"
 import { useMemo, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -110,7 +109,6 @@ function ErrorBlock({
 
 export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, expanded, onToggle, live, reasoningParts, onLoadFull, onLoadPart, couldntLoad }: Props) {
   const { t } = useTranslation()
-  const { isAmoled } = useAppTheme()
   const [toolWindows, setToolWindows] = useState(1)
   const summary = useMemo(() => summarizeActivity(parts), [parts])
 
@@ -189,7 +187,7 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
   const header =
     variant === "chip" && !expanded ? (
       <TouchableOpacity
-        style={[s.chip, isDark && s.chipDark, isAmoled && s.chipAmoled, failed > 0 && s.chipFailed, failed > 0 && isDark && s.chipFailedDark]}
+        style={[s.chip, isDark && s.chipDark, failed > 0 && s.chipFailed, failed > 0 && isDark && s.chipFailedDark]}
         onPress={onToggle}
         activeOpacity={0.7}
         testID="activity-chip"
@@ -211,7 +209,7 @@ export function ActivityGroup({ parts, reasoning, toolParts, isDark, variant, ex
       </TouchableOpacity>
     ) : (
       <TouchableOpacity
-        style={[s.row, isDark && s.rowDark, isAmoled && s.rowAmoled, failed > 0 && s.rowFailed, failed > 0 && isDark && s.rowFailedDark]}
+        style={[s.row, isDark && s.rowDark, failed > 0 && s.rowFailed, failed > 0 && isDark && s.rowFailedDark]}
         onPress={onToggle}
         activeOpacity={0.7}
         testID="activity-group-row"
@@ -320,7 +318,6 @@ const s = StyleSheet.create({
     gap: 8,
   },
   rowDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a" },
-  rowAmoled: { backgroundColor: "#0a0a0a", borderColor: "#1a1a1a" },
   rowFailed: { borderColor: "#fecaca" },
   rowFailedDark: { borderColor: "#7f1d1d" },
   rowMain: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
@@ -346,7 +343,6 @@ const s = StyleSheet.create({
     maxWidth: "100%",
   },
   chipDark: { backgroundColor: "#2a2a2a", borderColor: "#3a3a3a" },
-  chipAmoled: { backgroundColor: "#0a0a0a", borderColor: "#1a1a1a" },
   chipFailed: { borderColor: "#fecaca" },
   chipFailedDark: { borderColor: "#7f1d1d" },
   chipText: { fontSize: 12, fontWeight: "500", color: "#0a0a0a", flexShrink: 1 },

@@ -1,8 +1,7 @@
 import { createElement, Fragment, useEffect, useId, useState, type ReactElement, type ReactNode } from "react"
-import { PixelRatio, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native"
+import { PixelRatio, Platform, ScrollView, Text, TouchableOpacity, useColorScheme, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import Svg, { Defs, G, Path, Rect, Use } from "react-native-svg"
-import { useAppTheme } from "../../hooks/useAppTheme"
 import { chunkText } from "../../lib/text-bounds"
 import { requestMathMount, type MathResult } from "./math-engine"
 import type { MathSvgNode } from "./math-svg"
@@ -179,7 +178,7 @@ export function mathViewTree(props: MathViewTreeProps): ReactElement {
 }
 
 export function MathView({ mathTex, mathDisplay, source, copyMarker }: MathViewProps) {
-  const { isDark } = useAppTheme()
+  const isDark = useColorScheme() === "dark"
   const [result, setResult] = useState<MathResult | null>(null)
   const [copied, setCopied] = useState(false)
   const rawId = useId()
