@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useMemo } from "react"
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -55,6 +56,7 @@ export function SessionInfo({
   historyLimited,
 }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   // Match TUI: last assistant message tokens (latest step = context
   // window), cumulative cost (server session total when sent, #343)
   const stats = useMemo(() => {
@@ -96,7 +98,7 @@ export function SessionInfo({
   const updated = session?.time.updated
 
   return (
-    <View style={[s.container, isDark && s.containerDark]}>
+    <View style={[s.container, isDark && s.containerDark, isAmoled && s.containerAmoled]}>
       {/* Top row: tokens + context % + cost — matches TUI header */}
       <View style={s.row}>
         <View style={s.costRow}>
@@ -186,7 +188,7 @@ export function SessionInfo({
             {t(historyLimited === "server-window" ? "session.historyLimitServer" : "session.historyLimitRows")}
           </Text>
         ) : hasMore && (
-          <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onLoadAll} disabled={loadingAll}>
+          <TouchableOpacity style={[s.action, isDark && s.actionDark, isAmoled && s.actionAmoled]} onPress={onLoadAll} disabled={loadingAll}>
             {loadingAll ? (
               <ActivityIndicator size="small" color={isDark ? "#888888" : "#666666"} />
             ) : (
@@ -198,7 +200,7 @@ export function SessionInfo({
           </TouchableOpacity>
         )}
         {messages.length > 0 && (
-          <TouchableOpacity style={[s.action, isDark && s.actionDark]} onPress={onScrollToTop}>
+          <TouchableOpacity style={[s.action, isDark && s.actionDark, isAmoled && s.actionAmoled]} onPress={onScrollToTop}>
             <Ionicons name="arrow-up-outline" size={14} color={isDark ? "#888888" : "#666666"} />
             <Text style={[s.actionText, isDark && s.dimDark]}>{t("chat.sessionInfo.jumpToBeginning")}</Text>
           </TouchableOpacity>
@@ -240,6 +242,9 @@ const s = StyleSheet.create({
   containerDark: {
     borderBottomColor: "#1a1a1a",
     backgroundColor: "#111111",
+  },
+  containerAmoled: {
+    backgroundColor: "#000000",
   },
   row: {
     flexDirection: "row",
@@ -352,6 +357,10 @@ const s = StyleSheet.create({
   actionDark: {
     backgroundColor: "#1a1a1a",
     borderColor: "#2a2a2a",
+  },
+  actionAmoled: {
+    backgroundColor: "#0a0a0a",
+    borderColor: "#1a1a1a",
   },
   actionText: {
     fontSize: 12,

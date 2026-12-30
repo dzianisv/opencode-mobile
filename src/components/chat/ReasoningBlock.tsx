@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -23,6 +24,7 @@ const STEP = 32 * 1024
 
 export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull, couldntLoad }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const [expanded, setExpanded] = useState(false)
   const [visible, setVisible] = useState(STEP)
   const [mountedChunks, setMountedChunks] = useState(MAX_INITIAL_CHUNKS)
@@ -49,7 +51,7 @@ export function ReasoningBlock({ text, isDark, truncated, partID, onLoadFull, co
   const fullyMounted = visible >= text.length && !hasMoreChunks
 
   return (
-    <View style={[s.block, isDark && s.blockDark]}>
+    <View style={[s.block, isDark && s.blockDark, isAmoled && s.blockAmoled]}>
       <TouchableOpacity onPress={() => setExpanded(!expanded)} activeOpacity={0.7}>
         <View style={s.header}>
           <Ionicons name="bulb-outline" size={14} color="#f59e0b" />
@@ -121,6 +123,7 @@ const s = StyleSheet.create({
     borderColor: "#fef3c7",
   },
   blockDark: { backgroundColor: "#1a1a0a", borderColor: "#333300" },
+  blockAmoled: { backgroundColor: "#0a0a04", borderColor: "#242200" },
   header: { flexDirection: "row", alignItems: "center", gap: 6 },
   label: { fontSize: 12, fontWeight: "600", color: "#92400e", flex: 1 },
   labelDark: { color: "#f59e0b" },
