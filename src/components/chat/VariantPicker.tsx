@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import BottomSheet, { BottomSheetBackdrop, BottomSheetFlatList } from "@gorhom/bottom-sheet"
@@ -20,6 +21,7 @@ interface Props {
 
 export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
 
   const effortDescriptions: Record<string, string> = {
     low: t("chat.variantPicker.effort.low"),
@@ -55,7 +57,7 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
       // static snapPoints (issue #104): without it the sheet can never open.
       enableDynamicSizing={false}
       enablePanDownToClose
-      backgroundStyle={isDark ? s.sheetDark : s.sheet}
+      backgroundStyle={isAmoled ? s.sheetAmoled : isDark ? s.sheetDark : s.sheet}
       handleIndicatorStyle={{ backgroundColor: isDark ? "#666666" : "#cccccc" }}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} opacity={0.5} />
@@ -75,7 +77,12 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
           const active = item.id === selected
           return (
             <TouchableOpacity
-              style={[s.row, isDark && s.rowDark, active && (isDark ? s.rowSelectedDark : s.rowSelected)]}
+              style={[
+                s.row,
+                isDark && s.rowDark,
+                isAmoled && s.rowAmoled,
+                active && (isAmoled ? s.rowSelectedAmoled : isDark ? s.rowSelectedDark : s.rowSelected),
+              ]}
               onPress={() => handleSelect(item.id)}
               testID={`variant-option-${item.id ?? "auto"}`}
             >
@@ -100,6 +107,7 @@ export function VariantPicker({ variants, selected, isDark, onSelect, sheetRef }
 const s = StyleSheet.create({
   sheet: { backgroundColor: "#ffffff" },
   sheetDark: { backgroundColor: "#1a1a1a" },
+  sheetAmoled: { backgroundColor: "#0a0a0a", borderTopWidth: 1, borderTopColor: "#1a1a1a" },
   header: { paddingHorizontal: 16, paddingBottom: 12 },
   title: { fontSize: 18, fontWeight: "700", color: "#0a0a0a" },
   textWhite: { color: "#ffffff" },
@@ -114,8 +122,10 @@ const s = StyleSheet.create({
     borderBottomColor: "#e5e5e5",
   },
   rowDark: { borderBottomColor: "#2a2a2a" },
+  rowAmoled: { borderBottomColor: "#1a1a1a" },
   rowSelected: { backgroundColor: "#f5f3ff" },
   rowSelectedDark: { backgroundColor: "#1f1a2e" },
+  rowSelectedAmoled: { backgroundColor: "#121020" },
   rowText: { flex: 1 },
   rowName: { fontSize: 15, fontWeight: "600", color: "#0a0a0a" },
   rowDesc: { fontSize: 12, color: "#999999", marginTop: 2 },

@@ -10,6 +10,7 @@
  * iOS, or once dismissed — so the common case costs one hook and no pixels.
  */
 
+import { useAppTheme } from "../hooks/useAppTheme"
 import { useCallback, useEffect, useState } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, Linking } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -18,6 +19,7 @@ import { checkForUpdate, dismissUpdate, CURRENT_VERSION, type AvailableUpdate } 
 
 export function UpdateBanner({ isDark }: { isDark: boolean }) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const [update, setUpdate] = useState<AvailableUpdate | null>(null)
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function UpdateBanner({ isDark }: { isDark: boolean }) {
   const play = update.channel === "play"
 
   return (
-    <View style={[styles.banner, isDark && styles.bannerDark]} testID="update-banner">
+    <View style={[styles.banner, isDark && styles.bannerDark, isAmoled && styles.bannerAmoled]} testID="update-banner">
       <Ionicons name="arrow-up-circle" size={20} color={isDark ? "#7dd3fc" : "#0369a1"} />
       <View style={styles.text}>
         <Text style={[styles.title, isDark && styles.titleDark]}>
@@ -90,6 +92,11 @@ const styles = StyleSheet.create({
   },
   bannerDark: {
     backgroundColor: "#0c2b3d",
+  },
+  bannerAmoled: {
+    backgroundColor: "#071622",
+    borderBottomWidth: 1,
+    borderBottomColor: "#1a1a1a",
   },
   text: {
     flex: 1,

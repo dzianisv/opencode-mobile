@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { useTranslation } from "react-i18next"
 import { useEvents } from "../../stores/events"
@@ -11,6 +12,7 @@ interface Props {
 
 export function StatusIndicator({ sessionID, isDark }: Props) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const status = useEvents((s) => s.sessionStatus[sessionID])
   const text = useEvents((s) => s.statusText[sessionID])
   const optimistic = useSessions((s) => s.sending[sessionID])
@@ -26,7 +28,7 @@ export function StatusIndicator({ sessionID, isDark }: Props) {
     status?.type === "retry" ? t("chat.statusIndicator.retrying", { attempt: status.attempt }) : text || t("chat.statusIndicator.working")
 
   return (
-    <View style={[s.bar, isDark && s.barDark]}>
+    <View style={[s.bar, isDark && s.barDark, isAmoled && s.barAmoled]}>
       <ActivityIndicator size="small" color="#8b5cf6" />
       {/* Bounded display input (issue #335): SSE status text is
           server-controlled; the bar shows at most two lines of a capped
@@ -50,6 +52,7 @@ const s = StyleSheet.create({
     borderTopColor: "#e5e5e5",
   },
   barDark: { backgroundColor: "#1a1a2e", borderTopColor: "#2a2a2a" },
+  barAmoled: { backgroundColor: "#0a0814", borderTopColor: "#1a1a1a" },
   text: { fontSize: 13, color: "#6d28d9", fontWeight: "500", flex: 1 },
   textDark: { color: "#a78bfa" },
 })

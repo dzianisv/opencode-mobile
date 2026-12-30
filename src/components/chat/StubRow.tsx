@@ -1,3 +1,4 @@
+import { useAppTheme } from "../../hooks/useAppTheme"
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { useTranslation } from "react-i18next"
 import type { Part } from "../../lib/sdk"
@@ -20,6 +21,7 @@ export function StubRow({
   couldntLoad?: boolean
 }) {
   const { t } = useTranslation()
+  const { isAmoled } = useAppTheme()
   const trunc = part.truncated
   if (!trunc) return null
   const label =
@@ -27,7 +29,7 @@ export function StubRow({
       ? t("session.imageTooLarge", { size: formatSize(trunc.originalBytes) })
       : t("session.partStub", { size: formatSize(trunc.originalBytes) })
   return (
-    <View testID={`part-stub-${part.id}`} style={[s.stubRow, isDark && s.stubRowDark]}>
+    <View testID={`part-stub-${part.id}`} style={[s.stubRow, isDark && s.stubRowDark, isAmoled && s.stubRowAmoled]}>
       <Text style={[s.stubText, isDark && s.stubTextDark]}>
         {part.type === "file" && part.filename ? `${part.filename} — ${label}` : label}
       </Text>
@@ -55,6 +57,7 @@ const s = StyleSheet.create({
     backgroundColor: "#fafafa",
   },
   stubRowDark: { borderColor: "#404040", backgroundColor: "#1a1a1a" },
+  stubRowAmoled: { borderColor: "#1a1a1a", backgroundColor: "#0a0a0a" },
   stubText: { fontSize: 13, color: "#525252" },
   stubTextDark: { color: "#d4d4d4" },
   loadText: { color: "#8b5cf6", fontSize: 13, fontWeight: "600", paddingTop: 6 },
