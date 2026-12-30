@@ -1,5 +1,5 @@
-v0.4.37 — Crash fixes
+v0.4.38 — Themes and Connect visibility
 
-• Fixed a crash loop that could happen when a server returned an unexpected session list.
-• Fixed a native crash when opening screens, and a double navigation when tapping a notification.
-• Smaller optimized Android build, and a clearer message when sign-in sends no credentials.
+• New appearance themes in Settings: System, Light, Dark, and AMOLED.
+• The OpenCode Connect waitlist card now sits right under the Connect button, so it is easy to find.
+• Settings now links to the project repository and publisher.
