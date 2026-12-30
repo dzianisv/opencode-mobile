@@ -231,24 +231,31 @@ mirror (§1):
   - Everything else off, per the block: no bytecode instrumentation, no
     native-symbol upload (the existing manual publish step owns that),
     no source context, no dependencies report, no telemetry.
-- Every distributed R8 artifact is a separate build with its own UUID
-  and mapping: the Play AAB (`publish-play-store.yml` `bundleRelease`)
-  and the GitHub APK (`build.yml` `assembleRelease`, incl. tag builds).
-  The Gradle plugin uploads each build's mapping during that build, so
-  both are covered by construction; no separate sentry-cli upload step
-  is added (a manual upload without `--uuid` is exactly the orphan
-  failure above). The activation-E2E APK is not distributed and its
-  workflow sets `SENTRY_DISABLE_AUTO_UPLOAD=true`, so its upload is a
+- Every distributed R8 artifact is a separate build — the Play AAB
+  (`publish-play-store.yml` `bundleRelease`) and the GitHub APK
+  (`build.yml` `assembleRelease`, incl. tag builds) — but the UUID is
+  mapping-content-derived, so identical mapping content yields the
+  identical UUID and Sentry dedupes the re-upload (the existing file
+  keeps its position; verified 2026-12-29, #330). The Gradle plugin
+  uploads each build's mapping during that build, so both are covered
+  by construction; no separate sentry-cli upload step is added (a
+  manual upload without `--uuid` is exactly the orphan failure above).
+  The activation-E2E APK is not distributed and its workflow sets
+  `SENTRY_DISABLE_AUTO_UPLOAD=true`, so its upload is a
   dry-run — no coverage claimed for it.
 - Verification (not assumption): after `bundleRelease` in
   `publish-play-store.yml` and after `assembleRelease` in `build.yml`,
-  extract the UUID from the built artifact's
-  `sentry-debug-meta.properties` / manifest meta-data and query the
-  Sentry API for a proguard file with that debug id; print the matched
-  id. Token absent ⇒ verification skipped with a warning naming the
-  UUID that was *not* uploaded. API cannot confirm ⇒ reported
-  unverified on #330, never claimed. First R8 release: matched UUID
-  recorded on #330.
+  `scripts/verify-sentry-proguard.py` extracts the UUID from the built
+  artifact's `sentry-debug-meta.properties` and queries the Sentry
+  dsyms API filtered by `debug_id=<uuid>` for a proguard file with that
+  exact debug id; print the matched id. The filter is load-bearing:
+  the unfiltered list is paginated newest-first, and because a deduped
+  re-upload keeps its old position, native-symbol uploads push the
+  proguard file off page 1 and unfiltered verification fails on an
+  associated mapping (2026-12-29, #330). Token absent ⇒ verification
+  skipped with a warning naming the UUID that was *not* uploaded. API
+  cannot confirm ⇒ reported unverified on #330, never claimed. First
+  R8 release: matched UUID recorded on #330.
 - F-Droid: the per-build UUID would break reproducible-build comparison,
   so the F-Droid strip (§5) removes the Sentry Gradle plugin wiring
   (classpath, apply, `sentry {}` block) in both `build-fdroid` and
@@ -314,7 +321,7 @@ as a residual on #330 (not a new issue).
 | 8 | Sentry token absent (fork PR) | `shouldSentryAutoUpload()` false: upload skipped with warning; build still green; UUID named as not uploaded; no false "uploaded" claim |
 | 9 | Sentry upload fails with token present | Gradle build fails before Play upload / APK publish |
 | 9a | Mapping uploaded without UUID association (orphan) | Impossible by construction: Gradle plugin generates UUID + uploads; verification asserts API debug id == UUID extracted from the built artifact |
-| 9b | GitHub tag APK is a separate R8 build from Play AAB | Its own UUID + mapping uploaded during `build.yml` assembleRelease; verified the same way |
+| 9b | GitHub tag APK is a separate R8 build from Play AAB | Mapping uploaded during `build.yml` assembleRelease (identical mapping ⇒ identical UUID, deduped); verified the same way, filtered by `debug_id` |
 | 9c | Per-build UUID leaks into F-Droid flavor | Strip removes Sentry plugin wiring in build-fdroid + metadata.yml; fdroid APK contains no proguard UUID (asserted in §5 proof) |
 | 10 | Reflection break only in release (notifications/secure-store/biometrics) | §2 keep evidence or smoke catches pre-merge; staged rollout + Sentry watch post-merge |
 | 11 | Resource shrunk that is looked up by name | keep.xml or documented grep evidence; E2E/smoke |
