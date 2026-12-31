@@ -4,8 +4,8 @@ Copy-paste reference for the Play Console store listing for `cc.agentlabs.openco
 Paste these values directly into Play Console. Fields are validated against Play limits.
 
 > **Status: live.** The app is publicly available on the production track —
-> https://play.google.com/store/apps/details?id=cc.agentlabs.opencode (1K+ installs;
-> see `distribution/retention-analysis.md`). The "First release strategy" and "Pending
+> https://play.google.com/store/apps/details?id=cc.agentlabs.opencode (10K+ downloads,
+> 4.7 stars, 167 reviews — live storefront read 2026-12-31). The "First release strategy" and "Pending
 > before first publish" sections below are kept as a historical record of how it got
 > there — do not read them as the current state.
 
@@ -16,21 +16,24 @@ Paste these values directly into Play Console. Fields are validated against Play
 ### App name (max 30 chars)
 
 ```
-OpenCode: AI Coding Agent
+OpenCode Mobile: AI Coding
 ```
-(25/30 chars)
+(26/30 chars — live on the storefront, verified 2026-12-31)
 
-> Supersedes: `OpenCode` (8/30 chars — brand-only title with no keyword value).
+> Supersedes: `OpenCode: AI Coding Agent` (25/30, this file's earlier draft) and
+> `OpenCode` (8/30 — brand-only title with no keyword value).
 
 ### Short description (max 80 chars)
 
 ```
-AI coding agent in your pocket. Stream, diff, approve — free & open source.
+AI coding agent in your pocket. Review diffs, approve tool calls, on your phone.
 ```
-(75/80 chars)
+(80/80 chars — live on the storefront, verified 2026-12-31; keyword phrase
+front-loaded, then the two differentiator actions)
 
-> Note: type a literal `&` in Play Console — not `&amp;`.
-> Supersedes: `AI coding agent on your phone. Control opencode sessions, free & open source.` (77/80 chars) — action verbs ("Stream, diff, approve") map directly to the three headline features instead of a generic "control" claim.
+> Supersedes: `AI coding agent in your pocket. Stream, diff, approve — free & open source.`
+> (this file's earlier draft) and `AI coding agent on your phone. Control opencode
+> sessions, free & open source.` (77/80).
 
 ### Full description (max 4000 chars)
 
@@ -366,3 +369,23 @@ still used for routine test builds; production releases are dispatched explicitl
 - [x] Decide pricing model (free, no ads, no IAP)
 - [x] Run IARC content rating questionnaire (after app created in Play Console)
 - [x] Complete Data safety form (after app created in Play Console)
+
+
+---
+
+## Live measurement — 2026-12-31 (growth-daily)
+
+Storefront read live 2026-12-31 (public listing, package
+`cc.agentlabs.opencode`): title `OpenCode Mobile: AI Coding` (26/30),
+short description 80/80 as above, header 4.7 stars / 167 reviews /
+10K+ downloads, updated Dec 30, 2026, 5 screenshots + trailer. First
+three screenshot captions (benefit-first, one idea each): "Your code,
+written from your phone." / "Watch it think. Approve every step." /
+"Connect in seconds." — passes the first-3-screenshots check.
+
+What's new on the storefront still names v0.4.25 while v0.4.38 is at
+20% staged rollout; `distribution/whatsnew/whatsnew-en-US` already
+carries the v0.4.38 notes, so the storefront text is expected to flip
+as the rollout completes — recheck at each step-up. Play Console
+28-day numbers were not readable this run (session signed out), so
+conversion is unknown, not estimated.
